@@ -105,7 +105,7 @@ func (j *Job) snapshot(ctx context.Context) (string, bool, error) {
 		if same {
 			p.Say("%s не менялся с прошлой сверки (%s): сверяю по ней", j.Src.Name(), old.Date)
 			if old.Mod.IsZero() && !p.Preview {
-				// A snapshot of one-prod: remember the size and time from now on.
+				// A snapshot of onec-prod: remember the size and time from now on.
 				st, err := os.Stat(j.Src.Path)
 				if err != nil {
 					return "", false, err
@@ -131,10 +131,7 @@ func (j *Job) snapshot(ctx context.Context) (string, bool, error) {
 	if _, err := p.Runner.Designer(ctx, conn, "prod-load", "/LoadCfg", cf); err != nil {
 		return "", false, fmt.Errorf("конфигурация %s не загружена в %s: %w", j.subject().Of, base, err)
 	}
-	dump := []string{"/DumpConfigToFiles", j.dir("files"), "-Format", "Hierarchical"}
-	if _, err := os.Stat(j.dir("files", "ConfigDumpInfo.xml")); err == nil {
-		dump = append(dump, "-update", "-force")
-	}
+	dump, _ := project.DumpToFiles(j.dir("files"))
 	if _, err := p.Runner.Designer(ctx, conn, "prod-dump", dump...); err != nil {
 		return "", false, fmt.Errorf("конфигурация %s не выгружена в %s: %w", j.subject().Of, j.dir("files"), err)
 	}
@@ -147,15 +144,11 @@ func (j *Job) snapshot(ctx context.Context) (string, bool, error) {
 	if err := os.MkdirAll(j.dir("objects"), 0o755); err != nil {
 		return "", false, err
 	}
-	s := j.snap()
-	if _, err := s.Run(ctx, "add", "-A", "--", ".", ":(exclude)ConfigDumpInfo.xml"); err != nil {
-		return "", false, err
-	}
-	tree, err := s.Run(ctx, "write-tree")
+	tree, err := project.WriteTree(ctx, j.snap())
 	if err != nil {
 		return "", false, err
 	}
-	if err := fileflow.ReplaceBytes(j.dir("tree"), []byte(tree), 0o644); err != nil {
+	if err := fileflow.ReplaceBytes(j.dir("tree"), []byte(tree+"\n"), 0o644); err != nil {
 		return "", false, err
 	}
 	return st.Date, false, j.writeStamp(st)
@@ -235,7 +228,7 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 		}
 	}
 	if len(r.Prod)+len(r.Conflicts)+len(r.Old) > 0 {
-		paths := append(append(slices.Clone(r.Prod), r.Conflicts...), oldPaths(r.Old)...)
+		paths := slices.Concat(r.Prod, r.Conflicts, r.OldPaths())
 		diff, err := s.Bytes(ctx, append([]string{"diff", "--no-renames", base, tree, "--"}, paths...)...)
 		if err != nil {
 			return nil, err
@@ -250,7 +243,9 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 	return r, nil
 }
 
-func oldPaths(old []Old) []string {
+// OldPaths are the paths of r.Old.
+func (r *Report) OldPaths() []string {
+	old := r.Old
 	paths := make([]string, len(old))
 	for i, o := range old {
 		paths[i] = o.Path
@@ -269,7 +264,7 @@ func (j *Job) saveReport(r *Report) error {
 
 // LastReport is the report of the last pull of the project in root.
 func LastReport(root string) (*Report, error) {
-	data, err := os.ReadFile(filepath.Join(root, ".one", "prod", "report.json"))
+	data, err := os.ReadFile(filepath.Join(stateDir(root), "report.json"))
 	if err != nil {
 		return nil, err
 	}

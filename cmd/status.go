@@ -7,11 +7,7 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -131,29 +127,9 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 		"ours": len(r.Ours), "noise": len(r.Noise),
 	}}
 	if src, err := a.source(cp); err == nil {
-		s.Prod.Stale = staleSnapshot(cp.Dir, src.Path)
+		s.Prod.Stale = prod.Stale(cp.Dir, src.Path)
 	}
 	return s, nil
-}
-
-// staleSnapshot reports whether the prod .cf changed after the snapshot the
-// last comparison was made from.
-func staleSnapshot(root, cf string) bool {
-	st, err := os.Stat(cf)
-	if err != nil {
-		return false
-	}
-	data, err := os.ReadFile(filepath.Join(root, ".one", "prod", "cf.stat"))
-	if err != nil {
-		return true // made by one-prod: unknown, compare again
-	}
-	f := strings.Fields(string(data))
-	if len(f) != 2 {
-		return true
-	}
-	size, _ := strconv.ParseInt(f[0], 10, 64)
-	ns, _ := strconv.ParseInt(f[1], 10, 64)
-	return size != st.Size() || !time.Unix(0, ns).Equal(st.ModTime())
 }
 
 func printStatus(w io.Writer, s projectStatus) {

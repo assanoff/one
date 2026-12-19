@@ -53,7 +53,7 @@ var files = []string{
 
 func TestConfigFiles(t *testing.T) {
 	p := tree(t, files...)
-	got, err := ConfigFiles(p.Root)
+	got, err := configFiles(p.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestPlan(t *testing.T) {
 
 func TestPlanOf(t *testing.T) {
 	p := tree(t, files...)
-	pl, err := p.PlanOf([]string{"Catalogs/Товары/Ext/ObjectModule.bsl", "Catalogs/Цены.xml"})
+	pl, err := p.planFiles([]string{"Catalogs/Товары/Ext/ObjectModule.bsl", "Catalogs/Цены.xml"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,10 +123,10 @@ func TestPlanOf(t *testing.T) {
 		!slices.Equal(pl.Files, want) {
 		t.Errorf("two objects: %+v", pl)
 	}
-	if pl, _ := p.PlanOf([]string{"Ext/ManagedApplicationModule.bsl"}); pl.Full == "" {
+	if pl, _ := p.planFiles([]string{"Ext/ManagedApplicationModule.bsl"}); pl.Full == "" {
 		t.Errorf("the configuration's own module loads partially: %+v", pl)
 	}
-	if pl, _ := p.PlanOf([]string{"Catalogs/Старый.xml"}); !strings.Contains(pl.Full, "нет в рабочем дереве") {
+	if pl, _ := p.planFiles([]string{"Catalogs/Старый.xml"}); !strings.Contains(pl.Full, "нет в рабочем дереве") {
 		t.Errorf("a file gone from the tree: %+v", pl)
 	}
 }
@@ -144,21 +144,21 @@ func TestCheckArgs(t *testing.T) {
 
 func TestDefaultCheckModes(t *testing.T) {
 	p := tree(t)
-	if got := DefaultCheckModes(p.Root); got[0] != "ThickClientOrdinaryApplication" {
+	if got := defaultCheckModes(p.Root); got[0] != "ThickClientOrdinaryApplication" {
 		t.Errorf("no Configuration.xml: %q", got)
 	}
 	cfg := "<DefaultRunMode>ManagedApplication</DefaultRunMode>"
 	if err := os.WriteFile(filepath.Join(p.Root, "Configuration.xml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := DefaultCheckModes(p.Root); got[0] != "ThinClient" {
+	if got := defaultCheckModes(p.Root); got[0] != "ThinClient" {
 		t.Errorf("managed: %q", got)
 	}
 }
 
 func TestSortedLines(t *testing.T) {
-	a := SortedLines([]byte("\ufeff<a>\r\n\t<b/>\r\n</a>\r\n"))
-	b := SortedLines([]byte("<a>\n</a>\n    <b/>\n"))
+	a := sortedLines([]byte("\ufeff<a>\r\n\t<b/>\r\n</a>\r\n"))
+	b := sortedLines([]byte("<a>\n</a>\n    <b/>\n"))
 	if !slices.Equal(a, b) {
 		t.Errorf("%q != %q", a, b)
 	}

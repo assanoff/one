@@ -46,11 +46,17 @@ func (s state) valid(target string) (time.Time, bool) {
 	if _, err := os.Stat(s.files()); err != nil {
 		return time.Time{}, false
 	}
-	data, err := os.ReadFile(s.target())
-	if err != nil || !strings.EqualFold(strings.TrimSpace(string(data)), target) {
+	if !isTarget(s.target(), target) {
 		return time.Time{}, false
 	}
 	return st.ModTime(), true
+}
+
+// isTarget reports whether the file names target, the base a state or a
+// snapshot belongs to.
+func isTarget(file, target string) bool {
+	data, err := os.ReadFile(file)
+	return err == nil && strings.EqualFold(strings.TrimSpace(string(data)), target)
 }
 
 // saved are the files of the last sync.
@@ -79,7 +85,7 @@ func (p *Project) SaveState() error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}
-	files, err := ConfigFiles(p.Root)
+	files, err := configFiles(p.Root)
 	if err != nil {
 		return err
 	}

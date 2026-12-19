@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/assanoff/one/git"
@@ -38,16 +37,15 @@ func (p *Project) snap(tree, index string) *git.Repo {
 // and the tree of the working tree, ConfigDumpInfo.xml left out of both.
 func (p *Project) trees(ctx context.Context) (base, work string, err error) {
 	target := p.snapDir("target.txt")
-	if data, err := os.ReadFile(target); err != nil || !strings.EqualFold(strings.TrimSpace(string(data)), p.Target()) {
+	if !isTarget(target, p.Target()) {
 		// Another base, or none yet: a snapshot of its own from scratch.
 		if err := os.RemoveAll(p.snapDir()); err != nil {
 			return "", "", err
 		}
 	}
 	files := p.snapDir("files")
-	dump := []string{"/DumpConfigToFiles", files, "-Format", "Hierarchical"}
-	if _, err := os.Stat(filepath.Join(files, "ConfigDumpInfo.xml")); err == nil {
-		dump = append(dump, "-update", "-force")
+	dump, update := DumpToFiles(files)
+	if update {
 		p.Say("Что в %s на самом деле: выгрузка объектов, изменённых с прошлого раза", p.Base.Name)
 	} else {
 		p.Say("Что в %s на самом деле: выгрузка в %s — первый раз полная, дальше только изменённых объектов",
@@ -65,19 +63,11 @@ func (p *Project) trees(ctx context.Context) (base, work string, err error) {
 		return "", "", fmt.Errorf("база %s не выгружена в снимок: %w. Конфигуратор базы должен быть закрыт",
 			p.Base.Name, err)
 	}
-	for _, t := range []struct {
-		dir, index string
-		tree       *string
-	}{{files, "index", &base}, {p.Root, "work.index", &work}} {
-		s := p.snap(t.dir, t.index)
-		if _, err := s.Run(ctx, "add", "-A", "--", ".", ":(exclude)ConfigDumpInfo.xml"); err != nil {
-			return "", "", err
-		}
-		out, err := s.Run(ctx, "write-tree")
-		if err != nil {
-			return "", "", err
-		}
-		*t.tree = strings.TrimSpace(out)
+	if base, err = WriteTree(ctx, p.snap(files, "index")); err != nil {
+		return "", "", err
+	}
+	if work, err = WriteTree(ctx, p.snap(p.Root, "work.index")); err != nil {
+		return "", "", err
 	}
 	return base, work, nil
 }
@@ -156,8 +146,6 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 		if saved, err = p.state().saved(); err != nil {
 			return nil, err
 		}
-	} else {
-		at = time.Time{}
 	}
 	d, err := p.classify(ctx, p.snap(p.Root, "work.index"), base, work, at, saved)
 	if err != nil {
@@ -186,7 +174,7 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 			d.load = append(d.load, f)
 		}
 	}
-	files, err := ConfigFiles(p.Root)
+	files, err := configFiles(p.Root)
 	if err != nil {
 		return nil, err
 	}

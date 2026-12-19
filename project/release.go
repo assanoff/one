@@ -95,7 +95,7 @@ func (p *Project) Release(ctx context.Context, o ReleaseOptions) (string, error)
 		}
 		p.Say("В %s нет правок из git (файлов: %d), хотя one считал их загруженными: загружаю их",
 			p.Base.Name, len(missing))
-		pl, err := p.PlanOf(missing)
+		pl, err := p.planFiles(missing)
 		if err != nil {
 			return "", err
 		}
@@ -206,13 +206,13 @@ func sameRights(a, b string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return slices.Equal(SortedLines(da), SortedLines(db)), nil
+	return slices.Equal(sortedLines(da), sortedLines(db)), nil
 }
 
-// SortedLines are the lines of a file without leading blanks and CR,
-// sorted: two files with the same SortedLines differ only in the order of
+// sortedLines are the lines of a file without leading blanks and CR,
+// sorted: two files with the same sortedLines differ only in the order of
 // lines and the indentation, which is how the platform writes a .cf.
-func SortedLines(data []byte) []string {
+func sortedLines(data []byte) []string {
 	data = bytes.TrimPrefix(data, []byte("\ufeff"))
 	lines := strings.Split(string(data), "\n")
 	for i, l := range lines {

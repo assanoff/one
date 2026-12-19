@@ -26,6 +26,9 @@ import (
 // DefaultRAS is where ras listens unless told otherwise.
 const DefaultRAS = "localhost:1545"
 
+// callTimeout is the limit of one call of rac.
+const callTimeout = 30 * time.Second
+
 // Options say how to reach the cluster.
 type Options struct {
 	Rac      string        // rac.exe
@@ -33,7 +36,6 @@ type Options struct {
 	Cluster  string        // the cluster's name or id, when ras knows several
 	User     string        // the cluster's administrator; "" when it has none
 	Password string        //nolint:gosec // G117: the value, read from a reference
-	Timeout  time.Duration // a call of rac; 30s when 0
 	Pause    time.Duration // between the rounds of Terminate; 2s when 0
 
 	// Run runs rac in place of the executable: for tests.
@@ -150,9 +152,6 @@ func New(o Options) *Client {
 	if o.RAS == "" {
 		o.RAS = DefaultRAS
 	}
-	if o.Timeout == 0 {
-		o.Timeout = 30 * time.Second
-	}
 	if o.Pause == 0 {
 		o.Pause = 2 * time.Second
 	}
@@ -167,7 +166,7 @@ func New(o Options) *Client {
 // wants. The passwords go on rac's command line, there is no other way to
 // give them; they are masked in the errors.
 func (c *Client) exec(ctx context.Context, args []string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.o.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.o.Rac, append(slices.Clone(args), c.o.RAS)...) //nolint:gosec // G204: rac from the agent's settings
 	var out, errb bytes.Buffer
@@ -180,13 +179,13 @@ func (c *Client) exec(ctx context.Context, args []string) ([]byte, error) {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			msg = err.Error()
 		}
-		return nil, fmt.Errorf("rac %s: %s", Mask(args), msg)
+		return nil, fmt.Errorf("rac %s: %s", mask(args), msg)
 	}
 	return out.Bytes(), nil
 }
 
-// Mask is rac's arguments with the passwords hidden.
-func Mask(args []string) string {
+// mask is rac's arguments with the passwords hidden.
+func mask(args []string) string {
 	out := make([]string, len(args))
 	for i, a := range args {
 		k, _, ok := strings.Cut(a, "=")
@@ -291,11 +290,7 @@ func (c *Client) Infobase(ctx context.Context, name string) (string, error) {
 
 // Sessions are the sessions of the infobase ib; of the cluster when ib is "".
 func (c *Client) Sessions(ctx context.Context, ib string) ([]Session, error) {
-	var args []string
-	if ib != "" {
-		args = append(args, "--infobase="+ib)
-	}
-	out, err := c.in(ctx, "session list", args...)
+	out, err := c.in(ctx, "session list", ofBase(ib)...)
 	if err != nil {
 		return nil, err
 	}
@@ -305,11 +300,7 @@ func (c *Client) Sessions(ctx context.Context, ib string) ([]Session, error) {
 // Connections are the connections to the infobase ib; to the cluster when
 // ib is "".
 func (c *Client) Connections(ctx context.Context, ib string) ([]Connection, error) {
-	var args []string
-	if ib != "" {
-		args = append(args, "--infobase="+ib)
-	}
-	out, err := c.in(ctx, "connection list", args...)
+	out, err := c.in(ctx, "connection list", ofBase(ib)...)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +318,7 @@ func (c *Client) Processes(ctx context.Context) ([]Process, error) {
 
 // Info is the infobase's settings, the lock among them.
 func (c *Client) Info(ctx context.Context, ib string, a Auth) (*Infobase, error) {
-	out, err := c.in(ctx, "infobase info", append([]string{"--infobase=" + ib}, a.args()...)...)
+	out, err := c.onBase(ctx, "infobase info", ib, a)
 	if err != nil {
 		return nil, err
 	}
@@ -341,8 +332,7 @@ func (c *Client) Info(ctx context.Context, ib string, a Auth) (*Infobase, error)
 // Lock denies new sessions of the infobase, and with l.Jobs its scheduled
 // jobs; the sessions there stay until they end or are terminated.
 func (c *Client) Lock(ctx context.Context, ib string, a Auth, l Lock) error {
-	args := lockArgs(l)
-	_, err := c.in(ctx, "infobase update", append(append([]string{"--infobase=" + ib}, a.args()...), args...)...)
+	_, err := c.onBase(ctx, "infobase update", ib, a, lockArgs(l)...)
 	return err
 }
 
@@ -367,7 +357,7 @@ func (c *Client) Unlock(ctx context.Context, ib string, a Auth, jobs bool) error
 	if jobs {
 		args = append(args, "--scheduled-jobs-deny=off")
 	}
-	_, err := c.in(ctx, "infobase update", append(append([]string{"--infobase=" + ib}, a.args()...), args...)...)
+	_, err := c.onBase(ctx, "infobase update", ib, a, args...)
 	return err
 }
 
@@ -378,8 +368,21 @@ func (c *Client) Restore(ctx context.Context, ib string, a Auth, was *Infobase) 
 		args = lockArgs(Lock{Message: was.Message, Code: was.Code, From: was.From, To: was.To})
 	}
 	args = append(args, "--scheduled-jobs-deny="+onOff(was.JobsDeny))
-	_, err := c.in(ctx, "infobase update", append(append([]string{"--infobase=" + ib}, a.args()...), args...)...)
+	_, err := c.onBase(ctx, "infobase update", ib, a, args...)
 	return err
+}
+
+// onBase runs rac words on the infobase ib as its user a, args after.
+func (c *Client) onBase(ctx context.Context, words, ib string, a Auth, args ...string) (string, error) {
+	return c.in(ctx, words, slices.Concat([]string{"--infobase=" + ib}, a.args(), args)...)
+}
+
+// ofBase is --infobase=ib, or nothing for the whole cluster.
+func ofBase(ib string) []string {
+	if ib == "" {
+		return nil
+	}
+	return []string{"--infobase=" + ib}
 }
 
 func onOff(b bool) string {

@@ -225,7 +225,7 @@ func objectDir(full string) (string, error) {
 func (a *app) pushCheck(c *cobra.Command, cp *config.Project, cf, snap string, subject prod.Subject,
 	merge []string,
 ) (*prod.Report, error) {
-	j, err := a.job(c, cp, prod.Source{Path: cf, Project: cp.Name})
+	j, err := a.job(c, cp, prod.Source{Path: cf})
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +260,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, cf, snap string, s
 		})
 	}
 	var bad []string
-	for _, p := range slices.Concat(r.Prod, r.Conflicts, r.Ours, oldPaths(r.Old)) {
+	for _, p := range slices.Concat(r.Prod, r.Conflicts, r.Ours, r.OldPaths()) {
 		if ours(p) {
 			bad = append(bad, p)
 		}
@@ -270,14 +270,6 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, cf, snap string, s
 	}
 	say(a, c, "доставленные объекты = git; остальные отличия базы — выше, их push не трогал")
 	return r, nil
-}
-
-func oldPaths(old []prod.Old) []string {
-	out := make([]string, len(old))
-	for i, o := range old {
-		out[i] = o.Path
-	}
-	return out
 }
 
 // agentLoad loads a .cf into a base through its agent: the file goes to the

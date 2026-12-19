@@ -30,8 +30,7 @@ import (
 
 // Source is the .cf of one prod base.
 type Source struct {
-	Path    string // in the prod folder
-	Project string // the project it goes to
+	Path string // in the prod folder
 }
 
 // Name is the file name, e.g. shop.cf.
@@ -43,14 +42,14 @@ func Find(dir, name string) (Source, error) {
 	name = strings.TrimSuffix(name, ".cf")
 	p := filepath.Join(dir, name+".cf")
 	if st, err := os.Stat(p); err == nil && !st.IsDir() {
-		return Source{Path: p, Project: name}, nil
+		return Source{Path: p}, nil
 	}
 	return Source{}, config.NotFound("нет %s (prod-dir); файл с другим именем — cf проекта "+
 		"в файле настроек (projects: {%s: {cf: <файл>.cf}})", p, name)
 }
 
-// All are the .cf files in dir.
-func All(dir string) ([]Source, error) {
+// All are the projects of the .cf files in dir, in the order of the files.
+func All(dir string) ([]string, error) {
 	found, err := filepath.Glob(filepath.Join(dir, "*.cf"))
 	if err != nil {
 		return nil, err
@@ -59,11 +58,11 @@ func All(dir string) ([]Source, error) {
 		return nil, config.NotFound("в %s нет ни одного .cf", dir)
 	}
 	slices.Sort(found)
-	srcs := make([]Source, len(found))
+	names := make([]string, len(found))
 	for i, p := range found {
-		srcs[i] = Source{Path: p, Project: strings.TrimSuffix(filepath.Base(p), ".cf")}
+		names[i] = strings.TrimSuffix(filepath.Base(p), ".cf")
 	}
-	return srcs, nil
+	return names, nil
 }
 
 // Job is one prod .cf and the project it goes to.
@@ -72,10 +71,6 @@ type Job struct {
 	P        *project.Project // the project and its build base, X-dev
 	Data     string           // the folder of the data copy, X
 	NoCommit bool             // init: do everything but the commit
-
-	// Retry is the pause between attempts to copy the .cf: a synced cloud
-	// folder streams a file it has not cached yet and may give up halfway.
-	Retry time.Duration
 
 	// Dir is the folder of the copy of the .cf and the snapshot; empty:
 	// <project>/.one/prod, whose report one status shows as prod's.
@@ -116,7 +111,7 @@ func (j *Job) subject() Subject {
 func (j *Job) dir(parts ...string) string {
 	root := j.Dir
 	if root == "" {
-		root = filepath.Join(j.P.Root, ".one", "prod")
+		root = stateDir(j.P.Root)
 	}
 	return filepath.Join(append([]string{root}, parts...)...)
 }
@@ -129,9 +124,9 @@ type stamp struct {
 	Mod  time.Time
 }
 
-// readStamp reads cf.sha1 ("<date> <sha1>", as one-prod wrote it) and
-// cf.stat ("<size> <mtime ns>"), which lets a snapshot be reused without
-// reading the whole .cf again.
+// readStamp reads cf.sha1 ("<date> <sha1>"; the retired onec-prod script
+// wrote nothing else) and cf.stat ("<size> <mtime ns>"), which lets a
+// snapshot be reused without reading the whole .cf again.
 func (j *Job) readStamp() (stamp, bool) {
 	data, err := os.ReadFile(j.dir("cf.sha1"))
 	if err != nil {
@@ -142,16 +137,40 @@ func (j *Job) readStamp() (stamp, bool) {
 		return stamp{}, false
 	}
 	s := stamp{Date: date, SHA1: sha}
-	if data, err := os.ReadFile(j.dir("cf.stat")); err == nil {
-		f := strings.Fields(string(data))
-		if len(f) == 2 {
-			s.Size, _ = strconv.ParseInt(f[0], 10, 64)
-			ns, _ := strconv.ParseInt(f[1], 10, 64)
-			s.Mod = time.Unix(0, ns)
-		}
-	}
+	s.Size, s.Mod, _ = readStat(j.dir("cf.stat"))
 	return s, true
 }
+
+// readStat reads the size and time of the .cf a snapshot was made from;
+// false when they were not remembered.
+func readStat(path string) (int64, time.Time, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, time.Time{}, false
+	}
+	f := strings.Fields(string(data))
+	if len(f) != 2 {
+		return 0, time.Time{}, false
+	}
+	size, _ := strconv.ParseInt(f[0], 10, 64)
+	ns, _ := strconv.ParseInt(f[1], 10, 64)
+	return size, time.Unix(0, ns), true
+}
+
+// Stale reports whether the prod .cf changed after the snapshot of the
+// project in root that the last comparison was made from.
+func Stale(root, cf string) bool {
+	st, err := os.Stat(cf)
+	if err != nil {
+		return false
+	}
+	size, mod, ok := readStat(filepath.Join(stateDir(root), "cf.stat"))
+	// Not remembered (a snapshot of onec-prod): unknown, compare again.
+	return !ok || size != st.Size() || !mod.Equal(st.ModTime())
+}
+
+// stateDir is the folder of the prod snapshot of the project in root.
+func stateDir(root string) string { return filepath.Join(root, ".one", "prod") }
 
 func (j *Job) writeStamp(s stamp) error {
 	if err := fileflow.ReplaceBytes(j.dir("cf.sha1"), []byte(s.Date+" "+s.SHA1+"\n"), 0o644); err != nil {
@@ -175,6 +194,10 @@ func (j *Job) unchanged(old stamp) (bool, error) {
 	return sum == old.SHA1, err
 }
 
+// retryPause is the pause between attempts to copy the .cf: a synced cloud
+// folder streams a file it has not cached yet and may give up halfway.
+const retryPause = 30 * time.Second
+
 // fetch copies the prod .cf into .one/prod/prod.cf, so that a file that
 // changes in prod-dir while it is read does not spoil the snapshot.
 func (j *Job) fetch(ctx context.Context) (string, stamp, error) {
@@ -189,10 +212,6 @@ func (j *Job) fetch(ctx context.Context) (string, stamp, error) {
 		s.SHA1 = "(preview)"
 		return local, s, nil
 	}
-	retry := j.Retry
-	if retry == 0 {
-		retry = 30 * time.Second
-	}
 	for try := 1; ; try++ {
 		s.SHA1, err = copyHashed(j.Src.Path, local, st.Size())
 		if err == nil {
@@ -202,11 +221,11 @@ func (j *Job) fetch(ctx context.Context) (string, stamp, error) {
 			return "", stamp{}, fmt.Errorf("%s не скопирован с трёх попыток (облачная папка ещё не скачала файл?): %w",
 				j.Src.Name(), err)
 		}
-		j.P.Say("Копирование не удалось (%v), повтор через %s (%d/3)", err, retry, try)
+		j.P.Say("Копирование не удалось (%v), повтор через %s (%d/3)", err, retryPause, try)
 		select {
 		case <-ctx.Done():
 			return "", stamp{}, ctx.Err()
-		case <-time.After(retry):
+		case <-time.After(retryPause):
 		}
 	}
 }

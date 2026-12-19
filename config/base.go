@@ -102,8 +102,8 @@ func IsSecretRef(s string) bool {
 	return strings.HasPrefix(s, "env:") || strings.HasPrefix(s, "file:")
 }
 
-// SecretValue makes a secret from a value already read.
-func SecretValue(origin, v string) Secret {
+// secretValue makes a secret from a value already read.
+func secretValue(origin, v string) Secret {
 	return Secret{ref: origin, value: v, set: true}
 }
 

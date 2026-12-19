@@ -6,6 +6,8 @@ package project
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -19,7 +21,7 @@ func ConfigDiff(ctx context.Context, s *git.Repo, a, b string) ([]string, error)
 		return nil, err
 	}
 	return slices.DeleteFunc(lines, func(l string) bool {
-		return !IsConfigPath(l)
+		return !isConfigPath(l)
 	}), nil
 }
 
@@ -49,7 +51,7 @@ func OrderOnly(ctx context.Context, s *git.Repo, a, b string) bool {
 	}
 	da, errA := s.Bytes(ctx, "cat-file", "blob", a)
 	db, errB := s.Bytes(ctx, "cat-file", "blob", b)
-	return errA == nil && errB == nil && slices.Equal(SortedLines(da), SortedLines(db))
+	return errA == nil && errB == nil && slices.Equal(sortedLines(da), sortedLines(db))
 }
 
 // OlderVersion is the commit of HEAD's history whose version of path is
@@ -71,4 +73,25 @@ func OlderVersion(ctx context.Context, s *git.Repo, path, blob string) (string, 
 		}
 	}
 	return "", nil
+}
+
+// WriteTree adds the snapshot's whole tree to its index, ConfigDumpInfo.xml
+// left out, and returns the tree object of it.
+func WriteTree(ctx context.Context, s *git.Repo) (string, error) {
+	if _, err := s.Run(ctx, "add", "-A", "--", ".", ":(exclude)"+dumpInfoName); err != nil {
+		return "", err
+	}
+	out, err := s.Run(ctx, "write-tree")
+	return strings.TrimSpace(out), err
+}
+
+// DumpToFiles are the Designer options that dump the configuration into
+// dir: only the objects changed since the last dump (update) when dir
+// holds one.
+func DumpToFiles(dir string) (opts []string, update bool) {
+	opts = []string{"/DumpConfigToFiles", dir, "-Format", "Hierarchical"}
+	if _, err := os.Stat(filepath.Join(dir, dumpInfoName)); err == nil {
+		return append(opts, "-update", "-force"), true
+	}
+	return opts, false
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,9 +25,9 @@ func TestFind(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]Source{
-		"shop":       {Path: filepath.Join(dir, "shop.cf"), Project: "shop"},
-		"shop.cf":    {Path: filepath.Join(dir, "shop.cf"), Project: "shop"},
-		"prefix_crm": {Path: filepath.Join(dir, "prefix_crm.cf"), Project: "prefix_crm"},
+		"shop":       {Path: filepath.Join(dir, "shop.cf")},
+		"shop.cf":    {Path: filepath.Join(dir, "shop.cf")},
+		"prefix_crm": {Path: filepath.Join(dir, "prefix_crm.cf")},
 	} {
 		if got, err := Find(dir, name); err != nil || got != want {
 			t.Errorf("Find(%s) = %+v, %v", name, got, err)
@@ -38,7 +39,7 @@ func TestFind(t *testing.T) {
 		}
 	}
 	all, err := All(dir)
-	if err != nil || len(all) != 2 || all[0].Project != "prefix_crm" || all[1].Project != "shop" {
+	if err != nil || !slices.Equal(all, []string{"prefix_crm", "shop"}) {
 		t.Errorf("All = %+v, %v", all, err)
 	}
 }
@@ -68,7 +69,7 @@ func TestStamp(t *testing.T) {
 	if err := os.WriteFile(cf, []byte("cf"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	j := &Job{Src: Source{Path: cf, Project: "shop"}, P: &project.Project{Root: dir}}
+	j := &Job{Src: Source{Path: cf}, P: &project.Project{Root: dir}}
 	if err := os.MkdirAll(j.dir(), 0o755); err != nil {
 		t.Fatal(err)
 	}

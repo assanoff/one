@@ -34,17 +34,14 @@ func (pl *Plan) Empty() bool { return pl.Full == "" && len(pl.Objects) == 0 }
 // when files were deleted, or when Configuration.xml or the configuration's
 // own modules (Ext/) changed.
 func (p *Project) Plan(full bool) (*Plan, error) {
-	pl := &Plan{}
-	at, ok := p.state().valid(p.Target())
-	switch {
-	case full:
-		pl.Full = "задан --full"
-		return pl, nil
-	case !ok:
-		pl.Full = "эта база ещё не загружалась из этого проекта"
-		return pl, nil
+	if full {
+		return &Plan{Full: "задан --full"}, nil
 	}
-	files, err := ConfigFiles(p.Root)
+	at, ok := p.state().valid(p.Target())
+	if !ok {
+		return &Plan{Full: "эта база ещё не загружалась из этого проекта"}, nil
+	}
+	files, err := configFiles(p.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -52,11 +49,8 @@ func (p *Project) Plan(full bool) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range saved {
-		if _, found := slices.BinarySearch(files, f); !found {
-			pl.Full = fmt.Sprintf("удалены файлы, например %s", f)
-			return pl, nil
-		}
+	if f := firstMissing(saved, files); f != "" {
+		return &Plan{Full: fmt.Sprintf("удалены файлы, например %s", f)}, nil
 	}
 	var changed []string
 	for _, f := range files {
@@ -71,20 +65,28 @@ func (p *Project) Plan(full bool) (*Plan, error) {
 	return p.planOf(changed, files), nil
 }
 
-// PlanOf is the load of the files given, as Plan makes it for the files
+// planFiles is the load of the files given, as Plan makes it for the files
 // changed: a partial one of their objects, or a full one when a file is the
 // configuration's own or is gone from the tree.
-func (p *Project) PlanOf(changed []string) (*Plan, error) {
-	files, err := ConfigFiles(p.Root)
+func (p *Project) planFiles(changed []string) (*Plan, error) {
+	files, err := configFiles(p.Root)
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range changed {
-		if _, found := slices.BinarySearch(files, f); !found {
-			return &Plan{Full: "нет в рабочем дереве " + f}, nil
-		}
+	if f := firstMissing(changed, files); f != "" {
+		return &Plan{Full: "нет в рабочем дереве " + f}, nil
 	}
 	return p.planOf(changed, files), nil
+}
+
+// firstMissing is the first of list that files, sorted, lack; "" if none.
+func firstMissing(list, files []string) string {
+	for _, f := range list {
+		if _, found := slices.BinarySearch(files, f); !found {
+			return f
+		}
+	}
+	return ""
 }
 
 // planOf is the load of the changed files among files.
@@ -140,16 +142,18 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 	if err := p.Base.Writable(false); err != nil {
 		return nil, err
 	}
-	pl, err := p.Plan(o.Full)
-	switch {
-	case err != nil:
+	var pl *Plan
+	var err error
+	if o.Full || p.Preview {
+		pl, err = p.Plan(o.Full)
+	} else {
+		pl, err = p.planByFact(ctx, o.Overwrite)
+	}
+	if err != nil {
 		return nil, err
-	case !o.Full && p.Preview:
+	}
+	if !o.Full && p.Preview {
 		p.Say("План по времени файлов: на деле one сначала выгрузит изменённые объекты базы и сверит их с рабочим деревом")
-	case !o.Full:
-		if pl, err = p.planByFact(ctx, o.Overwrite); err != nil {
-			return nil, err
-		}
 	}
 	return pl, p.deploy(ctx, pl, o)
 }
@@ -157,18 +161,21 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 // deploy loads the plan, checks the modules and updates the database
 // configuration as o asks.
 func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
-	load := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
-	switch {
-	case pl.Full != "":
-		p.Say("Полная загрузка: %s", pl.Full)
-	case pl.Empty():
+	if pl.Empty() {
 		if pl.fact {
 			p.Say("Загружать нечего: %s = рабочее дерево", p.Base.Name)
 		} else {
 			p.Say("Изменений после прошлой загрузки нет")
 		}
-		load = nil
-	default:
+		if o.UpdateDB {
+			return p.UpdateDB(ctx)
+		}
+		return nil
+	}
+	load := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
+	if pl.Full != "" {
+		p.Say("Полная загрузка: %s", pl.Full)
+	} else {
 		p.Say("Частичная загрузка: объектов %d, файлов %d", len(pl.Objects), len(pl.Files))
 		for _, o := range pl.Objects {
 			p.Line("%s", o)
@@ -185,25 +192,19 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 		}
 		load = append(load, "-listFile", list, "-partial")
 	}
-
-	if load != nil {
-		if err := p.load(ctx, load); err != nil {
+	if err := p.load(ctx, load); err != nil {
+		return err
+	}
+	p.Done("Загружено в основную конфигурацию базы %s", p.Base.Name)
+	if !o.NoCheck {
+		if err := p.CheckModules(ctx, CheckOptions{Extended: o.Extended}); err != nil {
 			return err
 		}
-		p.Done("Загружено в основную конфигурацию базы %s", p.Base.Name)
-		if !o.NoCheck {
-			if err := p.CheckModules(ctx, CheckOptions{Extended: o.Extended}); err != nil {
-				return err
-			}
-		}
 	}
-
 	if o.UpdateDB {
 		return p.UpdateDB(ctx)
 	}
-	if load != nil {
-		p.Say("База данных не обновлялась: one deploy --update-db или F7 в Конфигураторе")
-	}
+	p.Say("База данных не обновлялась: one deploy --update-db или F7 в Конфигураторе")
 	return nil
 }
 

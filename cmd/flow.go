@@ -143,7 +143,7 @@ cfg export и коммит, не нужны — one deploy --full. Код 1, е�
 // none, which a load brings; edits git does not have are refused.
 func (a *app) verifyRelease(c *cobra.Command, p *project.Project, cf string) ([]string, error) {
 	j := &prod.Job{
-		Src: prod.Source{Path: cf, Project: p.Name}, P: p,
+		Src: prod.Source{Path: cf}, P: p,
 		Dir: filepath.Join(p.Root, ".one", "release"), Of: prod.Release,
 	}
 	r, err := prod.Pull(c.Context(), j, false)
@@ -159,7 +159,7 @@ func (a *app) verifyRelease(c *cobra.Command, p *project.Project, cf string) ([]
 			"нужны — one cfg export и коммит; не нужны — one deploy --full; потом one release",
 			p.Base.Name, len(bad), strings.Join(firstN(bad, 20), "\n  "))
 	}
-	return slices.Concat(r.Ours, oldPaths(r.Old)), nil
+	return slices.Concat(r.Ours, r.OldPaths()), nil
 }
 
 // firstN is at most n of list, with a line for the rest.

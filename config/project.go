@@ -6,6 +6,7 @@ package config
 
 import (
 	"bufio"
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,15 +44,15 @@ func (p *Project) BaseName(kind Kind) string {
 // Project returns the project of that name: from the configuration or by
 // the conventions, nil when it has no folder and is not described.
 func (c *Config) Project(name string) *Project {
-	p := &Project{Name: name, Dev: name + "-dev", Data: name, Prod: name + "-prod"}
+	p := conventional(name, "")
 	if c.Conf != "" {
 		p.Dir = filepath.Join(c.Conf, name)
 	}
 	if s := c.Projects[name]; s != nil {
-		p.Dir = or(s.Dir, p.Dir)
-		p.Dev = or(s.Dev, p.Dev)
-		p.Data = or(s.Data, p.Data)
-		p.Prod = or(s.Prod, p.Prod)
+		p.Dir = cmp.Or(s.Dir, p.Dir)
+		p.Dev = cmp.Or(s.Dev, p.Dev)
+		p.Data = cmp.Or(s.Data, p.Data)
+		p.Prod = cmp.Or(s.Prod, p.Prod)
 		p.CF = s.CF
 		p.CheckModes = s.CheckModes
 		if p.Dir == "" {
@@ -60,11 +61,23 @@ func (c *Config) Project(name string) *Project {
 	} else if st, err := os.Stat(p.Dir); p.Dir == "" || err != nil || !st.IsDir() {
 		return nil
 	}
+	p.loadEnv()
+	return p
+}
+
+// conventional is the project name in dir with the bases the conventions
+// give it.
+func conventional(name, dir string) *Project {
+	return &Project{Name: name, Dir: dir, Dev: name + "-dev", Data: name, Prod: name + "-prod"}
+}
+
+// loadEnv reads the project's .env; its ONE_CHECK_MODES count when the
+// configuration gives no modes.
+func (p *Project) loadEnv() {
 	p.env = readEnv(filepath.Join(p.Dir, ".env"))
 	if len(p.CheckModes) == 0 {
 		p.CheckModes = strings.Fields(p.env["ONE_CHECK_MODES"])
 	}
-	return p
 }
 
 // NewProject is a project that does not exist yet, for init: in conf
@@ -77,11 +90,7 @@ func (c *Config) NewProject(name string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Project{Name: name, Dir: filepath.Join(conf, name), Dev: name + "-dev", Data: name, Prod: name + "-prod"}
-	if s := c.Projects[name]; s != nil {
-		p.CF = s.CF
-	}
-	return p, nil
+	return conventional(name, filepath.Join(conf, name)), nil
 }
 
 // FindProject is the project dir lies in: the nearest folder up from dir
@@ -124,9 +133,8 @@ func (c *Config) projectAt(d string) *Project {
 	name := filepath.Base(d)
 	p := c.Project(name)
 	if p == nil || !samePath(p.Dir, d) {
-		p = &Project{Name: name, Dir: d, Dev: name + "-dev", Data: name, Prod: name + "-prod"}
-		p.env = readEnv(filepath.Join(d, ".env"))
-		p.CheckModes = strings.Fields(p.env["ONE_CHECK_MODES"])
+		p = conventional(name, d)
+		p.loadEnv()
 	}
 	return p
 }
@@ -148,7 +156,7 @@ func (c *Config) applyEnv(p *Project, b *Base) {
 		b.User = v
 	}
 	if v := e["ONE_PASSWORD"]; v != "" {
-		b.Password = SecretValue(".env проекта", v)
+		b.Password = secretValue(".env проекта", v)
 	}
 	if v := e["ONE_V8_EXE"]; v != "" {
 		b.Platform = v
@@ -181,13 +189,6 @@ func readEnv(path string) map[string]string {
 		env[strings.TrimSpace(k)] = v
 	}
 	return env
-}
-
-func or(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func exists(p string) bool {

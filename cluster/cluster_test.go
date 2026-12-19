@@ -284,7 +284,7 @@ func TestDecode(t *testing.T) {
 }
 
 func TestMask(t *testing.T) {
-	got := Mask([]string{"infobase", "info", "--cluster-user=admin", "--cluster-pwd=s3cret", "--infobase-pwd=x"})
+	got := mask([]string{"infobase", "info", "--cluster-user=admin", "--cluster-pwd=s3cret", "--infobase-pwd=x"})
 	if strings.Contains(got, "s3cret") || strings.Contains(got, "=x") || !strings.Contains(got, "--cluster-user=admin") {
 		t.Errorf("Mask = %q", got)
 	}

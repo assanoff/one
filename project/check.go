@@ -26,10 +26,10 @@ var checkModes = []string{
 	"MobileAppClient", "MobileAppServer",
 }
 
-// DefaultCheckModes are the modes for a configuration that sets none: an
+// defaultCheckModes are the modes for a configuration that sets none: an
 // ordinary application is checked as the thick client with the server and
 // the external connection, a managed one as the thin client.
-func DefaultCheckModes(root string) []string {
+func defaultCheckModes(root string) []string {
 	cfg, err := os.ReadFile(filepath.Join(root, "Configuration.xml"))
 	if err == nil && bytes.Contains(cfg, []byte("<DefaultRunMode>ManagedApplication<")) {
 		return []string{"ThinClient", "Server", "ExternalConnection"}
@@ -37,20 +37,23 @@ func DefaultCheckModes(root string) []string {
 	return []string{"ThickClientOrdinaryApplication", "Server", "ExternalConnection"}
 }
 
+// isModeSep separates the modes of a list: commas, spaces.
+func isModeSep(r rune) bool { return r == ',' || r == ' ' }
+
 // checkArgs turns modes into /CheckModules options.
 func checkArgs(modes []string) ([]string, error) {
 	var args []string
 	last := ""
 	for _, m := range modes {
-		for f := range strings.FieldsFuncSeq(m, func(r rune) bool { return r == ',' || r == ' ' }) {
-			known := false
-			for _, k := range checkModes {
-				if strings.EqualFold(f, k) {
-					f, known = k, true
-				}
+		for f := range strings.FieldsFuncSeq(m, isModeSep) {
+			i := slices.IndexFunc(checkModes, func(k string) bool {
+				return strings.EqualFold(f, k)
+			})
+			if i >= 0 {
+				f = checkModes[i]
 			}
 			switch {
-			case !known:
+			case i < 0:
 				return nil, fmt.Errorf("неизвестный режим проверки модулей: %s (есть: %s)",
 					f, strings.Join(checkModes, ", "))
 			case f == "ThickClientManagedApplication":
@@ -85,7 +88,7 @@ type CheckOptions struct {
 func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 	modes := p.CheckModes
 	if len(modes) == 0 {
-		modes = DefaultCheckModes(p.Root)
+		modes = defaultCheckModes(p.Root)
 	}
 	args, err := checkArgs(modes)
 	if err != nil {

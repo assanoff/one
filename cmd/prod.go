@@ -46,7 +46,7 @@ func (a *app) source(cp *config.Project) (prod.Source, error) {
 		if err != nil {
 			return prod.Source{}, err
 		}
-		return prod.Source{Path: path, Project: cp.Name}, nil
+		return prod.Source{Path: path}, nil
 	}
 	dir, err := a.cfg.Need("prod-dir")
 	if err != nil {
@@ -334,11 +334,7 @@ func (a *app) prodNames() []string {
 	if a.cfg.ProdDir == "" {
 		return nil
 	}
-	srcs, _ := prod.All(a.cfg.ProdDir)
-	names := make([]string, len(srcs))
-	for i, s := range srcs {
-		names[i] = s.Project
-	}
+	names, _ := prod.All(a.cfg.ProdDir)
 	return names
 }
 
