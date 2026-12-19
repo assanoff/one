@@ -742,7 +742,7 @@ func (f *fakeRac) run(_ context.Context, args []string) ([]byte, error) {
 		return []byte("infobase : ib-shop\nname     : Shop\n\ninfobase : ib-other\nname     : other\n"), nil
 	case "session list":
 		var out []string
-		for _, rec := range strings.Split(racSessions, "\n\n") {
+		for rec := range strings.SplitSeq(racSessions, "\n\n") {
 			id := strings.TrimSpace(strings.TrimPrefix(strings.SplitN(rec, "\n", 2)[0], "session    :"))
 			if !f.gone[id] && (opt("infobase") == "" || strings.Contains(rec, opt("infobase")+"\n")) {
 				out = append(out, rec)

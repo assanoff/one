@@ -107,7 +107,7 @@ func (c *Config) FindProject(dir string) (*Project, error) {
 		return nil, err
 	}
 	if rel, err := filepath.Rel(conf, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-		name := strings.Split(filepath.ToSlash(rel), "/")[0]
+		name, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
 		return c.Project(name), nil
 	}
 	return nil, nil

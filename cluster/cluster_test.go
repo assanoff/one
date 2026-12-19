@@ -7,6 +7,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -218,9 +219,7 @@ func text(s string) func() (string, error) {
 func newFake(t *testing.T, out map[string]func() (string, error)) (*Client, *fake) {
 	t.Helper()
 	f := &fake{out: map[string]func() (string, error){"cluster list": text(clusterList)}}
-	for k, v := range out {
-		f.out[k] = v
-	}
+	maps.Copy(f.out, out)
 	c := New(Options{Rac: "rac", User: "admin", Password: "s3cret", Run: f.run, Pause: time.Millisecond})
 	return c, f
 }

@@ -265,11 +265,9 @@ func (s *Server) start(u *User, req OpRequest) (*Op, error) {
 		cancel()
 		return nil, err
 	}
-	s.running.Add(1)
-	go func() {
-		defer s.running.Done()
+	s.running.Go(func() {
 		s.run(ctx, op, kind)
-	}()
+	})
 	return op, nil
 }
 

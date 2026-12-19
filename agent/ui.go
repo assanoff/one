@@ -416,9 +416,9 @@ func (s *Server) uiAudit(w http.ResponseWriter, _ *http.Request, u *User, p page
 		s.uiError(w, err)
 		return
 	}
-	for i := len(recs) - 1; i >= 0; i-- {
-		if recs[i].Base == "" || u.Sees(recs[i].Base) {
-			p.Audit = append(p.Audit, recs[i])
+	for _, rec := range slices.Backward(recs) {
+		if rec.Base == "" || u.Sees(rec.Base) {
+			p.Audit = append(p.Audit, rec)
 		}
 	}
 	s.render(w, "audit", p)

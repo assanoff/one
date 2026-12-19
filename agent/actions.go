@@ -241,8 +241,8 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 		return err
 	}
 	writeJSON(w, http.StatusCreated, Upload{
-		FileInfo: FileInfo{Name: name, Base: base, Size: n, Modified: st.ModTime().Truncate(time.Second)},
-		SHA256:   sum,
+		Name: name, Base: base, Size: n, Modified: st.ModTime().Truncate(time.Second),
+		SHA256: sum,
 	})
 	return nil
 }

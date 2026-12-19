@@ -99,8 +99,7 @@ func (r *Repo) run(ctx context.Context, stdin []byte, args ...string) ([]byte, e
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			return stdout.Bytes(), &exitError{
 				args: args, code: exit.ExitCode(), stderr: strings.TrimSpace(stderr.String()),
 			}
@@ -139,8 +138,7 @@ func IsRepo(dir string) bool {
 // Head is the commit HEAD points at, "" when there is none yet.
 func (r *Repo) Head(ctx context.Context) (string, error) {
 	out, err := r.Run(ctx, "rev-parse", "-q", "--verify", "HEAD")
-	var exit *exitError
-	if errors.As(err, &exit) {
+	if _, ok := errors.AsType[*exitError](err); ok {
 		return "", nil
 	}
 	return strings.TrimSpace(out), err
