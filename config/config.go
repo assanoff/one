@@ -139,7 +139,7 @@ func (a *AgentSpec) check() error {
 		return fmt.Errorf("url %q: нужен https://сервер:порт", a.URL)
 	case a.Fingerprint == "":
 		return errors.New("нет fingerprint: one agent trust сверит и запишет его")
-	case !strings.HasPrefix(a.Key, "env:") && !strings.HasPrefix(a.Key, "file:"):
+	case !IsSecretRef(a.Key):
 		return errors.New("key — только ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")
 	}
 	return nil
@@ -160,7 +160,7 @@ func (b *BaseSpec) check() error {
 		return fmt.Errorf("неизвестная роль %q (prod, data, dev, scratch)", b.Role)
 	}
 	p := b.Password
-	if p != "" && !strings.HasPrefix(p, "env:") && !strings.HasPrefix(p, "file:") {
+	if p != "" && !IsSecretRef(p) {
 		return errors.New("password — только ссылка env:ИМЯ или file:ПУТЬ, не сам пароль")
 	}
 	return nil

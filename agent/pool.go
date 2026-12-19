@@ -16,11 +16,11 @@ import (
 	"github.com/assanoff/one/data"
 )
 
-// ErrBusy is a call that waited for its base longer than limits.queue-wait.
-var ErrBusy = errors.New("база занята другими запросами")
+// errBusy is a call that waited for its base longer than limits.queue-wait.
+var errBusy = errors.New("база занята другими запросами")
 
-// ErrTimeout is a call that ran longer than limits.timeout.
-var ErrTimeout = errors.New("запрос дольше предела")
+// errTimeout is a call that ran longer than limits.timeout.
+var errTimeout = errors.New("запрос дольше предела")
 
 // pool holds one COM connection a base: a connection is a 1C session and,
 // on a server, a license. It opens at the first call and closes after
@@ -81,6 +81,18 @@ func (p *pool) newConn(name string) (*data.Conn, error) {
 	}), nil
 }
 
+// turn waits for the base's turn, up to limits.queue-wait.
+func (p *pool) turn(ctx context.Context, bc *baseConn) error {
+	select {
+	case bc.turn <- struct{}{}:
+		return nil
+	case <-time.After(p.cfg.Limits.QueueWait):
+		return errBusy
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // hold gives an operation the base whole: it waits its turn like a call,
 // closes the agent's connection (its session would keep the base open and,
 // on a server, would count as a user) and refuses calls until release.
@@ -89,14 +101,8 @@ func (p *pool) hold(ctx context.Context, name, why string) (release func(), err 
 	if err != nil {
 		return nil, err
 	}
-	wait := time.NewTimer(p.cfg.Limits.QueueWait)
-	defer wait.Stop()
-	select {
-	case bc.turn <- struct{}{}:
-	case <-wait.C:
-		return nil, ErrBusy
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if err := p.turn(ctx, bc); err != nil {
+		return nil, err
 	}
 	release = func() {
 		bc.mu.Lock()
@@ -158,7 +164,7 @@ func (p *pool) state(name string) ConnState {
 }
 
 // onBase runs f on the base's connection: it waits its turn up to
-// queue-wait (then ErrBusy) and runs up to timeout (then ErrTimeout). COM
+// queue-wait (then errBusy) and runs up to timeout (then errTimeout). COM
 // cannot stop a call that runs: past the timeout the caller gets its
 // answer and the call goes on to its end, its result dropped; ending its
 // session through the cluster comes with the cluster (yagni until RAS).
@@ -175,15 +181,7 @@ func onBase[T any](ctx context.Context, p *pool, name string, f func(context.Con
 	}
 	bc.waiting++
 	bc.mu.Unlock()
-	wait := time.NewTimer(p.cfg.Limits.QueueWait)
-	defer wait.Stop()
-	select {
-	case bc.turn <- struct{}{}:
-	case <-wait.C:
-		err = ErrBusy
-	case <-ctx.Done():
-		err = ctx.Err()
-	}
+	err = p.turn(ctx, bc)
 	bc.mu.Lock()
 	bc.waiting--
 	if err == nil {
@@ -213,14 +211,14 @@ func onBase[T any](ctx context.Context, p *pool, name string, f func(context.Con
 	select {
 	case r := <-done:
 		if errors.Is(r.err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return zero, ErrTimeout
+			return zero, errTimeout
 		}
 		return r.v, r.err
 	case <-cctx.Done():
 		if ctx.Err() != nil {
 			return zero, ctx.Err()
 		}
-		return zero, ErrTimeout
+		return zero, errTimeout
 	}
 }
 

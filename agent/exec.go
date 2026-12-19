@@ -5,8 +5,8 @@
 package agent
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -40,21 +40,8 @@ func parseExec(_ *Server, req OpRequest) (any, error) {
 	if e.rollback, err = a.boolean("rollback"); err != nil {
 		return nil, err
 	}
-	switch v := a["params"].(type) {
-	case nil:
-	case map[string]any:
-		e.params = v
-	case string: // a form of the UI: a JSON object
-		if strings.TrimSpace(v) == "" {
-			break
-		}
-		dec := json.NewDecoder(strings.NewReader(v))
-		dec.UseNumber()
-		if err := dec.Decode(&e.params); err != nil {
-			return nil, errUsage("params: объект JSON {\"Имя\": значение}, а дано %q", v)
-		}
-	default:
-		return nil, errUsage("params: объект JSON {\"Имя\": значение}")
+	if e.params, err = jsonArg[map[string]any](a, "params", `объект JSON {"Имя": значение}`); err != nil {
+		return nil, err
 	}
 	if err := data.CheckNames(e.params); err != nil {
 		return nil, errUsage("params: %v", err)
@@ -81,21 +68,8 @@ func parseCall(_ *Server, req OpRequest) (any, error) {
 	if c.function == "" {
 		return nil, errUsage("function: нужно Модуль.Функция или Справочники.Имя.Функция")
 	}
-	switch v := a["args"].(type) {
-	case nil:
-	case []any:
-		c.args = v
-	case string: // a form of the UI: a JSON array
-		if strings.TrimSpace(v) == "" {
-			break
-		}
-		dec := json.NewDecoder(strings.NewReader(v))
-		dec.UseNumber()
-		if err := dec.Decode(&c.args); err != nil {
-			return nil, errUsage("args: массив значений JSON, а дано %q", v)
-		}
-	default:
-		return nil, errUsage("args: массив значений JSON")
+	if c.args, err = jsonArg[[]any](a, "args", "массив значений JSON"); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
@@ -146,11 +120,7 @@ func (s *Server) withAdmin(ctx context.Context, op *Op, f func(*data.Conn) (*dat
 	if err != nil {
 		return err
 	}
-	who := acc.User
-	if who == "" {
-		who = "без пользователя"
-	}
-	say(op, "соединение с %s (%s)", op.Base, who)
+	say(op, "соединение с %s (%s)", op.Base, cmp.Or(acc.User, "без пользователя"))
 	conn := data.New(data.Options{Connection: cs, Logger: s.log.With("base", op.Base, "op", op.ID)})
 	out, err := f(conn)
 	if cerr := conn.Close(); err == nil {

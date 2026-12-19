@@ -5,6 +5,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -57,6 +58,8 @@ type Server struct {
 
 	running sync.WaitGroup // the operations under way
 	poll    time.Duration  // how often push looks whether the users have left
+
+	cert func() (fp, pin string) // of the certificate, read once
 }
 
 // New makes an agent over its configuration.
@@ -70,6 +73,9 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 		ctx: context.Background(), sessions: newSessions(), limiter: newLimiter(), metrics: newMetrics(),
 		mcpBase: map[string]*mcp.Server{},
 		poll:    10 * time.Second,
+		cert: sync.OnceValues(func() (string, string) {
+			return certPins(cfg.Path(CertFile))
+		}),
 	}
 }
 
@@ -176,7 +182,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	for _, p := range []string{"/mcp", "/mcp/{base}"} {
 		mux.Handle(p, s.endpoint(route{
-			path: p, scope: ScopeRead, summary: "MCP",
+			path: p, scope: ScopeRead,
 			h: func(w http.ResponseWriter, r *http.Request, u *User) error {
 				if b := r.PathValue("base"); b != "" {
 					if _, err := s.base(u, b); err != nil {
@@ -348,7 +354,7 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 		return u, nil
 	}
 	if sess := s.sessions.get(r); sess != nil {
-		u, err := s.userByName(sess.user)
+		u, err := s.users.Named(sess.user, time.Now())
 		if err != nil || u == nil {
 			return nil, errUnauthenticated("пользователь сеанса отозван: войдите снова")
 		}
@@ -358,19 +364,6 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 		return u, nil
 	}
 	return nil, errUnauthenticated("нужен ключ: Authorization: Bearer one_… (выдаёт one agent user add на сервере)")
-}
-
-func (s *Server) userByName(name string) (*User, error) {
-	list, err := s.users.List()
-	if err != nil {
-		return nil, err
-	}
-	for _, u := range list {
-		if u.Name == name && u.Active(time.Now()) {
-			return u, nil
-		}
-	}
-	return nil, nil
 }
 
 // base is a base the user may reach.
@@ -409,11 +402,9 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request, u *User) error {
 
 func (s *Server) infoFor(u *User, host string) Info {
 	in := Info{
-		Version: s.version, Host: host, Platform: s.cfg.Platform, Started: s.started.Truncate(time.Second),
-		Bases: []string{}, Me: u, OS: runtime.GOOS + "/" + runtime.GOARCH,
-	}
-	if in.Platform == "" {
-		in.Platform = "самая новая"
+		Version: s.version, Host: host, Platform: cmp.Or(s.cfg.Platform, "самая новая"),
+		Started: s.started.Truncate(time.Second),
+		Bases:   []string{}, Me: u, OS: runtime.GOOS + "/" + runtime.GOARCH,
 	}
 	for _, n := range s.cfg.Names() {
 		if u.Sees(n) {
@@ -452,14 +443,19 @@ func (s *Server) listBases(w http.ResponseWriter, _ *http.Request, u *User) erro
 	if err != nil {
 		return err
 	}
+	writeJSON(w, http.StatusOK, s.visibleBases(u, files))
+	return nil
+}
+
+// visibleBases are the bases u sees, with their files.
+func (s *Server) visibleBases(u *User, files []FileInfo) []BaseInfo {
 	out := []BaseInfo{}
 	for _, n := range s.cfg.Names() {
 		if u.Sees(n) {
 			out = append(out, s.baseInfo(s.cfg.Bases[n], files))
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
-	return nil
+	return out
 }
 
 func (s *Server) getBase(w http.ResponseWriter, r *http.Request, u *User) error {
@@ -494,14 +490,20 @@ func (s *Server) startOp(w http.ResponseWriter, r *http.Request, u *User) error 
 }
 
 func (s *Server) listOps(w http.ResponseWriter, r *http.Request, u *User) error {
+	writeJSON(w, http.StatusOK, s.visibleOps(u, r.URL.Query().Get("state"), r.URL.Query().Get("base")))
+	return nil
+}
+
+// visibleOps are the operations u sees in the state and of the base given
+// ("" — any).
+func (s *Server) visibleOps(u *User, state, base string) []Op {
 	out := []Op{}
-	for _, op := range s.ops.snapshot(r.URL.Query().Get("state"), r.URL.Query().Get("base")) {
+	for _, op := range s.ops.snapshot(state, base) {
 		if u.Sees(op.Base) {
 			out = append(out, op)
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
-	return nil
+	return out
 }
 
 func (s *Server) opFor(u *User, id string) (*Op, error) {

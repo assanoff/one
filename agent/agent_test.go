@@ -150,7 +150,7 @@ func TestUsers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(key, KeyPrefix) {
+	if !strings.HasPrefix(key, keyPrefix) {
 		t.Errorf("key %q lacks the prefix", key)
 	}
 	raw, _ := os.ReadFile(file)
@@ -292,7 +292,7 @@ func TestAllowFrom(t *testing.T) {
 
 func TestRateLimit(t *testing.T) {
 	ta := newTestAgent(t)
-	ta.keys["bad"] = KeyPrefix + "wrong"
+	ta.keys["bad"] = keyPrefix + "wrong"
 	for range failLimit {
 		ta.do(t, "bad", "GET", "/v1/info", "")
 	}
@@ -489,6 +489,12 @@ func TestMakeCert(t *testing.T) {
 	if err != nil || !SameFingerprint(got, fp) {
 		t.Errorf("CertFingerprint = %s, %v; MakeCert said %s", got, err, fp)
 	}
+	if ufp, pin := certPins(cert); ufp != got || len(pin) != 44 {
+		t.Errorf("the UI shows %s, pin %q; the certificate is %s", ufp, pin, got)
+	}
+	if ufp, pin := certPins(key); ufp != "" || pin != "" {
+		t.Errorf("a key is no certificate: %s %s", ufp, pin)
+	}
 	pair, err := tls.LoadX509KeyPair(cert, key)
 	if err != nil {
 		t.Fatal(err)
@@ -516,17 +522,17 @@ func TestPoolLimits(t *testing.T) {
 	}()
 	<-started
 	time.Sleep(10 * time.Millisecond)
-	if _, err := onBase(t.Context(), p, "shop-dev", slow); !errors.Is(err, ErrBusy) {
-		t.Errorf("a call behind a running one = %v, want ErrBusy", err)
+	if _, err := onBase(t.Context(), p, "shop-dev", slow); !errors.Is(err, errBusy) {
+		t.Errorf("a call behind a running one = %v, want errBusy", err)
 	}
 	if st := p.state("shop-dev"); !st.Busy || st.Calls != 1 {
 		t.Errorf("state = %+v", st)
 	}
-	if err := <-errc; !errors.Is(err, ErrTimeout) {
-		t.Errorf("a slow call = %v, want ErrTimeout", err)
+	if err := <-errc; !errors.Is(err, errTimeout) {
+		t.Errorf("a slow call = %v, want errTimeout", err)
 	}
-	if status := asAPI(ErrBusy).status; status != http.StatusServiceUnavailable {
-		t.Errorf("ErrBusy is HTTP %d", status)
+	if status := asAPI(errBusy).status; status != http.StatusServiceUnavailable {
+		t.Errorf("errBusy is HTTP %d", status)
 	}
 }
 
@@ -555,7 +561,7 @@ func TestClient(t *testing.T) {
 	if _, err := NewClient("t", srv.URL, "AA:BB", ta.keys["reader"]).Info(ctx); err == nil {
 		t.Error("a client with a wrong fingerprint connected")
 	}
-	if _, err := NewClient("t", srv.URL, fp, KeyPrefix+"wrong").Info(ctx); !errors.Is(err, config.ErrRefused) {
+	if _, err := NewClient("t", srv.URL, fp, keyPrefix+"wrong").Info(ctx); !errors.Is(err, config.ErrRefused) {
 		t.Errorf("a wrong key = %v, want Refused", err)
 	}
 

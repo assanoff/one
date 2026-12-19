@@ -53,7 +53,7 @@ one agents.<имя>: url, fingerprint и key — ссылку на ключ, н�
 			if key == "" {
 				key = "env:ONE_AGENT_KEY_" + strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
 			}
-			if !strings.HasPrefix(key, "env:") && !strings.HasPrefix(key, "file:") {
+			if !config.IsSecretRef(key) {
 				return usageError{errors.New("--key — ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")}
 			}
 			got, ver, err := peek(c.Context(), u)

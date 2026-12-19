@@ -138,12 +138,6 @@ func (c *Client) Info(ctx context.Context) (*Info, error) {
 	return &out, c.call(ctx, http.MethodGet, "/v1/info", nil, &out)
 }
 
-// Bases lists the bases the key may reach.
-func (c *Client) Bases(ctx context.Context) ([]BaseInfo, error) {
-	var out []BaseInfo
-	return out, c.call(ctx, http.MethodGet, "/v1/bases", nil, &out)
-}
-
 // Base is one base of the agent, read as a local one is: what query,
 // metadata, describe and mcp serve need.
 func (c *Client) Base(name string) *RemoteBase {
@@ -258,7 +252,12 @@ func (c *Client) Op(ctx context.Context, id string) (*Op, error) {
 
 // Cancel cancels an operation that runs.
 func (c *Client) Cancel(ctx context.Context, id string) error {
-	resp, err := c.request(ctx, http.MethodDelete, "/v1/ops/"+url.PathEscape(id), nil)
+	return c.delete(ctx, "/v1/ops/"+url.PathEscape(id))
+}
+
+// delete sends DELETE to path.
+func (c *Client) delete(ctx context.Context, path string) error {
+	resp, err := c.request(ctx, http.MethodDelete, path, nil)
 	if err != nil {
 		return err
 	}
@@ -316,11 +315,7 @@ func (c *Client) Upload(ctx context.Context, path, name string) (*Upload, error)
 
 // Delete removes a file of the agent's.
 func (c *Client) Delete(ctx context.Context, name string) error {
-	resp, err := c.request(ctx, http.MethodDelete, "/v1/files/"+url.PathEscape(name), nil)
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
+	return c.delete(ctx, "/v1/files/"+url.PathEscape(name))
 }
 
 // Download saves a result file of the agent as dst: into a part file

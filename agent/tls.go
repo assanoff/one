@@ -103,15 +103,24 @@ func SameFingerprint(a, b string) bool {
 
 // CertFingerprint reads a certificate file's fingerprint.
 func CertFingerprint(certFile string) (string, error) {
-	data, err := os.ReadFile(certFile)
+	der, err := certDER(certFile)
 	if err != nil {
 		return "", err
 	}
+	return Fingerprint(der), nil
+}
+
+// certDER is the certificate of a PEM file.
+func certDER(certFile string) ([]byte, error) {
+	data, err := os.ReadFile(certFile)
+	if err != nil {
+		return nil, err
+	}
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "CERTIFICATE" {
-		return "", fmt.Errorf("%s: не сертификат PEM", certFile)
+		return nil, fmt.Errorf("%s: не сертификат PEM", certFile)
 	}
-	return Fingerprint(block.Bytes), nil
+	return block.Bytes, nil
 }
 
 // PinnedTLS is a client TLS configuration that trusts exactly the

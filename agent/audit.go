@@ -65,32 +65,45 @@ type AuditFilter struct {
 
 // Read returns the records the filter picks, oldest first.
 func (a *Audit) Read(f AuditFilter) ([]Record, error) {
-	file, err := os.Open(a.path)
-	if os.IsNotExist(err) {
-		return []Record{}, nil
-	}
+	out := []Record{}
+	err := a.scan(func(rec Record) {
+		if f.match(rec) {
+			out = append(out, rec)
+			if f.Limit > 0 && len(out) > f.Limit {
+				out = out[1:]
+			}
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// scan gives f the records, oldest first; there are none without the file.
+func (a *Audit) scan(f func(Record)) error {
+	file, err := os.Open(a.path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	defer file.Close() //nolint:errcheck // read only
-	out := []Record{}
 	r := bufio.NewReader(file)
 	for {
 		line, err := r.ReadBytes('\n')
 		if len(line) > 0 {
 			var rec Record
-			if json.Unmarshal(line, &rec) == nil && f.match(rec) {
-				out = append(out, rec)
-				if f.Limit > 0 && len(out) > f.Limit {
-					out = out[1:]
-				}
+			if json.Unmarshal(line, &rec) == nil {
+				f(rec)
 			}
 		}
 		if errors.Is(err, io.EOF) {
-			return out, nil
+			return nil
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 }
@@ -101,15 +114,14 @@ func (f AuditFilter) match(r Record) bool {
 
 // LastSeen is the time of each user's last call.
 func (a *Audit) LastSeen() (map[string]time.Time, error) {
-	recs, err := a.Read(AuditFilter{})
-	if err != nil {
-		return nil, err
-	}
 	seen := map[string]time.Time{}
-	for _, r := range recs {
+	err := a.scan(func(r Record) {
 		if r.User != "" && r.Time.After(seen[r.User]) {
 			seen[r.User] = r.Time
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return seen, nil
 }

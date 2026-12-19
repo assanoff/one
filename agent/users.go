@@ -37,9 +37,9 @@ const (
 // Scopes lists them in order.
 var Scopes = []string{ScopeRead, ScopeAct, ScopeProdAct, ScopeMetrics}
 
-// KeyPrefix starts every key, so that secret scanners know one when it
+// keyPrefix starts every key, so that secret scanners know one when it
 // lands in git or a log.
-const KeyPrefix = "one_k1_"
+const keyPrefix = "one_k1_"
 
 // User is a user of the agent. The agent keeps the SHA-256 of the key, not
 // the key: a leaked users.yaml gives no keys. Rights live here, not in the
@@ -126,6 +126,19 @@ func (s *Users) load() error {
 	return nil
 }
 
+// Named is the active user of this name, nil if there is none.
+func (s *Users) Named(name string, now time.Time) (*User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	if u := s.users[name]; u != nil && u.Active(now) {
+		return u, nil
+	}
+	return nil, nil
+}
+
 // Find is the user whose key this is, nil if none works. The comparison
 // takes the same time whatever the key.
 func (s *Users) Find(key string, now time.Time) (*User, error) {
@@ -182,7 +195,7 @@ func (s *Users) Add(ctx context.Context, name string, scopes, bases []string, ex
 			return "", badInput("шаблон базы %q: %v", b, err)
 		}
 	}
-	key := NewKey()
+	key := newKey()
 	err := s.change(ctx, func(users map[string]*User) error {
 		if _, ok := users[name]; ok {
 			return config.Refused("пользователь %s уже есть: one agent user rotate %s — новый ключ", name, name)
@@ -204,15 +217,14 @@ func (s *Users) Revoke(ctx context.Context, name string) error {
 		if !ok {
 			return config.NotFound("нет пользователя %s: one agent user list", name)
 		}
-		now := time.Now().Truncate(time.Second)
-		u.Key, u.Revoked = "", &now
+		u.Key, u.Revoked = "", new(time.Now().Truncate(time.Second))
 		return nil
 	})
 }
 
 // Rotate gives the user a new key; the old one stops working.
 func (s *Users) Rotate(ctx context.Context, name string) (string, error) {
-	key := NewKey()
+	key := newKey()
 	err := s.change(ctx, func(users map[string]*User) error {
 		u, ok := users[name]
 		if !ok {
@@ -271,11 +283,11 @@ func checkName(name string) error {
 	return nil
 }
 
-// NewKey is a new key: the prefix and 32 random bytes.
-func NewKey() string {
+// newKey is a new key: the prefix and 32 random bytes.
+func newKey() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b) // never fails: crypto/rand panics instead
-	return KeyPrefix + base64.RawURLEncoding.EncodeToString(b)
+	return keyPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
 func hashKey(key string) string {

@@ -382,7 +382,9 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	ready := make(chan string, 1)
 	var once sync.Once
 	go func() {
-		done <- h.serve(ctx, func(addr string) { once.Do(func() { ready <- addr }) })
+		done <- h.serve(ctx, func(addr string) {
+			once.Do(func() { ready <- addr })
+		})
 	}()
 	running := false
 	for {

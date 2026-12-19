@@ -102,6 +102,29 @@ func (a args) time(k string) (time.Time, error) {
 	return time.Time{}, errUsage("%s: время как 2026-12-19T22:00 или в RFC 3339, а дано %q", k, s)
 }
 
+// jsonArg reads k: a JSON value of type T, or its text from a form of the
+// UI; want says what it must be.
+func jsonArg[T any](a args, k, want string) (T, error) {
+	var v T
+	switch x := a[k].(type) {
+	case nil:
+	case T:
+		v = x
+	case string:
+		if strings.TrimSpace(x) == "" {
+			break
+		}
+		dec := json.NewDecoder(strings.NewReader(x))
+		dec.UseNumber()
+		if err := dec.Decode(&v); err != nil {
+			return v, errUsage("%s: %s, а дано %q", k, want, x)
+		}
+	default:
+		return v, errUsage("%s: %s", k, want)
+	}
+	return v, nil
+}
+
 // duration reads 5m and the like, or a number of seconds.
 func (a args) duration(k string, def time.Duration) (time.Duration, error) {
 	switch v := a[k].(type) {

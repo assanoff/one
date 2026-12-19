@@ -5,6 +5,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -45,15 +46,16 @@ func (s *Server) designerConn(b *Base) (platform.Conn, error) {
 	return platform.Conn{File: b.File, Server: b.Server, Ref: b.Ref, User: a.User, Password: a.Password}, err
 }
 
-// result makes a file of the agent's files: make writes a part file, which
-// gets its name only when whole, so a file broken halfway never looks done.
-func (s *Server) result(op *Op, name string, make func(tmp string) error) error {
+// dump has the Designer make a file of the agent's files with flag
+// (/DumpCfg, /DumpIB): it writes a part file, which gets its name only when
+// whole, so a file broken halfway never looks done.
+func (s *Server) dump(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn, step, flag, name string) error {
 	dir := s.cfg.Path(FilesDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	tmp := filepath.Join(dir, "."+name+".part")
-	if err := make(tmp); err != nil {
+	if _, err := r.Designer(ctx, conn, step, flag, tmp); err != nil {
 		removePart(tmp)
 		return err
 	}
@@ -81,13 +83,19 @@ func removePart(tmp string) {
 	}
 }
 
-// takeBase gives an operation the base whole: the agent's own connection
-// closed and calls refused until release. A file base must not be open by
-// anyone else: the Designer cannot have it exclusively then.
-func (s *Server) takeBase(ctx context.Context, op *Op, b *Base) (func(), error) {
+// takeBase gives an operation its base whole, and how the Designer
+// reaches it: the agent's own connection closed and calls refused until
+// release. A file base must not be open by anyone else: the Designer
+// cannot have it exclusively then.
+func (s *Server) takeBase(ctx context.Context, op *Op) (platform.Conn, func(), error) {
+	b := s.cfg.Bases[op.Base]
+	conn, err := s.designerConn(b)
+	if err != nil {
+		return conn, nil, err
+	}
 	release, err := s.pool.hold(ctx, b.Name, fmt.Sprintf("идёт операция %s %s", op.Op, op.ID))
 	if err != nil {
-		return nil, err
+		return conn, nil, err
 	}
 	if b.File != "" {
 		open, err := ib.InUse(b.File)
@@ -100,29 +108,21 @@ func (s *Server) takeBase(ctx context.Context, op *Op, b *Base) (func(), error) 
 		}
 		if err != nil {
 			release()
-			return nil, err
+			return conn, nil, err
 		}
 	}
-	return release, nil
+	return conn, release, nil
 }
 
 // baseDump saves the base, configuration and data, into a .dt of the
 // agent's files.
 func baseDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
-	b := s.cfg.Bases[op.Base]
-	conn, err := s.designerConn(b)
-	if err != nil {
-		return err
-	}
-	release, err := s.takeBase(ctx, op, b)
+	conn, release, err := s.takeBase(ctx, op)
 	if err != nil {
 		return err
 	}
 	defer release()
-	return s.result(op, fmt.Sprintf("%s-%s.dt", op.Base, stamp()), func(tmp string) error {
-		_, err := r.Designer(ctx, conn, "base-dump", "/DumpIB", tmp)
-		return err
-	})
+	return s.dump(ctx, op, r, conn, "base-dump", "/DumpIB", fmt.Sprintf("%s-%s.dt", op.Base, stamp()))
 }
 
 // baseOfFile is the base a file of the agent belongs to: the longest base
@@ -295,17 +295,12 @@ func parseLoad(s *Server, req OpRequest) (any, error) {
 // updates its database.
 func cfgLoad(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	a := op.args.(loadArgs)
-	b := s.cfg.Bases[op.Base]
-	conn, err := s.designerConn(b)
-	if err != nil {
-		return err
-	}
-	release, err := s.takeBase(ctx, op, b)
+	conn, release, err := s.takeBase(ctx, op)
 	if err != nil {
 		return err
 	}
 	defer release()
-	say(op, "загрузка %s в %s", a.name, b.Name)
+	say(op, "загрузка %s в %s", a.name, op.Base)
 	if _, err := r.Designer(ctx, conn, "cfg-load", "/LoadCfg", a.path); err != nil {
 		return fmt.Errorf("конфигурация не загружена: %w", err)
 	}
@@ -381,9 +376,7 @@ func parsePush(s *Server, req OpRequest) (any, error) {
 	if p.message, err = a.str("message"); err != nil {
 		return nil, err
 	}
-	if p.message == "" {
-		p.message = defaultMessage
-	}
+	p.message = cmp.Or(p.message, defaultMessage)
 	return p, nil
 }
 
@@ -403,11 +396,7 @@ type PushResult struct {
 func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	a := op.args.(pushArgs)
 	b := s.cfg.Bases[op.Base]
-	conn, err := s.designerConn(b)
-	if err != nil {
-		return err
-	}
-	release, err := s.takeBase(ctx, op, b)
+	conn, release, err := s.takeBase(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -427,11 +416,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	if a.backup {
 		name := fmt.Sprintf("%s-%s-before-push.dt", op.Base, at)
 		say(op, "бэкап базы: %s", name)
-		err := s.result(op, name, func(tmp string) error {
-			_, err := r.Designer(ctx, conn, "push-backup", "/DumpIB", tmp)
-			return err
-		})
-		if err != nil {
+		if err := s.dump(ctx, op, r, conn, "push-backup", "/DumpIB", name); err != nil {
 			return fmt.Errorf("бэкап не сделан, база не тронута: %w", err)
 		}
 		res.Backup = name
@@ -455,10 +440,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	}
 	name := fmt.Sprintf("%s-%s-after-push.cf", op.Base, at)
 	say(op, "конфигурация после доставки, для сверки с git: %s", name)
-	if err := s.result(op, name, func(tmp string) error {
-		_, err := r.Designer(ctx, conn, "push-dump", "/DumpCfg", tmp)
-		return err
-	}); err != nil {
+	if err := s.dump(ctx, op, r, conn, "push-dump", "/DumpCfg", name); err != nil {
 		return err
 	}
 	if op.Preview {
@@ -585,22 +567,20 @@ func (s *Server) mergeObjects(ctx context.Context, op *Op, r *platform.Runner, c
 		return fmt.Errorf("объекты не выгружены из %s: %w", a.name, err)
 	}
 	var files []string
-	if !r.Preview {
-		err := filepath.WalkDir(dump, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return err
-			}
-			if rel, _ := filepath.Rel(dump, p); rel != "Configuration.xml" && rel != "ConfigDumpInfo.xml" {
-				files = append(files, p)
-			}
-			return nil
-		})
-		if err != nil {
+	err := filepath.WalkDir(dump, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
 			return err
 		}
-		if len(files) == 0 {
-			return fmt.Errorf("в %s нет объектов %s", a.name, strings.Join(a.objects, ", "))
+		if rel, _ := filepath.Rel(dump, p); rel != "Configuration.xml" && rel != "ConfigDumpInfo.xml" {
+			files = append(files, p)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("в %s нет объектов %s", a.name, strings.Join(a.objects, ", "))
 	}
 	fileList := filepath.Join(work, "files.txt")
 	if err := writeList(fileList, files); err != nil {

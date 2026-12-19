@@ -10,6 +10,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -119,9 +120,7 @@ func LoadConfig(dir string) (*Config, error) {
 }
 
 func (c *Config) fill() error {
-	if c.Listen == "" {
-		c.Listen = DefaultListen
-	}
+	c.Listen = cmp.Or(c.Listen, DefaultListen)
 	if len(c.AllowFrom) == 0 {
 		return errors.New("allow-from пуст: перечислите сети, с которых можно к агенту (VPN, офис)")
 	}
@@ -136,15 +135,15 @@ func (c *Config) fill() error {
 		}
 		c.nets = append(c.nets, p.Masked())
 	}
-	if p := c.Cluster.Password; p != "" && !strings.HasPrefix(p, "file:") && !strings.HasPrefix(p, "env:") {
+	if p := c.Cluster.Password; p != "" && !config.IsSecretRef(p) {
 		return errors.New("cluster.password: только ссылка file:ПУТЬ или env:ИМЯ")
 	}
 	l := &c.Limits
-	l.Connections = cmpOr(l.Connections, 1)
-	l.IdleClose = cmpOr(l.IdleClose, 5*time.Minute)
-	l.QueueWait = cmpOr(l.QueueWait, 30*time.Second)
-	l.Rows = cmpOr(l.Rows, 1000)
-	l.Timeout = cmpOr(l.Timeout, 60*time.Second)
+	l.Connections = cmp.Or(l.Connections, 1)
+	l.IdleClose = cmp.Or(l.IdleClose, 5*time.Minute)
+	l.QueueWait = cmp.Or(l.QueueWait, 30*time.Second)
+	l.Rows = cmp.Or(l.Rows, 1000)
+	l.Timeout = cmp.Or(l.Timeout, 60*time.Second)
 	if l.Connections != 1 {
 		// yagni: one connection a base is the design; more would mean more
 		// licenses held, and nothing needs them yet.
@@ -154,26 +153,8 @@ func (c *Config) fill() error {
 		if b == nil {
 			return fmt.Errorf("база %s: пустое описание", name)
 		}
-		b.Name = name
-		switch {
-		case b.File != "" && b.Ref != "":
-			return fmt.Errorf("база %s: file и ref вместе", name)
-		case b.File == "" && b.Ref == "":
-			return fmt.Errorf("база %s: нужен ref (имя в кластере) или file", name)
-		}
-		if b.Ref != "" && b.Server == "" {
-			b.Server = "localhost"
-		}
-		if b.Data.User == "" && b.Ref != "" {
-			b.Data.User = "ro" // a file base may have no users at all
-		}
-		if b.Role == "" {
-			b.Role = config.RoleProd // unknown means it may be prod
-		}
-		for _, p := range []string{b.Data.Password, b.Admin.Password} {
-			if p != "" && !strings.HasPrefix(p, "file:") && !strings.HasPrefix(p, "env:") {
-				return fmt.Errorf("база %s: пароль — только ссылка file:ПУТЬ или env:ИМЯ", name)
-			}
+		if err := b.fill(name); err != nil {
+			return err
 		}
 		c.order = append(c.order, name)
 	}
@@ -181,12 +162,26 @@ func (c *Config) fill() error {
 	return nil
 }
 
-func cmpOr[T comparable](v, def T) T {
-	var zero T
-	if v == zero {
-		return def
+// fill checks the base described as name and fills what it leaves out.
+func (b *Base) fill(name string) error {
+	b.Name = name
+	switch {
+	case b.File != "" && b.Ref != "":
+		return fmt.Errorf("база %s: file и ref вместе", name)
+	case b.File == "" && b.Ref == "":
+		return fmt.Errorf("база %s: нужен ref (имя в кластере) или file", name)
 	}
-	return v
+	if b.Ref != "" {
+		b.Server = cmp.Or(b.Server, "localhost")
+		b.Data.User = cmp.Or(b.Data.User, "ro") // a file base may have no users at all
+	}
+	b.Role = cmp.Or(b.Role, config.RoleProd) // unknown means it may be prod
+	for _, p := range []string{b.Data.Password, b.Admin.Password} {
+		if p != "" && !config.IsSecretRef(p) {
+			return fmt.Errorf("база %s: пароль — только ссылка file:ПУТЬ или env:ИМЯ", name)
+		}
+	}
+	return nil
 }
 
 // Allowed reports whether a request from addr may reach the agent.

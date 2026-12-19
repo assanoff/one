@@ -60,56 +60,29 @@ type Op struct {
 	cancel context.CancelFunc
 }
 
-// opKind is what an operation needs: the right, whether it may touch prod,
-// and what it does.
+// opKind is what an operation needs: the right (act takes prod-act on
+// prod), whether it may touch prod, and what it does.
 type opKind struct {
-	scope    string
-	prodAct  bool                                  // on prod it takes prod-act
-	writes   bool                                  // on prod it takes allow-prod-writes too
-	never    bool                                  // never on prod
-	server   bool                                  // a server base only: it is the cluster's; no Designer
-	parse    func(*Server, OpRequest) (any, error) // reads the arguments; nil: there are none
-	run      func(ctx context.Context, s *Server, op *Op, r *platform.Runner) error
-	ready    bool // done in this version
-	describe string
+	scope  string
+	writes bool                                  // on prod it takes allow-prod-writes too
+	never  bool                                  // never on prod
+	server bool                                  // a server base only: it is the cluster's; no Designer
+	parse  func(*Server, OpRequest) (any, error) // reads the arguments; nil: there are none
+	run    func(ctx context.Context, s *Server, op *Op, r *platform.Runner) error
 }
 
-// opKinds are the operations of the design; those not ready answer 501.
+// opKinds are the operations of the agent.
 var opKinds = map[string]opKind{
-	"cfg.dump":  {scope: ScopeRead, run: cfgDump, ready: true, describe: ".cf базы → файлы агента"},
-	"base.dump": {scope: ScopeAct, prodAct: true, run: baseDump, ready: true, describe: ".dt базы → файлы агента"},
-	"cluster.session.terminate": {
-		scope: ScopeAct, prodAct: true, server: true, parse: parseTerminate, run: terminateOp, ready: true,
-		describe: "завершить сеансы",
-	},
-	"cluster.lock": {
-		scope: ScopeAct, prodAct: true, server: true, parse: parseLock, run: lockOp, ready: true,
-		describe: "запрет сеансов",
-	},
-	"cluster.unlock": {
-		scope: ScopeAct, prodAct: true, server: true, parse: parseUnlock, run: unlockOp, ready: true,
-		describe: "снять запрет",
-	},
-	"cfg.load": {
-		scope: ScopeAct, prodAct: true, writes: true, parse: parseLoad, run: cfgLoad, ready: true,
-		describe: "загрузка .cf",
-	},
-	"push": {
-		scope: ScopeAct, prodAct: true, writes: true, parse: parsePush, run: push, ready: true,
-		describe: "доставка .cf: бэкап, запрет входа, загрузка, обновление БД",
-	},
-	"enterprise.run": {
-		scope: ScopeAct, prodAct: true, writes: true, parse: parseRun, run: enterpriseRun, ready: true,
-		describe: "пакетный запуск клиента: command (/C), file — обработка (/Execute)",
-	},
-	"data.exec": {
-		scope: ScopeAct, never: true, parse: parseExec, run: dataExec, ready: true,
-		describe: "выполнить код (параметры — params, откат — rollback)",
-	},
-	"data.call": {
-		scope: ScopeAct, never: true, parse: parseCall, run: dataCall, ready: true,
-		describe: "вызвать экспортную функцию",
-	},
+	"cfg.dump":                  {scope: ScopeRead, run: cfgDump}, // the .cf into the agent's files
+	"base.dump":                 {scope: ScopeAct, run: baseDump}, // the .dt into the agent's files
+	"cluster.session.terminate": {scope: ScopeAct, server: true, parse: parseTerminate, run: terminateOp},
+	"cluster.lock":              {scope: ScopeAct, server: true, parse: parseLock, run: lockOp},
+	"cluster.unlock":            {scope: ScopeAct, server: true, parse: parseUnlock, run: unlockOp},
+	"cfg.load":                  {scope: ScopeAct, writes: true, parse: parseLoad, run: cfgLoad},
+	"push":                      {scope: ScopeAct, writes: true, parse: parsePush, run: push},
+	"enterprise.run":            {scope: ScopeAct, writes: true, parse: parseRun, run: enterpriseRun},
+	"data.exec":                 {scope: ScopeAct, never: true, parse: parseExec, run: dataExec},
+	"data.call":                 {scope: ScopeAct, never: true, parse: parseCall, run: dataCall},
 }
 
 // ops keeps the operations of this run of the agent; their files stay in
@@ -240,9 +213,6 @@ func (s *Server) start(u *User, req OpRequest) (*Op, error) {
 	if err := s.mayRun(u, kind, req, b); err != nil {
 		return nil, err
 	}
-	if !kind.ready {
-		return nil, errNotImplemented("операция %s (%s) — в следующей версии агента", req.Op, kind.describe)
-	}
 	if kind.server && b.File != "" {
 		return nil, fileBase(b)
 	}
@@ -279,7 +249,7 @@ func (s *Server) mayRun(u *User, kind opKind, req OpRequest, b *Base) error {
 		return errForbidden("у ключа %s нет права %s для %s", u.Name, kind.scope, req.Op)
 	case prod && kind.never:
 		return errForbidden("%s на рабочей базе %s не выполняется никогда", req.Op, b.Name)
-	case prod && kind.prodAct && !u.Can(ScopeProdAct):
+	case prod && kind.scope == ScopeAct && !u.Can(ScopeProdAct):
 		return errForbidden("у ключа %s нет права prod-act на %s", u.Name, b.Name)
 	case prod && kind.writes && !s.cfg.AllowProdWrites:
 		return errForbidden("запись на прод выключена (allow-prod-writes: false)")
@@ -293,15 +263,13 @@ func (s *Server) run(ctx context.Context, op *Op, kind opKind) {
 	s.ops.set(op, func(o *Op) { o.State = StateRunning })
 	s.saveState()
 	err := s.runOp(ctx, op, kind)
-	now := time.Now().Truncate(time.Second)
 	s.ops.set(op, func(o *Op) {
-		o.Finished = &now
+		o.Finished = new(time.Now().Truncate(time.Second))
 		switch {
 		case errors.Is(ctx.Err(), context.Canceled):
 			o.State = StateCanceled
 		case err != nil:
-			msg := err.Error()
-			o.State, o.Error, o.Code = StateFailed, &msg, asAPI(err).code
+			o.State, o.Error, o.Code = StateFailed, new(err.Error()), asAPI(err).code
 		default:
 			o.State = StateDone
 		}
@@ -337,8 +305,5 @@ func cfgDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	if err != nil {
 		return err
 	}
-	return s.result(op, fmt.Sprintf("%s-%s.cf", op.Base, stamp()), func(tmp string) error {
-		_, err := r.Designer(ctx, conn, "cfg-dump", "/DumpCfg", tmp)
-		return err
-	})
+	return s.dump(ctx, op, r, conn, "cfg-dump", "/DumpCfg", fmt.Sprintf("%s-%s.cf", op.Base, stamp()))
 }

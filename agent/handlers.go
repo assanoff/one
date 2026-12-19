@@ -181,14 +181,19 @@ func (s *Server) listFiles(w http.ResponseWriter, _ *http.Request, u *User) erro
 	if err != nil {
 		return err
 	}
+	writeJSON(w, http.StatusOK, visibleFiles(u, files))
+	return nil
+}
+
+// visibleFiles are the files of the bases u sees.
+func visibleFiles(u *User, files []FileInfo) []FileInfo {
 	out := []FileInfo{}
 	for _, f := range files {
 		if f.Base != "" && u.Sees(f.Base) {
 			out = append(out, f)
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
-	return nil
+	return out
 }
 
 // getFile serves a file with Range: a .cf of hundreds of megabytes over a
@@ -496,13 +501,7 @@ func (s *Server) mcpServer(r *http.Request) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		out := &basesOut{Bases: []BaseInfo{}}
-		for _, n := range s.cfg.Names() {
-			if u != nil && u.Sees(n) {
-				out.Bases = append(out.Bases, s.baseInfo(s.cfg.Bases[n], files))
-			}
-		}
-		return nil, out, nil
+		return nil, &basesOut{Bases: s.visibleBases(u, files)}, nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "sessions",
@@ -510,9 +509,6 @@ func (s *Server) mcpServer(r *http.Request) *mcp.Server {
 			"start, the session whose lock it waits for.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in sessionsIn) (*mcp.CallToolResult, *sessionsOut, error) {
-		if u == nil {
-			return nil, nil, errors.New("нет пользователя")
-		}
 		ss, err := s.sessionsFor(ctx, u, in.Base, splitList(in.App), in.Blocking)
 		if err != nil {
 			return nil, nil, errors.New(asAPI(err).msg)
@@ -523,13 +519,7 @@ func (s *Server) mcpServer(r *http.Request) *mcp.Server {
 		Name: "ops", Description: "Operations of this agent: dumps of configurations and so on.",
 		Annotations: ro,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in opsIn) (*mcp.CallToolResult, *opsOut, error) {
-		out := &opsOut{Ops: []Op{}}
-		for _, op := range s.ops.snapshot(in.State, in.Base) {
-			if u != nil && u.Sees(op.Base) {
-				out.Ops = append(out.Ops, op)
-			}
-		}
-		return nil, out, nil
+		return nil, &opsOut{Ops: s.visibleOps(u, in.State, in.Base)}, nil
 	})
 	return srv
 }

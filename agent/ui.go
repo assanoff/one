@@ -10,7 +10,6 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -18,11 +17,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/assanoff/one/cluster"
-	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
 )
 
@@ -138,9 +135,9 @@ func (s *Server) uiRoutes(mux *http.ServeMux) {
 		"GET /ui/files":          s.uiFiles,
 		"GET /ui/audit":          s.uiAudit,
 	} {
-		method, pattern, _ := strings.Cut(path, " ")
+		_, pattern, _ := strings.Cut(path, " ")
 		mux.Handle(path, s.endpoint(route{
-			method: method, path: pattern, scope: ScopeRead, summary: "UI",
+			path: pattern, scope: ScopeRead,
 			h: func(w http.ResponseWriter, r *http.Request, u *User) error {
 				f(w, r, u, s.page(r, u, "", ""))
 				return nil
@@ -169,9 +166,10 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) page(r *http.Request, u *User, title, name string) page {
 	host, _ := os.Hostname()
+	fp, pin := s.cert()
 	p := page{
 		Title: title, Page: name, Host: host, Addr: r.Host, User: u, Rows: s.cfg.Limits.Rows,
-		Fingerprint: s.fingerprint(), Curl: s.curlFlags(),
+		Fingerprint: fp, Curl: `-sk --pinnedpubkey "sha256//` + pin + `" -H "Authorization: Bearer $ONE_KEY"`,
 	}
 	if sess := s.sessions.get(r); sess != nil {
 		p.CSRF = sess.csrf
@@ -183,41 +181,19 @@ func (s *Server) page(r *http.Request, u *User, title, name string) page {
 	return p
 }
 
-var certOnce struct {
-	sync.Once
-	fingerprint, pin string
-}
-
-// fingerprint and pin are the certificate's SHA-256 and its public key's,
-// read once: what trust compares and what curl pins.
-func (s *Server) fingerprint() string {
-	s.readCert()
-	return certOnce.fingerprint
-}
-
-func (s *Server) curlFlags() string {
-	s.readCert()
-	return `-sk --pinnedpubkey "sha256//` + certOnce.pin + `" -H "Authorization: Bearer $ONE_KEY"`
-}
-
-func (s *Server) readCert() {
-	certOnce.Do(func() {
-		raw, err := os.ReadFile(s.cfg.Path(CertFile))
-		if err != nil {
-			return
-		}
-		block, _ := pem.Decode(raw)
-		if block == nil {
-			return
-		}
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return
-		}
-		sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-		certOnce.fingerprint = Fingerprint(block.Bytes)
-		certOnce.pin = base64.StdEncoding.EncodeToString(sum[:])
-	})
+// certPins are the certificate's SHA-256 and its public key's: what trust
+// compares and what curl pins; "" when the file is not a certificate.
+func certPins(certFile string) (fp, pin string) {
+	der, err := certDER(certFile)
+	if err != nil {
+		return "", ""
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return "", ""
+	}
+	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+	return Fingerprint(der), base64.StdEncoding.EncodeToString(sum[:])
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, p any) {
@@ -243,11 +219,7 @@ func (s *Server) uiOverview(w http.ResponseWriter, _ *http.Request, _ *User, p p
 func (s *Server) uiBases(w http.ResponseWriter, _ *http.Request, u *User, p page) {
 	p.Title, p.Page = "Базы", "bases"
 	files, _ := s.files()
-	for _, n := range s.cfg.Names() {
-		if u.Sees(n) {
-			p.Bases = append(p.Bases, s.baseInfo(s.cfg.Bases[n], files))
-		}
-	}
+	p.Bases = s.visibleBases(u, files)
 	s.render(w, "bases", p)
 }
 
@@ -269,7 +241,7 @@ func (s *Server) uiCluster(w http.ResponseWriter, r *http.Request, u *User, p pa
 		v.Base = v.Bases[0]
 	}
 	b := s.cfg.Bases[v.Base]
-	v.CanManage = u.Can(ScopeAct) && (b.Role != config.RoleProd || u.Can(ScopeProdAct))
+	v.CanManage = s.mayRun(u, opKinds["cluster.lock"], OpRequest{Op: "cluster.lock"}, b) == nil
 	ctx := r.Context()
 	var err error
 	if v.Sessions, err = s.sessionsFor(ctx, u, v.Base, nil, false); err != nil {
@@ -286,23 +258,13 @@ func (s *Server) uiCluster(w http.ResponseWriter, r *http.Request, u *User, p pa
 	s.render(w, "cluster", p)
 }
 
-func (s *Server) visibleOps(u *User) []Op {
-	var out []Op
-	for _, op := range s.ops.snapshot("", "") {
-		if u.Sees(op.Base) {
-			out = append(out, op)
-		}
-	}
-	return out
-}
-
 func (s *Server) uiOps(w http.ResponseWriter, _ *http.Request, _ *User, p page) {
 	p.Title, p.Page = "Операции", "ops"
 	s.render(w, "ops", p)
 }
 
 func (s *Server) uiOpsList(w http.ResponseWriter, _ *http.Request, u *User, p page) {
-	p.Ops = s.visibleOps(u)
+	p.Ops = s.visibleOps(u, "", "")
 	s.render(w, "ops-list", p)
 }
 
@@ -329,7 +291,7 @@ func (s *Server) uiOpLog(w http.ResponseWriter, r *http.Request, u *User, _ page
 	if closed {
 		w.WriteHeader(286) // the log is whole: htmx stops polling it
 	}
-	_, _ = w.Write([]byte(template.HTMLEscapeString(string(text))))
+	template.HTMLEscape(w, text)
 }
 
 func (s *Server) uiOpState(w http.ResponseWriter, r *http.Request, u *User, _ page) {
@@ -401,11 +363,7 @@ func shellQuote(s string) string {
 func (s *Server) uiFiles(w http.ResponseWriter, _ *http.Request, u *User, p page) {
 	p.Title, p.Page = "Файлы", "files"
 	files, _ := s.files()
-	for _, f := range files {
-		if f.Base != "" && u.Sees(f.Base) {
-			p.Files = append(p.Files, f)
-		}
-	}
+	p.Files = visibleFiles(u, files)
 	s.render(w, "files", p)
 }
 

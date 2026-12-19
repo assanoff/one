@@ -43,10 +43,6 @@ func errNotFound(format string, a ...any) error {
 	return &apiError{http.StatusNotFound, "NOT_FOUND", 4, fmt.Sprintf(format, a...), 0}
 }
 
-func errNotImplemented(format string, a ...any) error {
-	return &apiError{http.StatusNotImplemented, "NOT_IMPLEMENTED", 1, fmt.Sprintf(format, a...), 0}
-}
-
 func errRateLimited(retry int) error {
 	return &apiError{
 		http.StatusTooManyRequests, "RATE_LIMITED", 5,
@@ -65,9 +61,9 @@ func asAPI(err error) *apiError {
 		return &apiError{http.StatusNotFound, "NOT_FOUND", 4, msg, 0}
 	case errors.Is(err, config.ErrRefused):
 		return &apiError{http.StatusConflict, "REFUSED", 5, msg, 0}
-	case errors.Is(err, ErrBusy):
+	case errors.Is(err, errBusy):
 		return &apiError{http.StatusServiceUnavailable, "BUSY", 1, msg, 5}
-	case errors.Is(err, ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, errTimeout), errors.Is(err, context.DeadlineExceeded):
 		return &apiError{http.StatusGatewayTimeout, "TIMEOUT", 1, msg, 0}
 	}
 	return &apiError{http.StatusInternalServerError, "ERROR", 1, msg, 0}

@@ -107,7 +107,9 @@ func TestServiceHandler(t *testing.T) {
 		t.Errorf("an error after the start: exit %v %d, journal %q", ssec, code, j.lines)
 	}
 
-	quiet := &handler{serve: func(context.Context, func(string)) error { return errors.New("x") }}
+	quiet := &handler{serve: func(context.Context, func(string)) error {
+		return errors.New("x")
+	}}
 	if _, ssec, _ := execute(t, quiet); !ssec {
 		t.Error("no journal: the error is lost")
 	}
@@ -141,7 +143,9 @@ func TestWaitRunning(t *testing.T) {
 		!strings.Contains(err.Error(), "запускается") {
 		t.Errorf("a service that still starts: %v", err)
 	}
-	broken := func() (svc.Status, error) { return svc.Status{}, windows.ERROR_ACCESS_DENIED }
+	broken := func() (svc.Status, error) {
+		return svc.Status{}, windows.ERROR_ACCESS_DENIED
+	}
 	if err := waitRunning(broken, time.Second, time.Millisecond); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		t.Errorf("a query that fails: %v", err)
 	}
