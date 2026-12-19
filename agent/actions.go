@@ -152,14 +152,18 @@ func checkFileName(name string) error {
 // files, of the operation's base. It must be there unless the operation
 // only shows its plan.
 func (s *Server) upload(req OpRequest, name string) (string, error) {
+	want := ".cf"
+	if req.Op == "enterprise.run" {
+		want = ".epf или .erf"
+	}
 	if name == "" {
-		return "", errUsage("нужен file: .cf в файлах агента (PUT /v1/files/%s-….cf)", req.Base)
+		return "", errUsage("нужен file: %s в файлах агента (PUT /v1/files/%s-…)", want, req.Base)
 	}
 	if err := checkFileName(name); err != nil {
 		return "", err
 	}
-	if !strings.EqualFold(filepath.Ext(name), ".cf") {
-		return "", errUsage("file %s: нужен .cf", name)
+	if op := uploadOp(name); op == "" || (op == "enterprise.run") != (req.Op == "enterprise.run") {
+		return "", errUsage("file %s: нужен %s", name, want)
 	}
 	if s.baseOfFile(name) != req.Base {
 		return "", errUsage("файл %s не базы %s: его имя должно начинаться с «%s-»", name, req.Base, req.Base)
@@ -180,8 +184,9 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 	if err := checkFileName(name); err != nil {
 		return err
 	}
-	if !strings.EqualFold(filepath.Ext(name), ".cf") {
-		return errUsage("загрузить можно только .cf, а дано %s", name)
+	op := uploadOp(name)
+	if op == "" {
+		return errUsage("загрузить можно .cf (cfg.load, push) и .epf, .erf (enterprise.run), а дано %s", name)
 	}
 	base := s.baseOfFile(name)
 	if base == "" {
@@ -191,9 +196,10 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 	if err != nil {
 		return err
 	}
-	// The rights of a push, checked before the body: a key that may not
-	// write to the base does not send it hundreds of megabytes first.
-	if err := s.mayRun(u, opKinds["push"], OpRequest{Op: "push", Base: base}, b); err != nil {
+	// The rights of the operation the file is for, checked before the body:
+	// a key that may not write to the base does not send it hundreds of
+	// megabytes first.
+	if err := s.mayRun(u, opKinds[op], OpRequest{Op: op, Base: base}, b); err != nil {
 		return err
 	}
 	c := noteCall(r)
@@ -239,6 +245,19 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 		SHA256:   sum,
 	})
 	return nil
+}
+
+// uploadOp is the operation a file of that name is uploaded for: a .cf is
+// push's (and cfg.load's, which takes less), a processor or report
+// enterprise.run's; "" — none.
+func uploadOp(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".cf":
+		return "push"
+	case ".epf", ".erf":
+		return "enterprise.run"
+	}
+	return ""
 }
 
 // Upload is a file the agent took.

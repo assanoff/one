@@ -85,6 +85,41 @@ func (r *Runner) Designer(ctx context.Context, conn Conn, step string, opts ...s
 	return r.run(ctx, step, args, opts, conn.Password)
 }
 
+// Enterprise runs the client, 1cv8 ENTERPRISE, in batch: with the startup
+// dialogs and messages off, a client that needs a window to log in ends
+// with an error in its log rather than waits. What the code it runs says
+// with Сообщить() goes to the log too (Messages). A client the code does
+// not end, or one that shows a window later (an error, a question), runs
+// until Timeout. opts are e.g. "/C", "…" or "/Execute", "x.epf".
+func (r *Runner) Enterprise(ctx context.Context, conn Conn, step string, opts ...string) (*Result, error) {
+	args := append([]string{"ENTERPRISE"}, conn.args()...)
+	args = append(args, "/DisableStartupDialogs", "/DisableStartupMessages")
+	return r.run(ctx, step, args, opts, conn.Password)
+}
+
+// RunResult is what a run of the client said: the lines of its log.
+type RunResult struct {
+	Messages []string `json:"messages"`
+}
+
+// Messages are the lines of the log of a client's run, empty ones dropped.
+func Messages(res *Result) *RunResult {
+	out := &RunResult{Messages: []string{}}
+	if res == nil {
+		return out
+	}
+	for l := range strings.SplitSeq(res.Log, "\n") {
+		if l = strings.TrimRight(l, " \t"); strings.TrimSpace(l) != "" {
+			out.Messages = append(out.Messages, l)
+		}
+	}
+	return out
+}
+
+// NoWindows is what the log of a client run in batch says when it needed
+// a window: to log in, most often.
+const NoWindows = "Запрещено использование окон"
+
 // CreateInfobase makes a file base in dir: an empty one, or one from
 // template, a .cf or a .dt.
 func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Result, error) {

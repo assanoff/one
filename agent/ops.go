@@ -65,6 +65,7 @@ type Op struct {
 type opKind struct {
 	scope    string
 	prodAct  bool                                  // on prod it takes prod-act
+	writes   bool                                  // on prod it takes allow-prod-writes too
 	never    bool                                  // never on prod
 	server   bool                                  // a server base only: it is the cluster's; no Designer
 	parse    func(*Server, OpRequest) (any, error) // reads the arguments; nil: there are none
@@ -90,12 +91,16 @@ var opKinds = map[string]opKind{
 		describe: "снять запрет",
 	},
 	"cfg.load": {
-		scope: ScopeAct, prodAct: true, parse: parseLoad, run: cfgLoad, ready: true,
+		scope: ScopeAct, prodAct: true, writes: true, parse: parseLoad, run: cfgLoad, ready: true,
 		describe: "загрузка .cf",
 	},
 	"push": {
-		scope: ScopeAct, prodAct: true, parse: parsePush, run: push, ready: true,
+		scope: ScopeAct, prodAct: true, writes: true, parse: parsePush, run: push, ready: true,
 		describe: "доставка .cf: бэкап, запрет входа, загрузка, обновление БД",
+	},
+	"enterprise.run": {
+		scope: ScopeAct, prodAct: true, writes: true, parse: parseRun, run: enterpriseRun, ready: true,
+		describe: "пакетный запуск клиента: command (/C), file — обработка (/Execute)",
 	},
 	"data.exec": {
 		scope: ScopeAct, never: true, parse: parseExec, run: dataExec, ready: true,
@@ -278,7 +283,7 @@ func (s *Server) mayRun(u *User, kind opKind, req OpRequest, b *Base) error {
 		return errForbidden("%s на рабочей базе %s не выполняется никогда", req.Op, b.Name)
 	case prod && kind.prodAct && !u.Can(ScopeProdAct):
 		return errForbidden("у ключа %s нет права prod-act на %s", u.Name, b.Name)
-	case prod && (req.Op == "cfg.load" || req.Op == "push") && !s.cfg.AllowProdWrites:
+	case prod && kind.writes && !s.cfg.AllowProdWrites:
 		return errForbidden("запись на прод выключена (allow-prod-writes: false)")
 	}
 	return nil

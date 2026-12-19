@@ -108,7 +108,7 @@ func NewRootCmd() *cobra.Command {
 	cfg.GroupID = "cfg"
 	root.AddCommand(cfg)
 	for _, c := range []*cobra.Command{
-		newQueryCmd(a), newMetadataCmd(a), newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newMCPCmd(a),
+		newQueryCmd(a), newMetadataCmd(a), newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newRunCmd(a), newMCPCmd(a),
 	} {
 		c.GroupID = "data"
 		root.AddCommand(c)

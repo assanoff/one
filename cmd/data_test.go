@@ -96,6 +96,12 @@ func TestDataExitCodes(t *testing.T) {
 		{[]string{"exec", "-b", "gone", "-p", "Файл", code}, ExitUsage},
 		{[]string{"exec", "-b", "gone", "-p", "Объекты:=[1,", code}, ExitUsage},
 		{[]string{"exec", "-b", "gone", "-p", "1Файл=x", code}, ExitUsage},
+		{[]string{"run", "-b", "gone"}, ExitUsage},                                   // neither --command nor --execute
+		{[]string{"run", "-b", "gone", "--command", "x", "--allow-prod"}, ExitUsage}, // not through an agent
+		{[]string{"run", "-b", "gone", "--execute", filepath.Join(t.TempDir(), "x.epf")}, ExitNotFound},
+		{[]string{"run", "-b", "gone", "--command", "x"}, ExitNotFound},
+		{[]string{"run", "-b", "live", "--command", "x"}, ExitRefused},
+		{[]string{"run", "-b", "somewhere", "--command", "x"}, ExitRefused},
 		// Prod: no reading, no running code, no MCP server.
 		{[]string{"query", "-b", "live", "ВЫБРАТЬ 1"}, ExitRefused},
 		{[]string{"describe", "-b", "live", "Справочник.Валюты"}, ExitRefused},

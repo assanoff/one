@@ -114,6 +114,8 @@ bases:
 		{[]string{"cfg", "load", "-b", "shop-prod", "x.cf"}, ExitRefused},
 		{[]string{"cfg", "load", "-b", "shop-test", "нет.cf"}, ExitNotFound},
 		{[]string{"exec", "-b", "shop-test", "нет.bsl"}, ExitNotFound},
+		{[]string{"run", "-b", "shop-prod", "--command", "x"}, ExitRefused}, // prod without --allow-prod
+		{[]string{"run", "-b", "shop-test", "--execute", "нет.epf"}, ExitNotFound},
 	} {
 		if code, _, errOut := run(t, tc.args...); code != tc.code {
 			t.Errorf("one %s = %d, want %d: %s", strings.Join(tc.args, " "), code, tc.code, errOut)

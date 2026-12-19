@@ -69,6 +69,7 @@ func isCobraUsage(err error) bool {
 	for _, prefix := range []string{
 		"unknown command", "unknown flag", "unknown shorthand flag",
 		"required flag(s)", "if any flags in the group", // checked after parsing: flag groups
+		"at least one of the flags in the group",
 	} {
 		if strings.HasPrefix(msg, prefix) {
 			return true
