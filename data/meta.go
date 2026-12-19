@@ -247,7 +247,7 @@ func (s *session) tabularSection(ts *ole.IDispatch) (Table, error) {
 func eachChild(obj *ole.IDispatch, coll string, f func(*ole.IDispatch) error) error {
 	c, err := getObj(obj, coll)
 	if err != nil {
-		return nil //nolint:nilerr // the kind has no such collection
+		return nil // the kind has no such collection
 	}
 	defer c.Release()
 	return eachObject(c, f)

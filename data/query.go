@@ -89,7 +89,7 @@ func (s *session) query(in QueryRequest) (*QueryResult, error) {
 		}
 		row := make(map[string]any, len(names))
 		for i, name := range names {
-			if row[name], err = s.item(sel, 0, "Get", i); err != nil {
+			if row[name], err = s.get(sel, 0, i); err != nil {
 				return nil, fmt.Errorf("строка %d, %s: %w", len(out.Rows)+1, name, err)
 			}
 		}

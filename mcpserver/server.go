@@ -143,12 +143,11 @@ func New(b Base, o Options) *mcp.Server {
 	})
 
 	if o.Write {
-		destructive := true
 		mcp.AddTool(srv, &mcp.Tool{
 			Name: "write",
 			Description: "Change an object (ref) or create one (create): set attributes, replace tabular sections, " +
 				"then write, post or unpost it, optionally set the deletion mark. The 1C user's rights apply.",
-			Annotations: &mcp.ToolAnnotations{DestructiveHint: &destructive},
+			Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in data.WriteRequest) (
 			*mcp.CallToolResult, *data.WriteResult, error,
 		) {

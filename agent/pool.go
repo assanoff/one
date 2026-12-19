@@ -129,7 +129,7 @@ func (p *pool) hold(ctx context.Context, name, why string) (release func(), err 
 func (p *pool) close() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var errs []error
+	errs := make([]error, 0, len(p.conns))
 	for _, bc := range p.conns {
 		errs = append(errs, bc.conn.Close())
 	}

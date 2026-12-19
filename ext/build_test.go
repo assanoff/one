@@ -44,6 +44,7 @@ func borrowed(kind, uuid, name string) string {
 // extension is an extension like conf\mcp\src: borrowed Русский and
 // ПолныеПрава, an own role, a common module and an HTTP service calling it.
 func extension(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	files(t, dir, map[string]string{
 		"Configuration.xml": head + "\t<Configuration uuid=\"e0\">\r\n\t\t<Properties>\r\n" +
@@ -75,6 +76,7 @@ func extension(t *testing.T) string {
 // configuration is a dump of a configuration in compatibility mode compat;
 // admin says whether it has the role ПолныеПрава.
 func configuration(t *testing.T, compat string, admin bool) string {
+	t.Helper()
 	dir := t.TempDir()
 	fs := map[string]string{
 		"Configuration.xml": head + "\t<Configuration uuid=\"c0\">\r\n\t\t<Properties>\r\n" +

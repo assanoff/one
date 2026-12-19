@@ -74,7 +74,7 @@ func (s *session) object(d *ole.IDispatch, depth int) (any, error) {
 	switch typ {
 	case "":
 	case "ValueStorage":
-		return s.item(d, depth+1, "Get")
+		return s.get(d, depth+1)
 	case "base64Binary":
 		b64, err := callStr(s.conn, "Base64String", d)
 		if err != nil {
@@ -159,7 +159,7 @@ func (s *session) array(d *ole.IDispatch, depth int) ([]any, error) {
 	}
 	out := make([]any, 0, n)
 	for i := range n {
-		item, err := s.item(d, depth, "Get", i)
+		item, err := s.get(d, depth, i)
 		if err != nil {
 			return nil, fmt.Errorf("[%d]: %w", i, err)
 		}
@@ -168,9 +168,9 @@ func (s *session) array(d *ole.IDispatch, depth int) ([]any, error) {
 	return out, nil
 }
 
-// item converts what d.method(args) returns.
-func (s *session) item(d *ole.IDispatch, depth int, method string, args ...any) (any, error) {
-	v, err := call(d, method, args...)
+// get converts what d.Get(args) returns.
+func (s *session) get(d *ole.IDispatch, depth int, args ...any) (any, error) {
+	v, err := call(d, "Get", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (s *session) table(d *ole.IDispatch, depth int) ([]map[string]any, error) {
 		r := make(map[string]any, len(names))
 		for j, name := range names {
 			var err error
-			if r[name], err = s.item(row, depth, "Get", j); err != nil {
+			if r[name], err = s.get(row, depth, j); err != nil {
 				return fmt.Errorf("строка %d, %s: %w", len(out)+1, name, err)
 			}
 		}

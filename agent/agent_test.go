@@ -509,7 +509,7 @@ func TestPoolLimits(t *testing.T) {
 	p := ta.s.pool
 	p.cfg.Limits.QueueWait, p.cfg.Limits.Timeout = 50*time.Millisecond, 100*time.Millisecond
 	defer p.close() //nolint:errcheck // nothing was opened
-	slow := func(ctx context.Context, _ *data.Conn) (int, error) {
+	slow := func(_ context.Context, _ *data.Conn) (int, error) {
 		time.Sleep(300 * time.Millisecond) // COM does not stop: neither does this
 		return 1, nil
 	}

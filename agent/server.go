@@ -86,7 +86,7 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("сертификат агента: %w — one agent init", err)
 	}
-	ln, err := net.Listen("tcp", s.cfg.Listen)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", s.cfg.Listen, err)
 	}

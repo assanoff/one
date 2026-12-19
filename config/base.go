@@ -19,6 +19,7 @@ import (
 // Role says what a base is for, and so what may be done to it.
 type Role string
 
+// The roles of a base.
 const (
 	RoleProd    Role = "prod"    // a working base: read only
 	RoleData    Role = "data"    // a local copy of prod's data
@@ -207,6 +208,7 @@ func Refused(format string, args ...any) error {
 // takes when none is named.
 type Kind int
 
+// The kinds of work on a base.
 const (
 	KindDev  Kind = iota // configuration work: X-dev
 	KindData             // data: X
@@ -383,7 +385,7 @@ func (c *Config) where() string {
 	return c.File
 }
 
-// parseConnection reads File="...";  or Srvr="...";Ref="...";
+// parseConnection reads a connection string: File="..."; or Srvr="...";Ref="...".
 func parseConnection(s string) (*Base, error) {
 	b := &Base{Name: s, Source: "строка соединения"}
 	for part := range strings.SplitSeq(s, ";") {

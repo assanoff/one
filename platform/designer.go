@@ -267,7 +267,8 @@ func (r *Runner) say(format string, args ...any) {
 // render is a command line as a person would type it, with the password
 // replaced by ***.
 func render(exe string, args []string, secret string) string {
-	parts := []string{quote(exe)}
+	parts := make([]string, 0, 1+len(args))
+	parts = append(parts, quote(exe))
 	for i, a := range args {
 		if secret != "" && a == secret && i > 0 && args[i-1] == "/P" {
 			a = "***"

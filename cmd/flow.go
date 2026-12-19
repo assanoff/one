@@ -118,7 +118,7 @@ cfg export и коммит, не нужны — one deploy --full. Код 1, е�
 			}
 			defer unlock()
 			o.Verify = func(ctx context.Context, cf string) ([]string, error) {
-				return a.verifyRelease(c, p, cf)
+				return a.verifyRelease(ctx, c, p, cf)
 			}
 			file, err := p.Release(c.Context(), o)
 			if err != nil {
@@ -141,12 +141,14 @@ cfg export и коммит, не нужны — one deploy --full. Код 1, е�
 // .cf dumped into a snapshot of its own (.one\release) and compared with
 // git. It returns the files of git the release lacks, an older version or
 // none, which a load brings; edits git does not have are refused.
-func (a *app) verifyRelease(c *cobra.Command, p *project.Project, cf string) ([]string, error) {
+func (a *app) verifyRelease(ctx context.Context, c *cobra.Command, p *project.Project, cf string) (
+	[]string, error,
+) {
 	j := &prod.Job{
 		Src: prod.Source{Path: cf}, P: p,
 		Dir: filepath.Join(p.Root, ".one", "release"), Of: prod.Release,
 	}
-	r, err := prod.Pull(c.Context(), j, false)
+	r, err := prod.Pull(ctx, j, false)
 	if err != nil {
 		return nil, fmt.Errorf("сверка выпуска с git не сделана — .cf не выпущен: %w", err)
 	}

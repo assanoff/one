@@ -126,7 +126,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 			for i, s := range operands[1:] {
 				v, err := decodeJSON(s)
 				if err != nil {
-					return usageError{fmt.Errorf("аргумент %d %q — не JSON (%v): строку пишите в кавычках, '\"%s\"'",
+					return usageError{fmt.Errorf("аргумент %d %q — не JSON (%w): строку пишите в кавычках, '\"%s\"'",
 						i+1, s, err, s)}
 				}
 				callArgs = append(callArgs, v)

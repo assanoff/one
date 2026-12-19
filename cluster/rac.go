@@ -35,7 +35,7 @@ type Options struct {
 	RAS      string        // host:port of ras; DefaultRAS when empty
 	Cluster  string        // the cluster's name or id, when ras knows several
 	User     string        // the cluster's administrator; "" when it has none
-	Password string        //nolint:gosec // G117: the value, read from a reference
+	Password string        // the value, read from a reference
 	Pause    time.Duration // between the rounds of Terminate; 2s when 0
 
 	// Run runs rac in place of the executable: for tests.

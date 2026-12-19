@@ -106,7 +106,7 @@ type platformRow struct {
 	Version string   `json:"version"`
 	Bin     string   `json:"bin"`
 	Tools   []string `json:"tools"`
-	Default bool     `json:"default"` // the one one runs the Designer with
+	Default bool     `json:"default"` // the Designer one runs by default
 }
 
 func newPlatformCmd(a *app) *cobra.Command {
