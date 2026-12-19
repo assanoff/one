@@ -1,0 +1,582 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/fileflow"
+
+	"github.com/assanoff/one/agent"
+	"github.com/assanoff/one/config"
+)
+
+func newAgentCmd(a *app) *cobra.Command {
+	c := &cobra.Command{
+		Use:   "agent",
+		Short: "служба на сервере 1С: данные, выгрузки .cf, кластер — по HTTPS",
+		Long: `one agent работает на сервере 1С и делает там по запросу то, что one с вашей
+машины не может: читает данные серверных баз по COM, выгружает .cf, показывает
+кластер. Доступ — по HTTPS с ключом; ключи выдаются только на сервере.
+
+Команды init, serve, install, uninstall, status и user — для сервера; trust —
+для вашей машины.`,
+		Example: `  one agent init                          настройки и сертификат в C:\ProgramData\one
+  one agent user add alice --scope read --bases '*'
+  one agent install                       служба Windows
+  one agent trust srv1 https://1c.example.com:3230   на своей машине`,
+	}
+	c.AddCommand(newAgentInitCmd(a), newAgentServeCmd(a), newAgentInstallCmd(a), newAgentUninstallCmd(a),
+		newAgentStatusCmd(a), newAgentUserCmd(a), newAgentTrustCmd(a))
+	return c
+}
+
+// agentDir adds --dir, the agent's folder. It hides the global -C/--dir in
+// these commands: on a server there is no project to change into.
+func agentDir(c *cobra.Command, dir *string) {
+	def := os.Getenv("ONE_AGENT_DIR")
+	if def == "" {
+		def = agent.DefaultDir()
+	}
+	c.Flags().StringVar(dir, "dir", def, "каталог агента: agent.yaml, пользователи, аудит, файлы ($ONE_AGENT_DIR)")
+}
+
+func newAgentInitCmd(a *app) *cobra.Command {
+	var dir, listen string
+	var hosts []string
+	c := &cobra.Command{
+		Use:   "init",
+		Short: "настройки агента, сертификат HTTPS, каталоги; печатает отпечаток сертификата",
+		Long: `init создаёт каталог агента: agent.yaml с примерами, сертификат HTTPS (свой, на
+10 лет), каталоги files и secrets. Права на каталог — только SYSTEM,
+администраторам и вам. Печатает отпечаток сертификата: его сверяют при
+one agent trust на своей машине.`,
+		Example: `  one agent init
+  one agent init --listen :3230 --host 1c.example.com --host 192.0.2.10`,
+		Args: args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			dir, err := filepath.Abs(dir)
+			if err != nil {
+				return err
+			}
+			for _, f := range []string{agent.ConfigFile, agent.CertFile} {
+				if fileflow.Exists(filepath.Join(dir, filepath.FromSlash(f))) {
+					return config.Refused("агент в %s уже настроен (%s): правьте agent.yaml; "+
+						"отпечаток — one agent status", dir, f)
+				}
+			}
+			if a.preview {
+				say(a, c, "создать %s: agent.yaml, сертификат, files, secrets", dir)
+				return nil
+			}
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return err
+			}
+			if err := agent.Protect(dir); err != nil {
+				return err
+			}
+			for _, d := range []string{agent.FilesDir, agent.SecretsDir} {
+				if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+					return err
+				}
+			}
+			text := fmt.Sprintf(agent.ConfigTemplate, listen)
+			if err := fileflow.ReplaceBytes(filepath.Join(dir, agent.ConfigFile), []byte(text), 0o600); err != nil {
+				return err
+			}
+			fp, err := agent.MakeCert(filepath.Join(dir, filepath.FromSlash(agent.CertFile)),
+				filepath.Join(dir, filepath.FromSlash(agent.KeyFile)), hosts)
+			if err != nil {
+				return err
+			}
+			if a.json {
+				return printJSON(c, map[string]string{"dir": dir, "fingerprint": fp})
+			}
+			say(a, c, "агент настроен: %s", filepath.Join(dir, agent.ConfigFile))
+			say(a, c, "дальше: базы в agent.yaml, one agent user add, one agent install")
+			_, err = fmt.Fprintln(c.OutOrStdout(), fp)
+			return err
+		},
+	}
+	agentDir(c, &dir)
+	c.Flags().StringVar(&listen, "listen", agent.DefaultListen, "адрес и порт агента")
+	c.Flags().StringSliceVar(&hosts, "host", nil, "имена и адреса сервера для сертификата, кроме своего имени")
+	return c
+}
+
+func newAgentServeCmd(a *app) *cobra.Command {
+	var dir, listen string
+	c := &cobra.Command{
+		Use:   "serve",
+		Short: "запустить агента в этом окне (служба запускает так же)",
+		Long: `serve слушает HTTPS и отвечает, пока его не остановят (Ctrl-C или служба).
+Лог — в стандартный поток ошибок; у службы — в agent.log каталога агента, а
+запуск, остановка и ошибки — ещё и в журнал Windows (Приложение, источник
+one-agent): его видно, даже если agent.log не открылся.`,
+		Example: `  one agent serve
+  one agent serve --dir D:\one-agent --listen 127.0.0.1:3230`,
+		Args: args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			dir, err := filepath.Abs(dir)
+			if err != nil {
+				return err
+			}
+			serve := func(ctx context.Context, log *slog.Logger, ready func(string)) error {
+				cfg, err := agent.LoadConfig(dir)
+				if err != nil {
+					return err
+				}
+				if listen != "" {
+					cfg.Listen = listen
+				}
+				srv := agent.New(cfg, version(), log)
+				srv.Ready = ready
+				return srv.Run(ctx)
+			}
+			service, err := agent.RunAsService(func(ctx context.Context, ready func(string)) error {
+				f, err := os.OpenFile(filepath.Join(dir, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+				if err != nil {
+					return err // the journal of Windows has it
+				}
+				defer f.Close() //nolint:errcheck // a log
+				err = serve(ctx, slog.New(slog.NewTextHandler(f, nil)), ready)
+				if err != nil {
+					_, _ = fmt.Fprintf(f, "one agent: %v\n", err)
+				}
+				return err
+			})
+			if service {
+				return err
+			}
+			return serve(c.Context(), a.logger(c, true), nil)
+		},
+	}
+	agentDir(c, &dir)
+	c.Flags().StringVar(&listen, "listen", "", "адрес и порт вместо listen из agent.yaml")
+	return c
+}
+
+func newAgentInstallCmd(a *app) *cobra.Command {
+	var dir, account string
+	c := &cobra.Command{
+		Use:   "install",
+		Short: "служба Windows one-agent с автозапуском; нужны права администратора",
+		Long: `install ставит службу one-agent: one.exe agent serve --dir <каталог>, запуск
+вместе с Windows, перезапуск через минуту после сбоя; регистрирует источник
+one-agent журнала Windows, запускает службу и ждёт до 30 с, пока она не
+начнёт принимать запросы. Не начала — код 1: служба остаётся установленной,
+а в ошибке — её события из журнала и конец agent.log.
+
+Нужен PowerShell «от имени администратора». Учётка по умолчанию — LocalSystem;
+другой (--account) дайте доступ к каталогу агента.`,
+		Example: `  one agent install
+  one agent install --account "NT AUTHORITY\NetworkService"`,
+		Args: args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			dir, err := filepath.Abs(dir)
+			if err != nil {
+				return err
+			}
+			if _, err := agent.LoadConfig(dir); err != nil {
+				return err
+			}
+			exe, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			if a.preview {
+				say(a, c, "служба %s: %s agent serve --dir %s", agent.ServiceName, exe, dir)
+				return nil
+			}
+			if err := agent.Install(exe, dir, account); err != nil {
+				return err
+			}
+			say(a, c, "служба %s установлена и запущена; проверка: one agent status", agent.ServiceName)
+			return nil
+		},
+	}
+	agentDir(c, &dir)
+	c.Flags().StringVar(&account, "account", "", "учётка службы (по умолчанию LocalSystem)")
+	return c
+}
+
+func newAgentUninstallCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "uninstall",
+		Short: "остановить и удалить службу и источник журнала; каталог агента остаётся",
+		Args:  args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			if a.preview {
+				say(a, c, "остановить и удалить службу %s", agent.ServiceName)
+				return nil
+			}
+			if err := agent.Uninstall(); err != nil {
+				return err
+			}
+			say(a, c, "служба %s удалена; каталог агента не тронут", agent.ServiceName)
+			return nil
+		},
+	}
+}
+
+// agentStatus is what status shows.
+type agentStatus struct {
+	Dir         string            `json:"dir"`
+	Listen      string            `json:"listen"`
+	Fingerprint string            `json:"fingerprint"`
+	Bases       []string          `json:"bases"`
+	Users       int               `json:"users"`
+	Service     string            `json:"service"`
+	Answers     string            `json:"answers"` // what /healthz said
+	Running     bool              `json:"running"`
+	State       *agent.AgentState `json:"state,omitempty"`
+	Errors      map[string]string `json:"errors,omitempty"`
+}
+
+func newAgentStatusCmd(a *app) *cobra.Command {
+	var dir string
+	c := &cobra.Command{
+		Use:   "status",
+		Short: "слушает ли агент, отпечаток сертификата, базы, соединения, последние операции",
+		Args:  args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			dir, err := filepath.Abs(dir)
+			if err != nil {
+				return err
+			}
+			cfg, err := agent.LoadConfig(dir)
+			if err != nil {
+				return err
+			}
+			st := agentStatus{
+				Dir: dir, Listen: cfg.Listen, Bases: cfg.Names(), Service: agent.ServiceState(),
+				Errors: map[string]string{},
+			}
+			if st.Fingerprint, err = agent.CertFingerprint(cfg.Path(agent.CertFile)); err != nil {
+				st.Errors["fingerprint"] = err.Error()
+			}
+			users, err := agent.OpenUsers(cfg.Path(agent.UsersFile)).List()
+			if err != nil {
+				st.Errors["users"] = err.Error()
+			}
+			for _, u := range users {
+				if u.Active(time.Now()) {
+					st.Users++
+				}
+			}
+			st.Answers, st.Running = probe(c.Context(), cfg.Listen, st.Fingerprint)
+			if s, err := agent.ReadState(cfg); err == nil {
+				st.State = s
+			}
+			if len(st.Errors) == 0 {
+				st.Errors = nil
+			}
+			if a.json {
+				return printJSON(c, st)
+			}
+			return printAgentStatus(c.OutOrStdout(), st)
+		},
+	}
+	agentDir(c, &dir)
+	return c
+}
+
+// probe asks the agent's /healthz on this machine, trusting only its own
+// certificate: what it says, and whether it runs.
+func probe(ctx context.Context, listen, fingerprint string) (string, bool) {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "listen " + listen + ": " + err.Error(), false
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+net.JoinHostPort(host, port)+"/healthz", nil)
+	if err != nil {
+		return err.Error(), false
+	}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: agent.PinnedTLS(fingerprint)}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "не отвечает: " + err.Error(), false
+	}
+	defer resp.Body.Close() //nolint:errcheck // read only
+	var h struct {
+		Version string `json:"version"`
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&h)
+		return "отвечает, версия " + h.Version, true
+	case http.StatusForbidden:
+		return "слушает, но " + host + " не в allow-from", true
+	}
+	return "отвечает " + resp.Status, true
+}
+
+func printAgentStatus(w io.Writer, st agentStatus) error {
+	t := columns(w)
+	row := func(k, v string) { _, _ = fmt.Fprintf(t, "%s\t%s\n", k, v) }
+	row("каталог", st.Dir)
+	row("слушает", st.Listen+" — "+st.Answers)
+	row("служба", st.Service)
+	row("отпечаток", st.Fingerprint)
+	row("базы", strconv.Itoa(len(st.Bases))+": "+strings.Join(st.Bases, ", "))
+	row("пользователи", strconv.Itoa(st.Users)+" с действующим ключом")
+	if s := st.State; s != nil && !st.Running {
+		row("процесс", fmt.Sprintf("не работает; последний — %d, состояние от %s", s.PID,
+			s.Updated.Local().Format("02.01 15:04:05")))
+	}
+	if s := st.State; s != nil && st.Running {
+		row("процесс", fmt.Sprintf("%d, %s, с %s (обновлено %s)", s.PID, s.Version,
+			s.Started.Local().Format("02.01 15:04"), s.Updated.Local().Format("15:04:05")))
+		for _, n := range st.Bases {
+			cs := s.Conns[n]
+			state := "закрыто"
+			if cs.Open {
+				state = "открыто"
+			}
+			if cs.Busy {
+				state = "запрос идёт"
+			}
+			row("  "+n, fmt.Sprintf("%s, вызовов %d", state, cs.Calls))
+		}
+		for _, op := range s.Ops {
+			row("  "+op.ID, fmt.Sprintf("%s %s %s %s", op.Op, op.Base, op.User, op.State))
+		}
+	}
+	for k, v := range st.Errors {
+		row("ошибка "+k, v)
+	}
+	return t.Flush()
+}
+
+func newAgentUserCmd(a *app) *cobra.Command {
+	c := &cobra.Command{
+		Use:   "user",
+		Short: "пользователи агента и их ключи — только на сервере",
+		Long: `Ключ печатается один раз, при add и rotate: сразу в менеджер паролей. Агент
+хранит отпечаток ключа (SHA-256), не сам ключ; права и базы меняются без
+нового ключа. Права: read — чтение и выгрузка .cf; act — действия на базах не
+прод; prod-act — действия на проде; metrics — /metrics.`,
+	}
+	c.AddCommand(newAgentUserAddCmd(a), newAgentUserListCmd(a), newAgentUserRevokeCmd(a), newAgentUserRotateCmd(a))
+	return c
+}
+
+func agentUsers(dir string) (*agent.Users, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !fileflow.Exists(filepath.Join(dir, agent.ConfigFile)) {
+		return nil, config.NotFound("агент в %s не настроен: one agent init --dir %s", dir, dir)
+	}
+	return agent.OpenUsers(filepath.Join(dir, agent.UsersFile)), nil
+}
+
+// printKey prints a new key once: alone on stdout, so that it goes into a
+// password manager by a pipe, and nowhere else.
+func (a *app) printKey(c *cobra.Command, name, key string) error {
+	if a.json {
+		return printJSON(c, map[string]string{"name": name, "key": key})
+	}
+	say(a, c, "ключ %s — показан один раз: сразу в менеджер паролей, не в чаты и письма", name)
+	_, err := fmt.Fprintln(c.OutOrStdout(), key)
+	return err
+}
+
+func newAgentUserAddCmd(a *app) *cobra.Command {
+	var dir, expires string
+	var scopes, bases []string
+	c := &cobra.Command{
+		Use:   "add <имя>",
+		Short: "новый пользователь и его ключ; ключ печатается один раз",
+		Example: `  one agent user add alice --scope read,act --bases '*'
+  one agent user add claude --scope read --bases '*-prod' --expires 90d
+  one agent user add prometheus --scope metrics`,
+		Args: args(cobra.ExactArgs(1)),
+		RunE: func(c *cobra.Command, argv []string) error {
+			users, err := agentUsers(dir)
+			if err != nil {
+				return err
+			}
+			var until *time.Time
+			if expires != "" {
+				t, err := parseExpires(expires, time.Now())
+				if err != nil {
+					return usageError{err}
+				}
+				until = &t
+			}
+			if a.preview {
+				say(a, c, "пользователь %s: права %s, базы %s", argv[0], strings.Join(scopes, ","), strings.Join(bases, " "))
+				return nil
+			}
+			key, err := users.Add(c.Context(), argv[0], scopes, bases, until)
+			if _, ok := errors.AsType[*agent.InputError](err); ok {
+				return usageError{err}
+			}
+			if err != nil {
+				return err
+			}
+			return a.printKey(c, argv[0], key)
+		},
+	}
+	agentDir(c, &dir)
+	f := c.Flags()
+	f.StringSliceVar(&scopes, "scope", []string{agent.ScopeRead}, "права: "+strings.Join(agent.Scopes, ","))
+	f.StringSliceVar(&bases, "bases", nil, "базы: имена и шаблоны ('*', '*-prod')")
+	f.StringVar(&expires, "expires", "", "срок ключа: 90d, 720h или дата 2027-03-01")
+	return c
+}
+
+// parseExpires reads a term from now (90d, 720h) or a date.
+func parseExpires(s string, now time.Time) (time.Time, error) {
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		if n, err := strconv.Atoi(days); err == nil && n > 0 {
+			return now.AddDate(0, 0, n).Truncate(time.Second), nil
+		}
+	}
+	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+		return now.Add(d).Truncate(time.Second), nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil && t.After(now) {
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("--expires %q: срок (90d, 720h) или дата в будущем (2027-03-01)", s)
+}
+
+// userRow is a user in user list.
+type userRow struct {
+	*agent.User
+	LastSeen *time.Time `json:"last_seen,omitempty"`
+	State    string     `json:"state"`
+}
+
+func newAgentUserListCmd(a *app) *cobra.Command {
+	var dir string
+	c := &cobra.Command{
+		Use:   "list",
+		Short: "пользователи: права, базы, срок, последний вызов",
+		Args:  args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			users, err := agentUsers(dir)
+			if err != nil {
+				return err
+			}
+			list, err := users.List()
+			if err != nil {
+				return err
+			}
+			abs, _ := filepath.Abs(dir)
+			seen, err := agent.OpenAudit(filepath.Join(abs, agent.AuditFile)).LastSeen()
+			if err != nil {
+				return err
+			}
+			now := time.Now()
+			rows := make([]userRow, 0, len(list))
+			for _, u := range list {
+				r := userRow{User: u, State: "действует"}
+				if t, ok := seen[u.Name]; ok {
+					r.LastSeen = &t
+				}
+				switch {
+				case u.Revoked != nil:
+					r.State = "отозван"
+				case u.Expires != nil && !now.Before(*u.Expires):
+					r.State = "истёк"
+				}
+				rows = append(rows, r)
+			}
+			if a.json {
+				return printJSON(c, rows)
+			}
+			t := columns(c.OutOrStdout())
+			_, _ = fmt.Fprintln(t, "ИМЯ\tПРАВА\tБАЗЫ\tСОСТОЯНИЕ\tСРОК\tПОСЛЕДНИЙ ВЫЗОВ")
+			for _, r := range rows {
+				exp, last := "—", "—"
+				if r.Expires != nil {
+					exp = r.Expires.Local().Format("2006-01-02")
+				}
+				if r.LastSeen != nil {
+					last = r.LastSeen.Local().Format("2006-01-02 15:04")
+				}
+				_, _ = fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Name, strings.Join(r.Scopes, ","),
+					strings.Join(r.Bases, " "), r.State, exp, last)
+			}
+			return t.Flush()
+		},
+	}
+	agentDir(c, &dir)
+	return c
+}
+
+func newAgentUserRevokeCmd(a *app) *cobra.Command {
+	var dir string
+	c := &cobra.Command{
+		Use:   "revoke <имя>",
+		Short: "отозвать ключ — сразу; новый ключ — user rotate",
+		Args:  args(cobra.ExactArgs(1)),
+		RunE: func(c *cobra.Command, argv []string) error {
+			users, err := agentUsers(dir)
+			if err != nil {
+				return err
+			}
+			if a.preview {
+				say(a, c, "отозвать ключ %s", argv[0])
+				return nil
+			}
+			if err := users.Revoke(c.Context(), argv[0]); err != nil {
+				return err
+			}
+			say(a, c, "ключ %s отозван: агент отказывает ему со следующего запроса", argv[0])
+			return nil
+		},
+	}
+	agentDir(c, &dir)
+	return c
+}
+
+func newAgentUserRotateCmd(a *app) *cobra.Command {
+	var dir string
+	c := &cobra.Command{
+		Use:   "rotate <имя>",
+		Short: "новый ключ пользователю; старый перестаёт работать",
+		Args:  args(cobra.ExactArgs(1)),
+		RunE: func(c *cobra.Command, argv []string) error {
+			users, err := agentUsers(dir)
+			if err != nil {
+				return err
+			}
+			if a.preview {
+				say(a, c, "новый ключ %s", argv[0])
+				return nil
+			}
+			key, err := users.Rotate(c.Context(), argv[0])
+			if err != nil {
+				return err
+			}
+			return a.printKey(c, argv[0], key)
+		},
+	}
+	agentDir(c, &dir)
+	return c
+}

@@ -1,0 +1,202 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package config
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Project is a configuration kept in git as a Designer XML dump, with its
+// three bases: Dev to build in, Data with a copy of prod's data, Prod.
+type Project struct {
+	Name       string
+	Dir        string
+	Dev        string
+	Data       string
+	Prod       string
+	CF         string // the prod .cf: a path or a name in prod-dir; "" = <Name>.cf in prod-dir
+	CheckModes []string
+
+	env map[string]string // the project's .env, read once
+}
+
+// Env is a key of the project's .env, the settings of its build base; ""
+// when there is none.
+func (p *Project) Env(key string) string { return p.env[key] }
+
+// BaseName is the project's base for kind.
+func (p *Project) BaseName(kind Kind) string {
+	switch kind {
+	case KindData:
+		return p.Data
+	case KindProd:
+		return p.Prod
+	}
+	return p.Dev
+}
+
+// Project returns the project of that name: from the configuration or by
+// the conventions, nil when it has no folder and is not described.
+func (c *Config) Project(name string) *Project {
+	p := &Project{Name: name, Dev: name + "-dev", Data: name, Prod: name + "-prod"}
+	if c.Conf != "" {
+		p.Dir = filepath.Join(c.Conf, name)
+	}
+	if s := c.Projects[name]; s != nil {
+		p.Dir = or(s.Dir, p.Dir)
+		p.Dev = or(s.Dev, p.Dev)
+		p.Data = or(s.Data, p.Data)
+		p.Prod = or(s.Prod, p.Prod)
+		p.CF = s.CF
+		p.CheckModes = s.CheckModes
+		if p.Dir == "" {
+			return nil
+		}
+	} else if st, err := os.Stat(p.Dir); p.Dir == "" || err != nil || !st.IsDir() {
+		return nil
+	}
+	p.env = readEnv(filepath.Join(p.Dir, ".env"))
+	if len(p.CheckModes) == 0 {
+		p.CheckModes = strings.Fields(p.env["ONE_CHECK_MODES"])
+	}
+	return p
+}
+
+// NewProject is a project that does not exist yet, for init: in conf
+// unless the file gives its dir.
+func (c *Config) NewProject(name string) (*Project, error) {
+	if p := c.Project(name); p != nil {
+		return p, nil
+	}
+	conf, err := c.Need("conf")
+	if err != nil {
+		return nil, err
+	}
+	p := &Project{Name: name, Dir: filepath.Join(conf, name), Dev: name + "-dev", Data: name, Prod: name + "-prod"}
+	if s := c.Projects[name]; s != nil {
+		p.CF = s.CF
+	}
+	return p, nil
+}
+
+// FindProject is the project dir lies in: the nearest folder up from dir
+// with Configuration.xml and .git, or a folder under Conf. nil if none.
+func (c *Config) FindProject(dir string) (*Project, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	for d := dir; ; d = filepath.Dir(d) {
+		if exists(filepath.Join(d, "Configuration.xml")) && exists(filepath.Join(d, ".git")) {
+			return c.projectAt(d), nil
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	if c.Conf == "" {
+		return nil, nil
+	}
+	conf, err := filepath.Abs(c.Conf)
+	if err != nil {
+		return nil, err
+	}
+	if rel, err := filepath.Rel(conf, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		name := strings.Split(filepath.ToSlash(rel), "/")[0]
+		return c.Project(name), nil
+	}
+	return nil, nil
+}
+
+// projectAt is the project in folder d: described in the configuration by
+// its dir, or named after the folder.
+func (c *Config) projectAt(d string) *Project {
+	for name, s := range c.Projects {
+		if s.Dir != "" && samePath(s.Dir, d) {
+			return c.Project(name)
+		}
+	}
+	name := filepath.Base(d)
+	p := c.Project(name)
+	if p == nil || !samePath(p.Dir, d) {
+		p = &Project{Name: name, Dir: d, Dev: name + "-dev", Data: name, Prod: name + "-prod"}
+		p.env = readEnv(filepath.Join(d, ".env"))
+		p.CheckModes = strings.Fields(p.env["ONE_CHECK_MODES"])
+	}
+	return p
+}
+
+// applyEnv takes what the project's .env says of its build base: the
+// folder, the user and the password, the platform.
+func (c *Config) applyEnv(p *Project, b *Base) {
+	e := p.env
+	if b.Role != RoleDev || len(e) == 0 {
+		return
+	}
+	if v := e["ONE_IB_PATH"]; v != "" {
+		b.File = v
+	}
+	if e["ONE_IB_SERVER"] != "" && e["ONE_IB_NAME"] != "" {
+		b.File, b.Server, b.Ref = "", e["ONE_IB_SERVER"], e["ONE_IB_NAME"]
+	}
+	if v := e["ONE_USER"]; v != "" {
+		b.User = v
+	}
+	if v := e["ONE_PASSWORD"]; v != "" {
+		b.Password = SecretValue(".env проекта", v)
+	}
+	if v := e["ONE_V8_EXE"]; v != "" {
+		b.Platform = v
+	}
+	b.Source = filepath.Join(p.Dir, ".env")
+}
+
+// readEnv reads KEY=VALUE lines; nothing in the file is executed.
+func readEnv(path string) map[string]string {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close() //nolint:errcheck // read only
+	env := map[string]string{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(sc.Text(), "\ufeff"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
+			v = v[1 : len(v)-1]
+		}
+		env[strings.TrimSpace(k)] = v
+	}
+	return env
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func samePath(a, b string) bool {
+	a, errA := filepath.Abs(a)
+	b, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}

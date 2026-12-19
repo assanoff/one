@@ -1,0 +1,209 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<title>{{.Title}} · one agent {{.Host}}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js"></script>
+</head>
+<body{{if .CSRF}} hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'{{end}}>
+{{if .User}}<header>
+<b>one agent</b> <span class="muted">{{.Host}}</span>
+<nav>
+<a href="/" {{if eq .Page "overview"}}class="on"{{end}}>Обзор</a>
+<a href="/ui/bases" {{if eq .Page "bases"}}class="on"{{end}}>Базы</a>
+<a href="/ui/cluster" {{if eq .Page "cluster"}}class="on"{{end}}>Кластер</a>
+<a href="/ui/ops" {{if eq .Page "ops"}}class="on"{{end}}>Операции</a>
+<a href="/ui/query" {{if eq .Page "query"}}class="on"{{end}}>Запрос</a>
+<a href="/ui/files" {{if eq .Page "files"}}class="on"{{end}}>Файлы</a>
+<a href="/ui/audit" {{if eq .Page "audit"}}class="on"{{end}}>Аудит</a>
+</nav>
+<span class="me">{{.User.Name}} · {{join .User.Scopes ", "}}
+<button hx-post="/v1/logout">Выйти</button></span>
+</header>{{end}}
+<main>
+{{end}}
+
+{{define "foot"}}</main>
+</body>
+</html>{{end}}
+
+{{define "login"}}{{template "head" .}}
+<form class="login" method="post" action="/v1/login">
+<h1>one agent</h1>
+<p class="muted">{{.Host}} · вход ключом, который выдаёт <code>one agent user add</code> на сервере</p>
+{{if .Bad}}<p class="err">Ключ неверен, отозван или истёк.</p>{{end}}
+<input type="password" name="key" placeholder="one_k1_…" autocomplete="off" autofocus required>
+<button type="submit">Войти</button>
+</form>
+{{template "foot" .}}{{end}}
+
+{{define "overview"}}{{template "head" .}}
+<h1>Обзор</h1>
+<table class="kv">
+<tr><th>Агент</th><td>{{.Info.Version}} · {{.Info.OS}} · с {{fmtTime .Info.Started}}</td></tr>
+<tr><th>Платформа</th><td>{{.Info.Platform}}</td></tr>
+<tr><th>Базы</th><td>{{len .Info.Bases}}: {{join .Info.Bases ", "}}</td></tr>
+<tr><th>Мои права</th><td>{{join .User.Scopes ", "}}; базы {{join .User.Bases ", "}}</td></tr>
+<tr><th>Отпечаток сертификата</th><td><code>{{.Fingerprint}}</code></td></tr>
+</table>
+<details><summary>Как команда</summary>
+<pre>one agent trust {{.Host}} https://{{.Addr}}
+curl {{.Curl}} https://{{.Addr}}/v1/info</pre></details>
+{{template "foot" .}}{{end}}
+
+{{define "bases"}}{{template "head" .}}
+<h1>Базы</h1>
+{{if not .Bases}}<p class="muted">У ключа нет баз. Базы описываются в agent.yaml, доступ к ним — <code>one agent user add … --bases</code>.</p>{{else}}
+<table>
+<tr><th>База</th><th>Роль</th><th>Где</th><th>Соединение</th><th>Последний .cf</th><th></th></tr>
+{{range .Bases}}<tr>
+<td><b>{{.Name}}</b></td><td>{{.Role}}</td><td class="muted">{{.Where}}</td>
+<td>{{if .Conn.Busy}}запрос идёт{{else if .Conn.Open}}открыто{{else}}закрыто{{end}}{{if .Conn.Waiting}}, в очереди {{.Conn.Waiting}}{{end}}</td>
+<td>{{with .Cf}}<a href="/v1/files/{{.Name}}">{{.Name}}</a> <span class="muted">{{fmtSize .Size}}</span>{{else}}<span class="muted">нет</span>{{end}}</td>
+<td>{{if $.CanRead}}<form hx-post="/ui/ops" hx-target="#op-{{.Name}}" hx-swap="innerHTML">
+<input type="hidden" name="op" value="cfg.dump"><input type="hidden" name="base" value="{{.Name}}">
+<button>Выгрузить .cf</button></form><div id="op-{{.Name}}"></div>{{end}}</td>
+</tr>{{end}}
+</table>
+<details><summary>Как команда</summary>
+<pre>curl {{.Curl}} https://{{.Addr}}/v1/bases
+curl {{.Curl}} -X POST https://{{.Addr}}/v1/ops -d '{"op": "cfg.dump", "base": "{{(index .Bases 0).Name}}"}'</pre></details>
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "cluster"}}{{template "head" .}}
+<h1>Кластер</h1>
+{{with .Cluster}}{{if not .Bases}}<p class="muted">Серверных баз у ключа нет: у файловых баз кластера нет,
+сеансы и запрет входа — только для баз в кластере (<code>ref</code> в agent.yaml).</p>{{else}}
+<form method="get" action="/ui/cluster"><label>База <select name="base">{{range .Bases}}<option{{if eq . $.Cluster.Base}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button>Показать</button></form>
+{{if .Err}}<p class="err">{{.Err}}</p>{{else}}
+<h2>Запрет входа</h2>
+{{if .LockErr}}<p class="err">{{.LockErr}}</p>{{end}}{{with .Lock}}
+<p>Вход {{if .SessionsDeny}}<b>запрещён</b>{{with .Message}} — «{{.}}»{{end}}{{if not .From.IsZero}} с {{fmtTime .From}}{{end}}{{if not .To.IsZero}} по {{fmtTime .To}}{{end}}{{else}}разрешён{{end}};
+регламентные задания {{if .JobsDeny}}<b>запрещены</b>{{else}}разрешены{{end}}.</p>{{end}}
+{{if .CanManage}}<form hx-post="/ui/ops" hx-target="#cluster-op" hx-swap="innerHTML" hx-confirm="Запретить вход в {{.Base}}?">
+<input type="hidden" name="op" value="cluster.lock"><input type="hidden" name="base" value="{{.Base}}">
+<label>Сообщение <input name="arg.message" size="36"></label>
+<label>Код разрешения <input name="arg.code" size="10"></label>
+<label><input type="checkbox" name="arg.jobs" value="true"> и регламентные задания</label>
+<button>Запретить вход</button></form>
+<form hx-post="/ui/ops" hx-target="#cluster-op" hx-swap="innerHTML">
+<input type="hidden" name="op" value="cluster.unlock"><input type="hidden" name="base" value="{{.Base}}">
+<label><input type="checkbox" name="arg.jobs" value="true"> и регламентные задания</label>
+<button>Разрешить вход</button></form>{{end}}
+<div id="cluster-op"></div>
+<h2>Сеансы: {{len .Sessions}}</h2>
+<table>
+<tr><th>№</th><th>Пользователь</th><th>Приложение</th><th>Компьютер</th><th>Начало</th><th>Активен</th><th>Ждёт блокировку</th>{{if .CanManage}}<th></th>{{end}}</tr>
+{{range .Sessions}}<tr><td>{{.Number}}</td><td>{{.User}}</td><td>{{.App}}</td><td>{{.Host}}</td>
+<td>{{fmtTime .Started}}</td><td>{{if not .LastActive.IsZero}}{{fmtTime .LastActive}}{{end}}</td>
+<td>{{if .BlockedByLS}}сеанса {{.BlockedByLS}}{{end}}{{if .BlockedByDBMS}} соединения {{.BlockedByDBMS}}{{end}}</td>
+{{if $.Cluster.CanManage}}<td><form hx-post="/ui/ops" hx-target="#cluster-op" hx-swap="innerHTML" hx-confirm="Завершить сеанс {{.Number}} ({{.User}}, {{.App}})?">
+<input type="hidden" name="op" value="cluster.session.terminate"><input type="hidden" name="base" value="{{$.Cluster.Base}}">
+<input type="hidden" name="arg.sessions" value="{{.Number}}"><button>Завершить</button></form></td>{{end}}</tr>{{end}}
+</table>
+{{if .Processes}}<h2>Рабочие процессы</h2>
+<table>
+<tr><th>Сервер</th><th>Порт</th><th>PID</th><th>Память</th><th>Соединений</th><th>Производительность</th><th>Вызов, с</th><th>СУБД, с</th></tr>
+{{range .Processes}}<tr><td>{{.Host}}</td><td>{{.Port}}</td><td>{{.PID}}</td><td>{{fmtSize .Memory}}</td><td>{{.Connections}}</td>
+<td>{{.Performance}}</td><td>{{.AvgCallTime}}</td><td>{{.AvgDBCallTime}}</td></tr>{{end}}
+</table>{{end}}{{end}}
+<details><summary>Как команда</summary>
+<pre>one cluster session list -b {{.Base}}
+one cluster session kill -b {{.Base}} --message "Обновление"
+one cluster lock -b {{.Base}} --message "Обновление" --code КОД --jobs
+one cluster unlock -b {{.Base}} --jobs
+curl {{$.Curl}} "https://{{$.Addr}}/v1/cluster/sessions?base={{.Base}}"
+curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cluster.lock", "base": "{{.Base}}", "args": {"message": "Обновление", "jobs": true}}'</pre></details>
+{{end}}{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "ops"}}{{template "head" .}}
+<h1>Операции</h1>
+<div hx-get="/ui/ops/list" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
+<details><summary>Как команда</summary>
+<pre>curl {{.Curl}} https://{{.Addr}}/v1/ops?state=running</pre></details>
+{{template "foot" .}}{{end}}
+
+{{define "ops-list"}}{{if not .Ops}}<p class="muted">Операций в этом запуске агента не было.</p>{{else}}
+<table>
+<tr><th>Операция</th><th>База</th><th>Кто</th><th>Состояние</th><th>Начата</th><th>Файлы</th></tr>
+{{range .Ops}}<tr>
+<td><a href="/ui/ops/{{.ID}}">{{.Op}}</a>{{if .Preview}} <span class="muted">(план)</span>{{end}}</td>
+<td>{{.Base}}</td><td>{{.User}}</td><td class="st-{{.State}}">{{.State}}</td>
+<td>{{fmtTime .Started}}</td>
+<td>{{range .Files}}<a href="/v1/files/{{.}}">{{.}}</a> {{end}}</td>
+</tr>{{end}}
+</table>{{end}}{{end}}
+
+{{define "op"}}{{template "head" .}}
+<h1>{{.Op.Op}} · {{.Op.Base}}</h1>
+<p>{{.Op.ID}} · {{.Op.User}} · начата {{fmtTime .Op.Started}} ·
+<span hx-get="/ui/ops/{{.Op.ID}}/state" hx-trigger="every 2s" hx-swap="innerHTML">{{template "op-state" (opState .Op .CanCancel)}}</span></p>
+<pre class="log" hx-get="/ui/ops/{{.Op.ID}}/log" hx-trigger="load, every 2s" hx-swap="innerHTML"></pre>
+<details><summary>Как команда</summary>
+<pre>curl {{.Curl}} -N https://{{.Addr}}/v1/ops/{{.Op.ID}}/log</pre></details>
+{{template "foot" .}}{{end}}
+
+{{define "op-state"}}{{with .Op}}<span class="st-{{.State}}">{{.State}}</span>{{if .Error}} — {{.Error}}{{end}}
+{{range .Files}} · <a href="/v1/files/{{.}}">{{.}}</a>{{end}}{{end}}
+{{if and .CanCancel (or (eq .Op.State "running") (eq .Op.State "queued"))}}<button hx-delete="/v1/ops/{{.Op.ID}}" hx-swap="none">Отменить</button>{{end}}{{end}}
+
+{{define "op-started"}}{{if .Err}}<span class="err">{{.Err}}</span>{{else}}<a href="/ui/ops/{{.Op.ID}}">{{.Op.ID}}</a> — {{.Op.State}}{{end}}{{end}}
+
+{{define "query"}}{{template "head" .}}
+<h1>Запрос</h1>
+<p class="muted">Только чтение, от пользователя чтения базы; не больше {{.Rows}} строк.</p>
+{{if not .Info.Bases}}<p class="muted">У ключа нет баз.</p>{{else}}
+<form hx-post="/ui/query" hx-target="#result" hx-swap="innerHTML">
+<select name="base">{{range .Info.Bases}}<option>{{.}}</option>{{end}}</select>
+<input type="number" name="limit" value="100" min="1" max="{{.Rows}}">
+<textarea name="text" rows="8" spellcheck="false" placeholder="ВЫБРАТЬ ПЕРВЫЕ 10 Ссылка, Код, Наименование ИЗ Справочник.Номенклатура"></textarea>
+<button>Выполнить</button>
+</form>
+<div id="result"></div>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "query-result"}}{{if .Err}}<p class="err">{{.Err}}</p>{{else}}
+<p class="muted">{{len .Res.Rows}} строк{{if .Res.Truncated}} (есть ещё — увеличьте предел){{end}} · {{.MS}} мс</p>
+<div class="scroll"><table>
+<tr>{{range .Res.Columns}}<th>{{.}}</th>{{end}}</tr>
+{{range $row := .Res.Rows}}<tr>{{range $.Res.Columns}}<td>{{cell (index $row .)}}</td>{{end}}</tr>{{end}}
+</table></div>{{end}}
+<details><summary>Как команда</summary>
+<pre>one query -b {{.Base}} {{.Shell}}
+curl {{.Curl}} https://{{.Addr}}/v1/data/{{.Base}}/query -d {{.Body}}</pre></details>{{end}}
+
+{{define "files"}}{{template "head" .}}
+<h1>Файлы</h1>
+{{if not .Files}}<p class="muted">Файлов нет: их пишут операции (cfg.dump — на странице «Базы»).</p>{{else}}
+<table>
+<tr><th>Файл</th><th>База</th><th>Размер</th><th>Изменён</th><th></th></tr>
+{{range .Files}}<tr>
+<td><a href="/v1/files/{{.Name}}">{{.Name}}</a></td><td>{{.Base}}</td><td>{{fmtSize .Size}}</td>
+<td>{{fmtTime .Modified}}</td>
+<td>{{if $.CanAct}}<button hx-delete="/v1/files/{{.Name}}" hx-confirm="Удалить {{.Name}}?" hx-target="closest tr" hx-swap="delete">Удалить</button>{{end}}</td>
+</tr>{{end}}
+</table>
+<details><summary>Как команда</summary>
+<pre>curl {{.Curl}} -C - -O https://{{.Addr}}/v1/files/{{(index .Files 0).Name}}</pre></details>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "audit"}}{{template "head" .}}
+<h1>Аудит</h1>
+<p class="muted">Последние {{len .Audit}} вызовов, новые сверху.</p>
+<div class="scroll"><table>
+<tr><th>Время</th><th>Кто</th><th>Адрес</th><th>Вызов</th><th>База</th><th>Что</th><th>Код</th><th>мс</th></tr>
+{{range .Audit}}<tr>
+<td>{{fmtTime .Time}}</td><td>{{.User}}</td><td class="muted">{{.IP}}</td>
+<td>{{.Method}} {{.Path}}</td><td>{{.Base}}</td><td>{{.Op}} {{.Detail}}{{if .Error}} <span class="err">{{.Error}}</span>{{end}}</td>
+<td>{{.Status}}</td><td>{{.MS}}</td>
+</tr>{{end}}
+</table></div>
+<details><summary>Как команда</summary>
+<pre>curl {{.Curl}} "https://{{.Addr}}/v1/audit?since=24h"</pre></details>
+{{template "foot" .}}{{end}}

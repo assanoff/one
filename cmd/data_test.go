@@ -1,0 +1,139 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package cmd
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestParseParams(t *testing.T) {
+	got, err := parseParams([]string{
+		"Код=00123", "Пусто=", "Ч:=5", `Р:={"type":"CatalogRef.Items","id":"7f3c"}`, "Сп:=[1,2]", "Ф=a=b",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"Код":   "00123", // a string: codes are strings of digits
+		"Пусто": "",
+		"Ч":     json.Number("5"),
+		"Р":     map[string]any{"type": "CatalogRef.Items", "id": "7f3c"},
+		"Сп":    []any{json.Number("1"), json.Number("2")},
+		"Ф":     "a=b",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("parseParams (-want +got):\n%s", diff)
+	}
+	if _, err := parseParams([]string{"Код=1", "Код:=2"}); err == nil {
+		t.Error("one parameter given twice")
+	}
+	for _, bad := range []string{
+		"Код", "=1", ":=1", "Ч:=", "Ч:={bad", "Ч:=1}", "Ч:=1 2",
+		"1Код=x", "Имя с пробелом=x", "Код.Сч=x", // not a name 1C takes
+	} {
+		t.Run(bad, func(t *testing.T) {
+			if _, err := parseParams([]string{bad}); err == nil {
+				t.Error("no error")
+			}
+		})
+	}
+}
+
+// dataHome is emptyHome with bases of every role in the configuration file,
+// none of which exists: every command here must stop before connecting.
+func dataHome(t *testing.T) {
+	t.Helper()
+	h := emptyHome(t)
+	file := filepath.Join(h, "config.yaml")
+	yml := `bases:
+  live:
+    server: no-such-host
+    ref: live
+    role: prod
+  somewhere:
+    server: no-such-host
+    ref: somewhere
+  gone:
+    file: ` + filepath.Join(h, "gone") + `
+    role: data
+`
+	if err := os.WriteFile(file, []byte(yml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ONE_CONFIG", file)
+}
+
+func TestDataExitCodes(t *testing.T) {
+	dataHome(t)
+	code := filepath.Join(t.TempDir(), "code.bsl")
+	if err := os.WriteFile(code, []byte("Результат = 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"query", "-h"}, ExitOK},
+		{[]string{"query"}, ExitUsage},
+		{[]string{"query", "-b", "gone", "-o", "xml", "ВЫБРАТЬ 1"}, ExitUsage},
+		{[]string{"query", "-b", "gone", "-p", "Код", "ВЫБРАТЬ 1"}, ExitUsage},
+		{[]string{"query", "-b", "gone", "--limit", "-1", "ВЫБРАТЬ 1"}, ExitUsage},
+		{[]string{"metadata", "-b", "gone", "Bogus"}, ExitUsage},
+		{[]string{"call", "-b", "gone", "М.Ф", "не-json"}, ExitUsage},
+		{[]string{"mcp", "serve", "-b", "gone", "--limit", "0"}, ExitUsage},
+		{[]string{"mcp", "serve", "-b", "gone", "--idle-close", "-1s"}, ExitUsage},
+		{[]string{"query", "-b", "gone", "ВЫБРАТЬ 1"}, ExitNotFound},
+		{[]string{"query", "-b", "nosuch", "ВЫБРАТЬ 1"}, ExitNotFound},
+		{[]string{"exec", "-b", "gone", code}, ExitNotFound},
+		{[]string{"exec", "-b", "gone", "-p", "Файл", code}, ExitUsage},
+		{[]string{"exec", "-b", "gone", "-p", "Объекты:=[1,", code}, ExitUsage},
+		{[]string{"exec", "-b", "gone", "-p", "1Файл=x", code}, ExitUsage},
+		// Prod: no reading, no running code, no MCP server.
+		{[]string{"query", "-b", "live", "ВЫБРАТЬ 1"}, ExitRefused},
+		{[]string{"describe", "-b", "live", "Справочник.Валюты"}, ExitRefused},
+		{[]string{"exec", "-b", "live", "--rollback", code}, ExitRefused},
+		{[]string{"call", "-b", "live", "М.Ф"}, ExitRefused},
+		{[]string{"mcp", "serve", "-b", "live"}, ExitRefused},
+		// A server base of no stated role may be prod: read it, but not change it.
+		{[]string{"exec", "-b", "somewhere", code}, ExitRefused},
+		{[]string{"mcp", "serve", "-b", "somewhere", "--write"}, ExitRefused},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			if got, _, stderr := run(t, tc.args...); got != tc.code {
+				t.Errorf("exit %d, want %d\n%s", got, tc.code, stderr)
+			}
+		})
+	}
+}
+
+// A refused base is refused before the text is read: exec and query do not
+// wait for stdin first.
+func TestRefusedBeforeStdin(t *testing.T) {
+	dataHome(t)
+	for _, args := range [][]string{{"exec", "-b", "live", "-"}, {"query", "-b", "live", "-"}} {
+		t.Run(args[0], func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close() //nolint:errcheck // end of test
+			defer w.Close() //nolint:errcheck // end of test
+			root := NewRootCmd()
+			root.SetIn(r) // never written to: a read would hang the test
+			root.SetArgs(args)
+			root.SetOut(&strings.Builder{})
+			root.SetErr(&strings.Builder{})
+			if code := Report(root, root.ExecuteContext(t.Context())); code != ExitRefused {
+				t.Errorf("exit %d, want %d", code, ExitRefused)
+			}
+		})
+	}
+}

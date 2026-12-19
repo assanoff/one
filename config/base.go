@@ -1,0 +1,414 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package config
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+// Role says what a base is for, and so what may be done to it.
+type Role string
+
+const (
+	RoleProd    Role = "prod"    // a working base: read only
+	RoleData    Role = "data"    // a local copy of prod's data
+	RoleDev     Role = "dev"     // a build base: configuration only
+	RoleScratch Role = "scratch" // made and removed by one itself
+)
+
+func (r Role) valid() bool {
+	switch r {
+	case "", RoleProd, RoleData, RoleDev, RoleScratch:
+		return true
+	}
+	return false
+}
+
+// Base is a resolved base: everything a command needs to reach it.
+type Base struct {
+	Name     string // as the user named it, or derived
+	File     string // a file base: its folder
+	Server   string // a server base: the cluster
+	Ref      string // and its name there
+	CF       string // a .cf standing for a base (read only): it is unpacked into a scratch base
+	User     string
+	Password Secret
+	Role     Role
+	Platform string // "" = the default
+	Project  string // the project the base belongs to, "" if none
+
+	CheckModes []string
+	Source     string // where the description came from, for "base show"
+	Agent      *Agent // read through an agent on its server; nil: here
+}
+
+// Agent is the agent a base is reached through.
+type Agent struct {
+	Name, URL, Fingerprint string
+	Key                    Secret
+}
+
+// Connection is the base as a 1C connection string.
+func (b *Base) Connection() string {
+	switch {
+	case b.Agent != nil:
+		return "agent:" + b.Agent.Name + " " + b.Agent.URL
+	case b.File != "":
+		return `File="` + b.File + `";`
+	case b.Server != "":
+		return `Srvr="` + b.Server + `";Ref="` + b.Ref + `";`
+	default:
+		return "cf:" + b.CF
+	}
+}
+
+// Writable fails for a base whose configuration and data must not change.
+func (b *Base) Writable(allowProd bool) error {
+	switch {
+	case b.Agent != nil:
+		return Refused("%s — база через агента %s: агент пока только читает", b.Name, b.Agent.Name)
+	case b.CF != "":
+		return Refused("%s — файл .cf, а не база, в него ничего не загружается", b.Name)
+	case b.Role == RoleProd && !allowProd:
+		return Refused("%s — рабочая база (role: prod), а команда её изменит", b.Name)
+	}
+	return nil
+}
+
+// Secret is a password by reference: env:NAME, file:PATH, or a value read
+// from a project's .env.
+type Secret struct {
+	ref   string
+	value string
+	set   bool
+}
+
+// SecretRef makes a secret from env:NAME or file:PATH.
+func SecretRef(ref string) Secret { return Secret{ref: ref} }
+
+// SecretValue makes a secret from a value already read.
+func SecretValue(origin, v string) Secret {
+	return Secret{ref: origin, value: v, set: true}
+}
+
+// Value reads the password; "" when there is none.
+func (s Secret) Value() (string, error) {
+	switch {
+	case s.set:
+		return s.value, nil
+	case s.ref == "":
+		return "", nil
+	case strings.HasPrefix(s.ref, "env:"):
+		name := strings.TrimPrefix(s.ref, "env:")
+		v, ok := os.LookupEnv(name)
+		if !ok {
+			return "", fmt.Errorf("пароль: нет переменной окружения %s", name)
+		}
+		return v, nil
+	case strings.HasPrefix(s.ref, "file:"):
+		return fileSecret(strings.TrimPrefix(s.ref, "file:"))
+	}
+	return "", fmt.Errorf("пароль: непонятная ссылка %q", s.ref)
+}
+
+// fileSecret reads a password or a key from a file as people write one on
+// Windows: UTF-8 with a BOM or without (Notepad, Set-Content -Encoding utf8)
+// or UTF-16 with one (> and Out-File of PowerShell 5.1), a line end and
+// spaces after it. An empty file is an error, not a login without a
+// password; so is text that is not UTF-8 (Set-Content without -Encoding
+// writes the ANSI code page), which 1C would only answer «не
+// идентифицирован» to.
+func fileSecret(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("пароль: %w", err)
+	}
+	var s string
+	switch {
+	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
+		s = string(data[3:])
+	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}), bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
+		if len(data)%2 != 0 {
+			return "", fmt.Errorf("пароль: файл %s в UTF-16 обрезан", path)
+		}
+		order := binary.ByteOrder(binary.LittleEndian)
+		if data[0] == 0xFE {
+			order = binary.BigEndian
+		}
+		units := make([]uint16, 0, len(data)/2-1)
+		for i := 2; i < len(data); i += 2 {
+			units = append(units, order.Uint16(data[i:]))
+		}
+		s = string(utf16.Decode(units))
+	default:
+		s = string(data)
+	}
+	if !utf8.ValidString(s) {
+		return "", fmt.Errorf("пароль: файл %s не в UTF-8 — сохраните его в UTF-8 "+
+			"(Блокнот: «Сохранить как», UTF-8; PowerShell: Set-Content -Encoding utf8)", path)
+	}
+	s = strings.TrimRight(s, " \t\r\n")
+	if s == "" {
+		return "", fmt.Errorf("пароль: файл %s пуст", path)
+	}
+	return s, nil
+}
+
+// String names where the password comes from, never the password.
+func (s Secret) String() string {
+	if s.ref == "" && !s.set {
+		return "нет"
+	}
+	return s.ref
+}
+
+// Errors a caller tells apart by errors.Is: the exit code of one depends
+// on them.
+var (
+	ErrNotFound = errors.New("не найдено")
+	ErrRefused  = errors.New("отказ")     // a precondition does not hold
+	ErrUnset    = errors.New("не задано") // a setting the command needs (Need)
+)
+
+// kindError is an error of a kind: it says only its message, and errors.Is
+// finds its kind.
+type kindError struct{ kind, err error }
+
+func (e *kindError) Error() string   { return e.err.Error() }
+func (e *kindError) Unwrap() []error { return []error{e.kind, e.err} }
+
+// NotFound is an error of ErrNotFound: no such base, project or file.
+func NotFound(format string, args ...any) error {
+	return &kindError{ErrNotFound, fmt.Errorf(format, args...)}
+}
+
+// Refused is an error of ErrRefused: a precondition does not hold.
+func Refused(format string, args ...any) error {
+	return &kindError{ErrRefused, fmt.Errorf(format, args...)}
+}
+
+// Kind is what a command does to a base, and so which base of a project it
+// takes when none is named.
+type Kind int
+
+const (
+	KindDev  Kind = iota // configuration work: X-dev
+	KindData             // data: X
+	KindProd             // comparison with prod: X-prod
+)
+
+// Resolve finds the base a command works on. name is what -b said: a name
+// from the configuration, a connection string (File=...; Srvr=...;Ref=...),
+// a .cf file, the folder of a file base or base@folder (copyOf). With name "" it is the base of the
+// project dir belongs to that fits kind.
+func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
+	if name == "" {
+		p, err := c.FindProject(dir)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			return nil, NotFound("база не указана, а текущий каталог не в проекте — " +
+				"укажите -b <база> или перейдите в каталог проекта (git с XML-выгрузкой конфигурации)")
+		}
+		return c.BaseOf(p, kind)
+	}
+	switch {
+	case strings.Contains(name, "="):
+		return parseConnection(name)
+	case strings.EqualFold(filepath.Ext(name), ".cf"):
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		return &Base{Name: filepath.Base(name), CF: abs, Role: RoleScratch, Source: "файл .cf"}, nil
+	}
+	if spec, ok := c.Bases[strings.ToLower(name)]; ok {
+		return c.fromSpec(name, spec)
+	}
+	if src, dir, ok := strings.Cut(name, "@"); ok && src != "" && !strings.ContainsAny(src, `\/:`) {
+		return c.copyOf(src, dir, kind)
+	}
+	if isFileBase(name) && (strings.ContainsAny(name, `\/`) || filepath.IsAbs(name)) {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		return &Base{Name: filepath.Base(abs), File: abs, Source: "каталог файловой базы"}, nil
+	}
+	if strings.ContainsAny(name, `\/:`) {
+		return nil, NotFound("нет базы %s", name)
+	}
+	proj, kind := strings.TrimSuffix(name, "-dev"), KindData
+	switch {
+	case strings.HasSuffix(name, "-dev"):
+		kind = KindDev
+	case strings.HasSuffix(name, "-prod"):
+		proj, kind = strings.TrimSuffix(name, "-prod"), KindProd
+	}
+	p := c.Project(proj)
+	if p == nil || p.BaseName(kind) != name {
+		p = &Project{Name: proj, Dev: name, Data: name, Prod: name}
+		if c.Conf != "" {
+			p.Dir = filepath.Join(c.Conf, proj)
+		}
+	}
+	return c.BaseOf(p, kind)
+}
+
+// copyOf is base@folder: the folder of a file base, as -b <folder> takes
+// it, with the user and the password of the base src. A copy of a base
+// keeps its users, and the folder alone has no account to open it with.
+func (c *Config) copyOf(src, dir string, kind Kind) (*Base, error) {
+	from, err := c.Resolve(src, ".", kind)
+	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !isFileBase(abs) {
+		return nil, NotFound("%s: в %s нет файловой базы (1Cv8.1CD)", src+"@"+dir, abs)
+	}
+	return &Base{
+		Name: filepath.Base(abs), File: abs, User: from.User, Password: from.Password,
+		Platform: from.Platform, Source: "каталог файловой базы, учётная запись " + from.Name,
+	}, nil
+}
+
+// BaseOf is the base of project p that fits kind: as the configuration
+// describes it, or by the conventions. X-dev and X are file bases in Home,
+// X-dev takes what the project's .env says; X-prod must be described.
+func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
+	name := p.BaseName(kind)
+	if spec, ok := c.Bases[strings.ToLower(name)]; ok {
+		b, err := c.fromSpec(name, spec)
+		if err != nil {
+			return nil, err
+		}
+		if b.Project == "" {
+			b.Project = p.Name
+		}
+		if len(b.CheckModes) == 0 {
+			b.CheckModes = p.CheckModes
+		}
+		return b, nil
+	}
+	if kind == KindProd {
+		return nil, NotFound("база %s не описана в %s — рабочие базы задаются только явно",
+			name, c.where())
+	}
+	b := &Base{Name: name, Project: p.Name, Role: RoleData}
+	if c.Home != "" {
+		b.File, b.Source = filepath.Join(c.Home, name), "соглашение: файловая база в "+c.Home
+	}
+	if kind == KindDev {
+		b.Role = RoleDev
+		c.applyEnv(p, b)
+	}
+	if b.File == "" && b.Server == "" {
+		env := ""
+		if kind == KindDev {
+			env = ", ONE_IB_PATH в .env проекта"
+		}
+		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов) — "+
+			"укажите -b <база>, опишите %s в bases%s или задайте home: ONE_HOME или home в %s",
+			name, name, env, c.where())}
+	}
+	b.CheckModes = p.CheckModes
+	return b, nil
+}
+
+// fromSpec is the base a description gives. A base through an agent that
+// is not described yet fails here, not at loading: one agent trust must
+// still run to describe it.
+func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
+	b := &Base{
+		Name: name, File: s.File, Server: s.Server, Ref: s.Ref, User: s.User,
+		Password: SecretRef(s.Password), Role: s.Role, Platform: s.Platform,
+		Project: s.Project, CheckModes: s.CheckModes, Source: c.where(),
+	}
+	if s.File == "" && s.Server == "" && s.CF != "" {
+		cf, err := c.ProdCF(s.CF)
+		if err != nil {
+			return nil, fmt.Errorf("база %s: %w", name, err)
+		}
+		b.CF = cf
+	}
+	if s.Agent != "" {
+		a, ok := c.Agents[s.Agent]
+		if !ok {
+			return nil, NotFound("база %s: агент %s не описан в agents — one agent trust %s https://сервер:3230",
+				name, s.Agent, s.Agent)
+		}
+		b.Agent = &Agent{Name: s.Agent, URL: a.URL, Fingerprint: a.Fingerprint, Key: SecretRef(a.Key)}
+	}
+	return b, nil
+}
+
+// ProdCF is the path of a prod .cf as the file names it: a path as it is, a
+// bare name in prod-dir.
+func (c *Config) ProdCF(cf string) (string, error) {
+	if filepath.IsAbs(cf) {
+		return cf, nil
+	}
+	dir, err := c.Need("prod-dir")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, cf), nil
+}
+
+func (c *Config) where() string {
+	if c.File == "" {
+		return "файле настроек"
+	}
+	return c.File
+}
+
+// parseConnection reads File="...";  or Srvr="...";Ref="...";
+func parseConnection(s string) (*Base, error) {
+	b := &Base{Name: s, Source: "строка соединения"}
+	for part := range strings.SplitSeq(s, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			continue
+		}
+		v = strings.Trim(strings.TrimSpace(v), `"`)
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "file":
+			b.File = v
+		case "srvr":
+			b.Server = v
+		case "ref":
+			b.Ref = v
+		case "usr":
+			b.User = v
+		}
+	}
+	switch {
+	case b.File != "":
+		b.Name = filepath.Base(b.File)
+	case b.Server != "" && b.Ref != "":
+		b.Name = b.Ref
+	default:
+		return nil, fmt.Errorf("строка соединения %q: нужен File= или Srvr= и Ref=", s)
+	}
+	return b, nil
+}
+
+func isFileBase(dir string) bool {
+	st, err := os.Stat(filepath.Join(dir, "1Cv8.1CD"))
+	return err == nil && !st.IsDir()
+}

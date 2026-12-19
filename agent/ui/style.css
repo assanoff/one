@@ -1,0 +1,29 @@
+:root { color-scheme: light dark; --muted: #777; --line: #8884; --accent: #2a6fdb; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, sans-serif; }
+header { display: flex; gap: 1.5em; align-items: center; padding: .6em 1.2em; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+nav { display: flex; gap: 1em; flex-wrap: wrap; }
+nav a { text-decoration: none; color: inherit; padding: .2em 0; }
+nav a.on { border-bottom: 2px solid var(--accent); }
+.me { margin-left: auto; color: var(--muted); }
+main { padding: 1em 1.2em; max-width: 1400px; }
+h1 { font-size: 1.3em; margin: .2em 0 .8em; }
+table { border-collapse: collapse; margin: .5em 0 1em; }
+th, td { text-align: left; padding: .3em .7em; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.kv th { color: var(--muted); font-weight: normal; }
+.muted { color: var(--muted); }
+.err { color: #d33; }
+.st-running, .st-queued { color: var(--accent); }
+.st-done { color: #2a2; }
+.st-failed { color: #d33; }
+.st-canceled { color: var(--muted); }
+pre, code, textarea { font: 13px/1.4 ui-monospace, Consolas, monospace; }
+pre.log { border: 1px solid var(--line); padding: .7em; max-height: 70vh; overflow: auto; white-space: pre-wrap; }
+details { margin: 1em 0; }
+details pre { border-left: 3px solid var(--line); padding-left: .7em; white-space: pre-wrap; }
+textarea { width: 100%; display: block; margin: .5em 0; }
+form { margin: 0; }
+button { cursor: pointer; }
+.scroll { overflow: auto; max-height: 75vh; }
+form.login { max-width: 420px; margin: 12vh auto; display: flex; flex-direction: column; gap: .8em; }
+form.login input { padding: .5em; font-size: 1em; }

@@ -1,0 +1,409 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package cmd
+
+import (
+	"bufio"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/fileflow"
+
+	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/ib"
+)
+
+// fileBase is the file base a name stands for, whether or not it exists
+// yet: a folder (a path), or a base of the configuration or of a project's
+// conventions. A server base or a .cf is refused: one makes and removes
+// only file bases.
+func (a *app) fileBase(name string, kind config.Kind) (*config.Base, error) {
+	if strings.ContainsAny(name, `\/`) || filepath.IsAbs(name) {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		// A folder of a base the configuration describes is that base,
+		// with its role and user.
+		for n, spec := range a.cfg.Bases {
+			if spec.File != "" && strings.EqualFold(filepath.Clean(spec.File), abs) {
+				return a.cfg.Resolve(n, ".", kind)
+			}
+		}
+		return &config.Base{Name: filepath.Base(abs), File: abs, Source: "каталог"}, nil
+	}
+	b, err := a.cfg.Resolve(name, ".", kind)
+	if err != nil {
+		return nil, err
+	}
+	if b.File == "" {
+		return nil, config.Refused("%s — не файловая база (%s): one base работает только с файловыми, "+
+			"серверные — через агента", b.Name, b.Connection())
+	}
+	return b, nil
+}
+
+// existing is fileBase for a base that must be there.
+func (a *app) existing(name string, kind config.Kind) (*config.Base, error) {
+	b, err := a.fileBase(name, kind)
+	if err != nil {
+		return nil, err
+	}
+	if !ib.IsBase(b.File) {
+		return nil, config.NotFound("нет файловой базы %s (%s): проверьте имя — one base list", b.File, b.Source)
+	}
+	return b, nil
+}
+
+// confirm asks before what cannot be undone (cli-style #20): --yes says
+// yes; at a terminal the person is asked; otherwise it is a usage error
+// that names --yes, since nobody is there to answer.
+func (a *app) confirm(c *cobra.Command, yes bool, format string, args ...any) error {
+	if yes || a.preview {
+		return nil
+	}
+	question := fmt.Sprintf(format, args...)
+	if !isTerminal(c.InOrStdin()) || !isTerminal(c.ErrOrStderr()) {
+		return usageError{fmt.Errorf("%s — подтвердите флагом --yes", question)}
+	}
+	_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s [y/N] ", question)
+	answer, err := bufio.NewReader(c.InOrStdin()).ReadString('\n')
+	if err != nil && answer == "" {
+		return config.Refused("не подтверждено")
+	}
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes", "д", "да":
+		return nil
+	}
+	return config.Refused("не подтверждено")
+}
+
+func newBaseCreateCmd(a *app) *cobra.Command {
+	var from string
+	c := &cobra.Command{
+		Use:   "create <имя|каталог>",
+		Short: "Новая файловая база: пустая, из .cf или из .dt",
+		Long: `Создаёт файловую базу (CREATEINFOBASE): пустую или, с --from, из файла
+конфигурации .cf или выгрузки .dt. Имя — база из настроек или по соглашению
+(X-dev, X в каталоге баз), либо путь к каталогу. Каталог, где база уже есть,
+не трогает.`,
+		Example: `  one base create C:\Temp\try --from shop-20261215-123556-5634642.cf
+  one base create C:\Temp\copy --from shop.dt
+  one base create shop-dev -n`,
+		Args: args(cobra.ExactArgs(1)),
+		RunE: func(c *cobra.Command, operands []string) error {
+			b, err := a.fileBase(operands[0], config.KindDev)
+			if err != nil {
+				return err
+			}
+			if err := b.Writable(false); err != nil {
+				return err
+			}
+			if from != "" {
+				if from, err = filepath.Abs(from); err != nil {
+					return err
+				}
+			}
+			r, err := a.runner(c, b, "")
+			if err != nil {
+				return err
+			}
+			if err := ib.Create(c.Context(), r, b.File, from); err != nil {
+				return err
+			}
+			return a.printPath(c, "base", b.File)
+		},
+	}
+	c.Flags().StringVar(&from, "from", "", "создать из файла .cf или .dt")
+	return c
+}
+
+func newBaseCopyCmd(a *app) *cobra.Command {
+	c := &cobra.Command{
+		Use:   "copy <из> <в>",
+		Short: "Копия файловой базы",
+		Long: `Копирует файловую базу в каталог, где базы ещё нет. Копируется только
+1Cv8.1CD — сама база; журнал регистрации, индекс полнотекстового поиска и
+кэши платформа заведёт заново. Открытую базу (Конфигуратор, клиент,
+COM-соединение) не копирует, и пока идёт копия, никто не может её открыть
+для записи.
+
+Пользователи у копии те же, что у исходной базы. Чтобы one открыл её под
+учётной записью исходной: -b <из>@<в>, например -b shop@C:\Temp\shop-copy.`,
+		Example: `  one base copy shop C:\Temp\shop-copy
+  one base copy shop-dev C:\Temp\shop-dev
+  one base copy shop C:\Temp\shop-copy -n`,
+		Args: args(cobra.ExactArgs(2)),
+		RunE: func(c *cobra.Command, operands []string) error {
+			from, err := a.existing(operands[0], config.KindData)
+			if err != nil {
+				return err
+			}
+			to, err := a.fileBase(operands[1], config.KindData)
+			if err != nil {
+				return err
+			}
+			if err := to.Writable(false); err != nil {
+				return err
+			}
+			if ib.IsBase(to.File) {
+				return config.Refused("в %s уже есть база — другой каталог или сначала one base rm", to.File)
+			}
+			say(a, c, "Копия %s → %s", from.File, to.File)
+			if a.preview {
+				say(a, c, "    (--preview: не копировалось)")
+				return nil
+			}
+			start := time.Now()
+			if err := ib.Copy(from.File, to.File); err != nil {
+				return err
+			}
+			say(a, c, "Скопировано за %s", time.Since(start).Round(time.Second))
+			if from.User != "" {
+				say(a, c, "Под учётной записью %s: -b %s@%s", from.Name, from.Name, to.File)
+			}
+			return a.printPath(c, "base", to.File)
+		},
+	}
+	return c
+}
+
+func newBaseRmCmd(a *app) *cobra.Command {
+	var yes bool
+	c := &cobra.Command{
+		Use:   "rm <имя|каталог>",
+		Short: "Удалить файловую базу (только роли dev и scratch)",
+		Long: `Удаляет файловую базу: файлы платформы в её каталоге (1Cv8.1CD, журнал,
+индексы) и сам каталог, если в нём больше ничего нет. Только базы с ролью
+dev (X-dev) или scratch — копии данных и рабочие не удаляет. Открытую базу
+не удаляет. Без терминала нужен --yes.`,
+		Example: `  one base rm shop-copy --yes
+  one base rm shop-dev -n`,
+		Args: args(cobra.ExactArgs(1)),
+		RunE: func(c *cobra.Command, operands []string) error {
+			b, err := a.existing(operands[0], config.KindDev)
+			if err != nil {
+				return err
+			}
+			if b.Role != config.RoleDev && b.Role != config.RoleScratch {
+				role := string(b.Role)
+				if role == "" {
+					role = "не указана"
+				}
+				return config.Refused("%s — роль %s: one удаляет только базы с ролью dev или scratch "+
+					"(для копии в Temp опишите её в %s с role: scratch)", b.Name, role, a.cfg.File)
+			}
+			if err := a.confirm(c, yes, "Удалить базу %s (%s)?", b.Name, b.File); err != nil {
+				return err
+			}
+			say(a, c, "Удаление базы %s", b.File)
+			if a.preview {
+				say(a, c, "    (--preview: не удалялось)")
+				return nil
+			}
+			left, err := ib.Remove(b.File)
+			if err != nil {
+				return err
+			}
+			if len(left) > 0 {
+				say(a, c, "В %s остались не файлы платформы, каталог не удалён: %s", b.File, strings.Join(left, ", "))
+			}
+			return nil
+		},
+	}
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "удалить без вопроса")
+	return c
+}
+
+func newBaseDumpCmd(a *app) *cobra.Command {
+	var base, out string
+	c := &cobra.Command{
+		Use:   "dump",
+		Short: "Выгрузка файловой базы в .dt",
+		Long: `Выгружает базу в файл .dt (/DumpIB). Без -b — база данных X проекта, без -o —
+файл <база>-<дата>-<время>.dt в текущем каталоге. База с agent: в настройках
+выгружается на своём сервере агентом (право act, на проде — prod-act), .dt
+скачивается; файловая база агента должна быть закрыта.`,
+		Example: `  one base dump -b shop-dev -o C:\Temp\shop-dev.dt
+  one base dump -b shop -n`,
+		Args: args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			if b, err := a.cfg.Resolve(base, ".", config.KindData); err == nil && b.Agent != nil {
+				return a.agentBaseDump(c, b, out)
+			}
+			b, err := a.existing(base, config.KindData)
+			if err != nil {
+				return err
+			}
+			if out == "" {
+				out = fmt.Sprintf("%s-%s.dt", b.Name, time.Now().Format("20060102-150405"))
+			}
+			file, err := filepath.Abs(out)
+			if err != nil {
+				return err
+			}
+			r, err := a.runner(c, b, "")
+			if err != nil {
+				return err
+			}
+			cn, err := conn(b)
+			if err != nil {
+				return err
+			}
+			if err := ib.Dump(c.Context(), r, cn, file); err != nil {
+				return err
+			}
+			return a.printPath(c, "dt", file)
+		},
+	}
+	baseFlag(c, &base)
+	c.Flags().StringVarP(&out, "output", "o", "", "файл .dt (по умолчанию <база>-<дата>-<время>.dt)")
+	return c
+}
+
+func newBaseRestoreCmd(a *app) *cobra.Command {
+	var base string
+	var yes bool
+	c := &cobra.Command{
+		Use:   "restore <файл.dt>",
+		Short: "Загрузка .dt в файловую базу",
+		Long: `Загружает выгрузку .dt в файловую базу (/RestoreIB): её конфигурация, данные
+и пользователи заменяются содержимым файла. Нет базы — создаётся из файла.
+Без -b — база данных X проекта. Рабочие базы не меняет; поверх
+существующей базы без терминала нужен --yes.
+
+Копия рабочей базы — с её обменами и регламентными заданиями: прежде чем
+открывать её клиентом, переключите обмены на заглушки (например, one exec со
+своим кодом).`,
+		Example: `  one base restore C:\1C\backup\shop.dt -b C:\1C\bases\shop-copy
+  one base restore shop.dt -b shop --yes
+  one base restore shop.dt -b shop -n`,
+		Args: args(cobra.ExactArgs(1)),
+		RunE: func(c *cobra.Command, operands []string) error {
+			b, err := a.fileBase(base, config.KindData)
+			if err != nil {
+				return err
+			}
+			if err := b.Writable(false); err != nil {
+				return err
+			}
+			file, err := filepath.Abs(operands[0])
+			if err != nil {
+				return err
+			}
+			if !a.preview && !fileflow.Exists(file) {
+				return config.NotFound("нет файла %s", file)
+			}
+			r, err := a.runner(c, b, "")
+			if err != nil {
+				return err
+			}
+			if !ib.IsBase(b.File) {
+				err = ib.Create(c.Context(), r, b.File, file)
+			} else {
+				if err := a.confirm(c, yes, "Заменить базу %s (%s) содержимым %s?", b.Name, b.File, file); err != nil {
+					return err
+				}
+				cn, cerr := conn(b)
+				if cerr != nil {
+					return cerr
+				}
+				err = ib.Restore(c.Context(), r, cn, file)
+			}
+			return err
+		},
+	}
+	baseFlag(c, &base)
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "заменить существующую базу без вопроса")
+	return c
+}
+
+func newBaseOpenCmd(a *app) *cobra.Command {
+	var base string
+	var designer, thin, thick, jobs bool
+	c := &cobra.Command{
+		Use:   "open",
+		Short: "Открыть базу для человека: клиент или Конфигуратор",
+		Long: `Запускает 1С и не ждёт её: по умолчанию клиент в режиме, который задан в
+конфигурации; --thin — тонкий клиент, --thick — толстый клиент обычного
+приложения, --designer — Конфигуратор. Без -b — база X проекта, с
+--designer — X-dev. Пользователь и пароль — из настроек базы. Рабочие базы
+не открывает.
+
+Клиент файловой базы сам выполняет регламентные задания; копия рабочих
+данных слала бы по обменам на настоящие адреса. Поэтому клиент запускается с
+/AllowExecuteScheduledJobs -Off; --jobs разрешает их.`,
+		Example: `  one base open -b shop
+  one base open --designer
+  one base open -b shop-copy --thick -n`,
+		Args: args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			kind, mode, opts := config.KindData, "ENTERPRISE", []string(nil)
+			switch {
+			case designer:
+				kind, mode = config.KindDev, "DESIGNER"
+			case thick:
+				opts = []string{"/RunModeOrdinaryApplication"}
+			}
+			if !designer && !jobs {
+				opts = append(opts, "/AllowExecuteScheduledJobs", "-Off")
+			}
+			b, err := a.existing(base, kind)
+			if err != nil {
+				return err
+			}
+			if b.Role == config.RoleProd {
+				return config.Refused("%s — рабочая база (role: prod): one её не открывает", b.Name)
+			}
+			r, err := a.runner(c, b, "")
+			if err != nil {
+				return err
+			}
+			cn, err := conn(b)
+			if err != nil {
+				return err
+			}
+			pid, err := r.Launch(cn, mode, thin, opts...)
+			if err != nil || a.preview {
+				return err
+			}
+			if a.json {
+				return printJSON(c, map[string]any{"base": b.File, "pid": pid})
+			}
+			say(a, c, "Запущено, процесс %d", pid)
+			return nil
+		},
+	}
+	baseFlag(c, &base)
+	f := c.Flags()
+	f.BoolVar(&designer, "designer", false, "Конфигуратор")
+	f.BoolVar(&thin, "thin", false, "тонкий клиент")
+	f.BoolVar(&jobs, "jobs", false, "разрешить клиенту выполнять регламентные задания")
+	f.BoolVar(&thick, "thick", false, "толстый клиент, обычное приложение")
+	c.MarkFlagsMutuallyExclusive("designer", "thin", "thick")
+	c.MarkFlagsMutuallyExclusive("designer", "jobs")
+	return c
+}
+
+// say reports a step on standard error, unless -q.
+func say(a *app, c *cobra.Command, format string, args ...any) {
+	_, _ = fmt.Fprintf(a.progress(c), "==> "+format+"\n", args...)
+}
+
+// printPath prints what a command made: the path, or {key: path} with
+// --json. Nothing is made with --preview, so nothing is printed.
+func (a *app) printPath(c *cobra.Command, key, path string) error {
+	if a.preview {
+		return nil
+	}
+	if a.json {
+		return printJSON(c, map[string]string{key: path})
+	}
+	_, err := fmt.Fprintln(c.OutOrStdout(), path)
+	return err
+}

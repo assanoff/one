@@ -1,0 +1,242 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package platform
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Conn is how the Designer reaches a base.
+type Conn struct {
+	File     string // a file base folder, or
+	Server   string // a cluster
+	Ref      string // and a base in it
+	User     string
+	Password string
+	UC       string // the permission code that lets in past a lock of sessions
+}
+
+// args are the connection options of 1cv8; the password, if any, is the
+// last value, so that Render can hide it.
+func (c Conn) args() []string {
+	var a []string
+	if c.File != "" {
+		a = append(a, "/F", c.File)
+	} else {
+		a = append(a, "/S", c.Server+`\`+c.Ref)
+	}
+	if c.UC != "" {
+		a = append(a, "/UC"+c.UC)
+	}
+	if c.User != "" {
+		a = append(a, "/N", c.User)
+	}
+	if c.Password != "" {
+		a = append(a, "/P", c.Password)
+	}
+	return a
+}
+
+// Runner starts the platform. Zero values are usable but for Exe.
+type Runner struct {
+	Exe     string        // 1cv8.exe
+	LogDir  string        // where the /Out logs go; "" = a temporary folder
+	Preview bool          // say what would run, run nothing
+	Verbose bool          // print the whole log, noise included
+	Quiet   bool          // print a log only when the run failed
+	Timeout time.Duration // one run; 0 = no limit
+	Out     io.Writer     // progress and logs; nil = discard
+
+	// LogFileHint names the log file in the line about the noise hidden,
+	// instead of -v: the runs of an agent have no flags.
+	LogFileHint bool
+
+	// NoLog prints no log, a failed run's either: the caller prints what
+	// it wants of the Result.
+	NoLog bool
+
+	// Exec runs the program, nil: as a process. A test puts a fake here.
+	Exec func(ctx context.Context, exe string, args []string) error
+}
+
+// Result is what a run of the Designer left in its log.
+type Result struct {
+	Log     string   // the whole log, decoded
+	Lines   []string // the log without the noise
+	Hidden  int      // lines of noise dropped
+	LogFile string
+}
+
+// Designer runs 1cv8 DESIGNER against the base with the given batch
+// options, e.g. "/DumpCfg", "x.cf". step names the log file.
+func (r *Runner) Designer(ctx context.Context, conn Conn, step string, opts ...string) (*Result, error) {
+	args := append([]string{"DESIGNER"}, conn.args()...)
+	args = append(args, "/DisableStartupDialogs", "/DisableStartupMessages")
+	return r.run(ctx, step, args, opts, conn.Password)
+}
+
+// CreateInfobase makes a file base in dir: an empty one, or one from
+// template, a .cf or a .dt.
+func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Result, error) {
+	// File= without quotes: with them CREATEINFOBASE answers «Неверные или
+	// отсутствующие параметры соединения» (8.3.27).
+	var opts []string
+	if template != "" {
+		opts = []string{"/UseTemplate", template}
+	}
+	return r.run(ctx, "create", []string{"CREATEINFOBASE", "File=" + dir}, opts, "")
+}
+
+// Launch starts 1C for a person on conn and does not wait for it: the
+// client (ENTERPRISE) or the Designer (DESIGNER), with the options given.
+// thin starts the thin client, 1cv8c.exe next to the Designer. It returns
+// the process id; with Preview it only says what it would start.
+func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int, error) {
+	exe := r.Exe
+	if thin {
+		exe = filepath.Join(filepath.Dir(r.Exe), "1cv8c.exe")
+		if _, err := os.Stat(exe); err != nil {
+			return 0, fmt.Errorf("нет тонкого клиента %s", exe)
+		}
+	}
+	args := append(append([]string{mode}, conn.args()...), opts...)
+	r.say("%s", Render(exe, args, conn.Password))
+	if r.Preview {
+		r.say("    (--preview: не запускалось)")
+		return 0, nil
+	}
+	cmd := exec.Command(exe, args...)
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+	return pid, cmd.Process.Release()
+}
+
+func (r *Runner) run(ctx context.Context, step string, head, opts []string, secret string) (*Result, error) {
+	if r.Exe == "" {
+		return nil, errors.New("не задан 1cv8.exe")
+	}
+	log, err := r.logFile(step)
+	if err != nil {
+		return nil, err
+	}
+	args := append(append(head, "/Out", log), opts...)
+	r.say("%s", Render(r.Exe, args, secret))
+	if r.Preview {
+		r.say("    (--preview: не запускалось)")
+		return &Result{LogFile: log}, nil
+	}
+	if r.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
+		defer cancel()
+	}
+	run := r.Exec
+	if run == nil {
+		run = execProgram
+	}
+	runErr := run(ctx, r.Exe, args)
+	res := &Result{LogFile: log}
+	if data, err := os.ReadFile(log); err == nil {
+		res.Log = DecodeLog(data)
+		res.Lines, res.Hidden = Filter(res.Log)
+	}
+	if !r.NoLog && (!r.Quiet || runErr != nil) {
+		r.printLog(res)
+	}
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return res, fmt.Errorf("%s: не уложился в %s, процесс остановлен (лог: %s)", step, r.Timeout, log)
+	case runErr != nil:
+		return res, fmt.Errorf("%s: %w (лог: %s)", step, runErr, log)
+	}
+	return res, nil
+}
+
+// PrintLog prints the log of a run as a run does: without the noise, all
+// of it with Verbose.
+func (r *Runner) PrintLog(res *Result) { r.printLog(res) }
+
+func (r *Runner) printLog(res *Result) {
+	if r.Out == nil {
+		return
+	}
+	if r.Verbose {
+		if s := strings.TrimSpace(res.Log); s != "" {
+			_, _ = fmt.Fprintln(r.Out, s)
+		}
+		return
+	}
+	for _, l := range res.Lines {
+		_, _ = fmt.Fprintln(r.Out, "    "+l)
+	}
+	if res.Hidden > 0 {
+		hint := "все — с -v"
+		if r.LogFileHint {
+			hint = "весь лог — " + res.LogFile
+		}
+		_, _ = fmt.Fprintf(r.Out, "    (скрыто строк лога: %d, %s)\n", res.Hidden, hint)
+	}
+}
+
+func (r *Runner) logFile(step string) (string, error) {
+	dir := r.LogDir
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "one-logs")
+	}
+	if !r.Preview {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(dir, time.Now().Format("20060102-150405.000")+"-"+step+".log"), nil
+}
+
+func (r *Runner) say(format string, args ...any) {
+	if r.Out != nil && !r.Quiet {
+		_, _ = fmt.Fprintf(r.Out, "==> "+format+"\n", args...)
+	}
+}
+
+// Render is a command line as a person would type it, with the password
+// replaced by ***.
+func Render(exe string, args []string, secret string) string {
+	parts := []string{quote(exe)}
+	for i, a := range args {
+		if secret != "" && a == secret && i > 0 && args[i-1] == "/P" {
+			a = "***"
+		}
+		parts = append(parts, quote(a))
+	}
+	return strings.Join(parts, " ")
+}
+
+func quote(s string) string {
+	if s == "" || strings.ContainsAny(s, " \t") {
+		return `"` + s + `"`
+	}
+	return s
+}
+
+func execProgram(ctx context.Context, exe string, args []string) error {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Stdin = nil
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	err := cmd.Run()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		return fmt.Errorf("1cv8 завершился с кодом %d", exit.ExitCode())
+	}
+	return err
+}

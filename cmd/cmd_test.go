@@ -1,0 +1,195 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// run executes the tree as a user types it and returns the exit code with
+// stdout and stderr.
+func run(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs(args)
+	code := Report(root, root.ExecuteContext(t.Context()))
+	return code, out.String(), errOut.String()
+}
+
+// emptyHome points one at a home of its own with one project and no
+// configuration file.
+func emptyHome(t *testing.T) string {
+	t.Helper()
+	h := t.TempDir()
+	t.Setenv("ONE_HOME", h)
+	t.Setenv("ONE_CONFIG", filepath.Join(h, "none.yaml"))
+	t.Setenv("ONE_PROD_DIR", filepath.Join(h, "prod"))
+	dir := filepath.Join(h, "conf", "shop")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Configuration.xml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestExitCodes(t *testing.T) {
+	h := emptyHome(t)
+	t.Chdir(".") // -C changes the folder of the process: back after the test
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{nil, ExitOK},
+		{[]string{"help", "deploy"}, ExitOK},
+		{[]string{"deploy", "-h"}, ExitOK},
+		{[]string{"bogus"}, ExitUsage},
+		{[]string{"deploy", "--bogus"}, ExitUsage},
+		{[]string{"deploy", "extra"}, ExitUsage},
+		{[]string{"cfg", "dump"}, ExitUsage},
+		{[]string{"-C", t.TempDir(), "deploy"}, ExitNotFound},
+		{[]string{"init", "nosuch"}, ExitNotFound},
+		{[]string{"pull", "-C", filepath.Join(h, "conf", "shop")}, ExitRefused},
+	} {
+		code, _, stderr := run(t, tc.args...)
+		if code != tc.code {
+			t.Errorf("one %s: exit %d, want %d\n%s", strings.Join(tc.args, " "), code, tc.code, stderr)
+		}
+	}
+}
+
+// TestUnsetFolders: with no folder set, a command that needs one fails
+// with exit 2 and says how to set it; --prod-dir sets prod-dir.
+func TestUnsetFolders(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("ONE_CONFIG", filepath.Join(h, "none.yaml"))
+	t.Setenv("ONE_CONF", filepath.Join(h, "conf"))
+	for _, k := range []string{"ONE_HOME", "ONE_PROD_DIR", "ONE_ARTIFACTS"} {
+		t.Setenv(k, "") // empty is unset
+	}
+	t.Chdir(h)
+	code, _, stderr := run(t, "init", "shop")
+	if code != ExitUsage || !strings.Contains(stderr, "не задан prod-dir") ||
+		!strings.Contains(stderr, "--prod-dir, ONE_PROD_DIR или prod-dir в") {
+		t.Errorf("init with no prod-dir: exit %d\n%s", code, stderr)
+	}
+	prodDir := filepath.Join(h, "prod")
+	code, _, stderr = run(t, "init", "shop", "--prod-dir", prodDir)
+	if code != ExitNotFound || !strings.Contains(stderr, filepath.Join(prodDir, "shop.cf")) {
+		t.Errorf("init --prod-dir: exit %d\n%s", code, stderr)
+	}
+
+	proj := filepath.Join(h, "shop")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "Configuration.xml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = run(t, "deploy", "-C", proj)
+	if code != ExitUsage || !strings.Contains(stderr, "не задан home") {
+		t.Errorf("deploy with no home and no .env: exit %d\n%s", code, stderr)
+	}
+}
+
+func TestDryRunIsPreview(t *testing.T) {
+	emptyHome(t)
+	root := NewRootCmd()
+	root.SetArgs([]string{"--dry-run", "version"})
+	root.SetOut(&bytes.Buffer{})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if f := root.PersistentFlags().Lookup("preview"); f.Value.String() != "true" {
+		t.Error("--dry-run does not set --preview")
+	}
+}
+
+func TestStatusJSON(t *testing.T) {
+	emptyHome(t)
+	code, out, stderr := run(t, "status", "--json")
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	var list []projectStatus
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(list) != 1 || list[0].Project != "shop" || list[0].Dev.Base != "shop-dev" || list[0].Prod.Checked {
+		t.Errorf("status = %+v", list)
+	}
+}
+
+func TestErrorJSON(t *testing.T) {
+	emptyHome(t)
+	code, out, stderr := run(t, "--json", "init", "nosuch")
+	if code != ExitNotFound || out != "" {
+		t.Fatalf("exit %d, stdout %q", code, out)
+	}
+	var e struct {
+		Error struct {
+			Code     string `json:"code"`
+			ExitCode int    `json:"exit_code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stderr), &e); err != nil || e.Error.Code != "NOT_FOUND" || e.Error.ExitCode != 4 {
+		t.Errorf("stderr %q: %v", stderr, err)
+	}
+}
+
+func TestConfigFile(t *testing.T) {
+	h := emptyHome(t)
+	file := filepath.Join(h, "config.yaml")
+	yml := `timeout: 30m
+bases:
+  shop-prod:
+    server: 1c.example.com
+    ref: shop
+    role: prod
+    password: env:SHOP_PW
+`
+	if err := os.WriteFile(file, []byte(yml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ONE_CONFIG", file)
+	t.Setenv("ONE_PLATFORM", "8.3.25")
+	code, out, stderr := run(t, "base", "list", "--json")
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	var rows []baseRow
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0].Name != "shop-prod" || rows[0].Role != "prod" || rows[0].Password != "env:SHOP_PW" {
+		t.Errorf("bases = %+v", rows)
+	}
+
+	code, out, _ = run(t, "config", "view", "--json", "--timeout", "5m")
+	var view map[string]any
+	if err := json.Unmarshal([]byte(out), &view); code != ExitOK || err != nil {
+		t.Fatalf("exit %d: %v", code, err)
+	}
+	if view["timeout"] != "5m0s" || view["platform"] != "8.3.25" {
+		t.Errorf("flag over file, env over default: %v %v", view["timeout"], view["platform"])
+	}
+
+	bad := filepath.Join(h, "bad.yaml")
+	if err := os.WriteFile(bad, []byte("bases:\n  x:\n    file: C:\\b\n    password: secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := run(t, "--config", bad, "base", "list"); code != ExitError {
+		t.Errorf("a password in the file: exit %d", code)
+	}
+}

@@ -1,0 +1,267 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/data"
+)
+
+// ErrBusy is a call that waited for its base longer than limits.queue-wait.
+var ErrBusy = errors.New("база занята другими запросами")
+
+// ErrTimeout is a call that ran longer than limits.timeout.
+var ErrTimeout = errors.New("запрос дольше предела")
+
+// pool holds one COM connection a base: a connection is a 1C session and,
+// on a server, a license. It opens at the first call and closes after
+// limits.idle-close without calls and when the agent stops.
+type pool struct {
+	cfg *Config
+	log *slog.Logger
+
+	mu    sync.Mutex
+	conns map[string]*baseConn
+}
+
+// baseConn is one base's connection and its queue: one call at a time.
+type baseConn struct {
+	conn *data.Conn
+	turn chan struct{} // holds a token while a call runs
+
+	mu      sync.Mutex
+	last    time.Time // the last call ended
+	waiting int
+	calls   int
+	held    string // the operation that has the base whole; calls are refused meanwhile
+}
+
+func newPool(cfg *Config, log *slog.Logger) *pool {
+	return &pool{cfg: cfg, log: log, conns: map[string]*baseConn{}}
+}
+
+func (p *pool) get(name string) (*baseConn, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if bc, ok := p.conns[name]; ok {
+		return bc, nil
+	}
+	conn, err := p.newConn(name)
+	if err != nil {
+		return nil, err
+	}
+	bc := &baseConn{conn: conn, turn: make(chan struct{}, 1)}
+	p.conns[name] = bc
+	return bc, nil
+}
+
+// newConn is a connection to the base, not open yet: it opens at its
+// first call.
+func (p *pool) newConn(name string) (*data.Conn, error) {
+	b, ok := p.cfg.Bases[name]
+	if !ok {
+		return nil, fmt.Errorf("нет базы %s", name)
+	}
+	cs, err := p.cfg.connection(b)
+	if err != nil {
+		return nil, err
+	}
+	return data.New(data.Options{
+		Connection: cs, IdleClose: p.cfg.Limits.IdleClose,
+		Logger: p.log.With("base", name),
+	}), nil
+}
+
+// hold gives an operation the base whole: it waits its turn like a call,
+// closes the agent's connection (its session would keep the base open and,
+// on a server, would count as a user) and refuses calls until release.
+func (p *pool) hold(ctx context.Context, name, why string) (release func(), err error) {
+	bc, err := p.get(name)
+	if err != nil {
+		return nil, err
+	}
+	wait := time.NewTimer(p.cfg.Limits.QueueWait)
+	defer wait.Stop()
+	select {
+	case bc.turn <- struct{}{}:
+	case <-wait.C:
+		return nil, ErrBusy
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	release = func() {
+		bc.mu.Lock()
+		bc.held = ""
+		bc.mu.Unlock()
+		<-bc.turn
+	}
+	if err := bc.conn.Close(); err != nil {
+		release()
+		return nil, fmt.Errorf("соединение агента с базой %s не закрылось: %w", name, err)
+	}
+	conn, err := p.newConn(name)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	bc.mu.Lock()
+	bc.conn, bc.held = conn, why
+	bc.mu.Unlock()
+	return release, nil
+}
+
+// close closes every connection: the sessions end, the licenses go back.
+func (p *pool) close() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var errs []error
+	for _, bc := range p.conns {
+		errs = append(errs, bc.conn.Close())
+	}
+	p.conns = map[string]*baseConn{}
+	return errors.Join(errs...)
+}
+
+// ConnState is what the agent knows of a base's connection.
+type ConnState struct {
+	Open    bool      `json:"open"` // a call in the last idle-close: the session is likely there
+	Busy    bool      `json:"busy"`
+	Waiting int       `json:"waiting"`
+	Calls   int       `json:"calls"`
+	Last    time.Time `json:"last_call,omitzero"`
+	Held    string    `json:"held,omitempty"` // the operation that has the base whole
+}
+
+func (p *pool) state(name string) ConnState {
+	p.mu.Lock()
+	bc, ok := p.conns[name]
+	p.mu.Unlock()
+	if !ok {
+		return ConnState{}
+	}
+	bc.mu.Lock()
+	defer bc.mu.Unlock()
+	busy := len(bc.turn) > 0 && bc.held == ""
+	return ConnState{
+		Open: busy || bc.held == "" && !bc.last.IsZero() && time.Since(bc.last) < p.cfg.Limits.IdleClose,
+		Busy: busy, Waiting: bc.waiting, Calls: bc.calls, Last: bc.last, Held: bc.held,
+	}
+}
+
+// onBase runs f on the base's connection: it waits its turn up to
+// queue-wait (then ErrBusy) and runs up to timeout (then ErrTimeout). COM
+// cannot stop a call that runs: past the timeout the caller gets its
+// answer and the call goes on to its end, its result dropped; ending its
+// session through the cluster comes with the cluster (yagni until RAS).
+func onBase[T any](ctx context.Context, p *pool, name string, f func(context.Context, *data.Conn) (T, error)) (T, error) {
+	var zero T
+	bc, err := p.get(name)
+	if err != nil {
+		return zero, err
+	}
+	bc.mu.Lock()
+	if why := bc.held; why != "" {
+		bc.mu.Unlock()
+		return zero, config.Refused("база %s занята: %s — повторите, когда она закончится", name, why)
+	}
+	bc.waiting++
+	bc.mu.Unlock()
+	wait := time.NewTimer(p.cfg.Limits.QueueWait)
+	defer wait.Stop()
+	select {
+	case bc.turn <- struct{}{}:
+	case <-wait.C:
+		err = ErrBusy
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	bc.mu.Lock()
+	bc.waiting--
+	if err == nil {
+		bc.calls++
+	}
+	bc.mu.Unlock()
+	if err != nil {
+		return zero, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, p.cfg.Limits.Timeout)
+	defer cancel()
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1) // the call never blocks on a caller gone
+	go func() {
+		defer func() {
+			bc.mu.Lock()
+			bc.last = time.Now()
+			bc.mu.Unlock()
+			<-bc.turn
+		}()
+		v, err := f(cctx, bc.conn)
+		done <- result{v, err}
+	}()
+	select {
+	case r := <-done:
+		if errors.Is(r.err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return zero, ErrTimeout
+		}
+		return r.v, r.err
+	case <-cctx.Done():
+		if ctx.Err() != nil {
+			return zero, ctx.Err()
+		}
+		return zero, ErrTimeout
+	}
+}
+
+// base is one base as the MCP tools and the HTTP handlers see it: every
+// call through the pool, queries no longer than limits.rows, and nothing
+// that writes.
+type base struct {
+	p    *pool
+	name string
+}
+
+func (b *base) Info(ctx context.Context) (*data.Info, error) {
+	return onBase(ctx, b.p, b.name, func(ctx context.Context, c *data.Conn) (*data.Info, error) {
+		return c.Info(ctx)
+	})
+}
+
+func (b *base) Query(ctx context.Context, in data.QueryRequest) (*data.QueryResult, error) {
+	rows := b.p.cfg.Limits.Rows
+	if in.Limit <= 0 || in.Limit > rows {
+		in.Limit = rows
+	}
+	return onBase(ctx, b.p, b.name, func(ctx context.Context, c *data.Conn) (*data.QueryResult, error) {
+		return c.Query(ctx, in)
+	})
+}
+
+func (b *base) Metadata(ctx context.Context, kind, contains string) ([]data.MetaItem, error) {
+	return onBase(ctx, b.p, b.name, func(ctx context.Context, c *data.Conn) ([]data.MetaItem, error) {
+		return c.Metadata(ctx, kind, contains)
+	})
+}
+
+func (b *base) Describe(ctx context.Context, name string) (*data.MetaObject, error) {
+	return onBase(ctx, b.p, b.name, func(ctx context.Context, c *data.Conn) (*data.MetaObject, error) {
+		return c.Describe(ctx, name)
+	})
+}
+
+// Write is not offered: the agent reads only (stage of the design: actions
+// come later, and data.exec never on prod).
+func (b *base) Write(context.Context, data.WriteRequest) (*data.WriteResult, error) {
+	return nil, errForbidden("агент данные не меняет")
+}

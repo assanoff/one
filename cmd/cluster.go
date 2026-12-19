@@ -1,0 +1,303 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package cmd
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/assanoff/one/agent"
+	"github.com/assanoff/one/cluster"
+	"github.com/assanoff/one/config"
+)
+
+func newClusterCmd(a *app) *cobra.Command {
+	c := &cobra.Command{
+		Use:     "cluster",
+		Short:   "Сеансы и запрет входа в базу — через агента на сервере 1С",
+		GroupID: "srv",
+		Long: `Кластер читает и меняет one agent на сервере 1С (через rac и ras), поэтому
+база должна быть описана с агентом: bases.<имя>.agent в config.yaml. Без -b —
+рабочая база проекта (X-prod). Завершение сеансов и запрет входа — операции
+агента с правом act (на проде — prod-act); -n показывает, что будет сделано.`,
+	}
+	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список, завершение"}
+	session.AddCommand(newClusterSessionListCmd(a), newClusterSessionKillCmd(a))
+	c.AddCommand(session, newClusterLockCmd(a), newClusterUnlockCmd(a))
+	return c
+}
+
+// agentBase is the base -b names, reached through its agent: the cluster
+// and the actions on a server base are the agent's. Without -b: the
+// project's prod base.
+func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) {
+	b, err := a.cfg.Resolve(name, ".", config.KindProd)
+	if err != nil {
+		return nil, nil, err
+	}
+	if b.Agent == nil {
+		return nil, nil, config.Refused("%s — база не через агента, а %s — только через него: "+
+			"опишите её в %s с agent: <имя> (one agent trust)", b.Name, what, a.cfg.File)
+	}
+	cl, err := agentClient(b.Agent)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b, cl, nil
+}
+
+// agentOp runs an operation on the agent: its log goes to stderr as it
+// grows, Ctrl-C cancels it there. One that does not end done is an error.
+func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
+	ctx := c.Context()
+	req.Base, req.Preview = b.Name, a.preview
+	op, err := cl.Start(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	say(a, c, "агент %s: %s %s, операция %s", b.Agent.Name, req.Op, b.Name, op.ID)
+	done, err := cl.Follow(ctx, op.ID, a.progress(c))
+	if ctx.Err() != nil {
+		cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = cl.Cancel(cctx, op.ID)
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return done, done.Failure(fmt.Sprintf("агент %s: %s %s", b.Agent.Name, req.Op, b.Name))
+}
+
+func newClusterSessionListCmd(a *app) *cobra.Command {
+	var base, app string
+	var blocking bool
+	c := &cobra.Command{
+		Use:   "list",
+		Short: "Сеансы базы: пользователь, приложение, компьютер, начало, чью блокировку ждёт",
+		Example: `  one cluster session list -b shop-prod
+  one cluster session list -b shop-prod --app 1CV8C,WebClient
+  one cluster session list -b shop-prod --blocking   кто кого ждёт`,
+		Args: args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			b, cl, err := a.agentBase(base, "список сеансов")
+			if err != nil {
+				return err
+			}
+			ss, err := cl.Sessions(c.Context(), b.Name, app, blocking)
+			if err != nil {
+				return err
+			}
+			if a.json {
+				return printJSON(c, ss)
+			}
+			if l, err := cl.LockState(c.Context(), b.Name); err == nil && (l.SessionsDeny || l.JobsDeny) {
+				say(a, c, "%s", lockLine(b.Name, l))
+			}
+			if len(ss) == 0 {
+				say(a, c, "в %s сеансов нет", b.Name)
+				return nil
+			}
+			printSessions(c.OutOrStdout(), ss)
+			return nil
+		},
+	}
+	baseFlag(c, &base)
+	c.Flags().StringVar(&app, "app", "", "только эти приложения: 1CV8C, WebClient, Designer, BackgroundJob, …")
+	c.Flags().BoolVar(&blocking, "blocking", false, "только сеансы, которые ждут блокировку или держат её")
+	return c
+}
+
+func printSessions(out io.Writer, ss []cluster.Session) {
+	w := columns(out)
+	_, _ = fmt.Fprintln(w, "№\tПОЛЬЗОВАТЕЛЬ\tПРИЛОЖЕНИЕ\tКОМПЬЮТЕР\tНАЧАЛО\tАКТИВЕН\tЖДЁТ")
+	for _, s := range ss {
+		last, wait := "-", "-"
+		if !s.LastActive.IsZero() {
+			last = s.LastActive.Format("02.01 15:04:05")
+		}
+		switch {
+		case s.BlockedByLS != 0:
+			wait = fmt.Sprintf("сеанс %d", s.BlockedByLS)
+		case s.BlockedByDBMS != 0:
+			wait = fmt.Sprintf("соединение %d", s.BlockedByDBMS)
+		}
+		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Number, cmp.Or(s.User, "-"), s.App,
+			cmp.Or(s.Host, "-"), s.Started.Format("02.01 15:04:05"), last, wait)
+	}
+	_ = w.Flush()
+}
+
+// lockLine is the lock of a base in words.
+func lockLine(base string, l *cluster.Infobase) string {
+	var b strings.Builder
+	if l.SessionsDeny {
+		b.WriteString("вход в " + base + " запрещён")
+		if l.Message != "" {
+			b.WriteString(": «" + l.Message + "»")
+		}
+		if !l.From.IsZero() {
+			b.WriteString(", с " + l.From.Format("02.01 15:04"))
+		}
+		if !l.To.IsZero() {
+			b.WriteString(" по " + l.To.Format("02.01 15:04"))
+		}
+		if l.CodeSet {
+			b.WriteString(", с кодом разрешения")
+		}
+	} else {
+		b.WriteString("вход в " + base + " разрешён")
+	}
+	if l.JobsDeny {
+		b.WriteString("; регламентные задания запрещены")
+	} else {
+		b.WriteString("; регламентные задания разрешены")
+	}
+	return b.String()
+}
+
+func newClusterSessionKillCmd(a *app) *cobra.Command {
+	var base, app, message string
+	var yes bool
+	c := &cobra.Command{
+		Use:   "kill [номер|id]...",
+		Short: "Завершает сеансы базы: по номерам, по приложениям или все, кроме служебных",
+		Long: `Сеансы завершает агент: перечитывает список, завершает каждый, и так до трёх
+раундов; кто остался — в отчёте, и тогда код 1. Без номеров и --app — все
+сеансы базы, кроме служебных (консоль кластера, ras, планировщик, отладчик);
+для этого нужно подтверждение или --yes. Номер — из session list.`,
+		Example: `  one cluster session kill -b shop-prod 12 15
+  one cluster session kill -b shop-prod --app BackgroundJob
+  one cluster session kill -b shop-prod --message "Обновление до 23:00" --yes`,
+		RunE: func(c *cobra.Command, ids []string) error {
+			if len(ids) > 0 && app != "" {
+				return usageError{fmt.Errorf("номера сеансов и --app вместе: либо одно, либо другое")}
+			}
+			b, cl, err := a.agentBase(base, "завершение сеансов")
+			if err != nil {
+				return err
+			}
+			if len(ids) == 0 && app == "" {
+				if err := a.confirm(c, yes, "Завершить все сеансы %s, кроме служебных?", b.Name); err != nil {
+					return err
+				}
+			}
+			req := agent.OpRequest{Op: "cluster.session.terminate", Args: map[string]any{}}
+			if len(ids) > 0 {
+				req.Args["sessions"] = ids
+			}
+			if app != "" {
+				req.Args["app"] = app
+			}
+			if message != "" {
+				req.Args["message"] = message
+			}
+			op, err := a.agentOp(c, b, cl, req)
+			if op == nil || op.Result == nil {
+				return err
+			}
+			var res cluster.Terminated
+			if derr := op.Decode(&res); derr != nil {
+				return cmp.Or(err, derr)
+			}
+			switch {
+			case a.json:
+				return cmp.Or(printJSON(c, res), err)
+			case a.preview || len(res.Ended)+len(res.Left) == 0:
+				return err // the log has said it all
+			}
+			say(a, c, "завершено %d, осталось %d", len(res.Ended), len(res.Left))
+			if len(res.Left) > 0 {
+				printSessions(c.OutOrStdout(), res.Left)
+			}
+			return err
+		},
+	}
+	baseFlag(c, &base)
+	c.Flags().StringVar(&app, "app", "", "сеансы этих приложений: 1CV8C, Designer, BackgroundJob, …")
+	c.Flags().StringVar(&message, "message", "", "что увидят пользователи")
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "не спрашивать, завершая все сеансы")
+	return c
+}
+
+func newClusterLockCmd(a *app) *cobra.Command {
+	var base, message, code, from, to string
+	var jobs bool
+	c := &cobra.Command{
+		Use:   "lock",
+		Short: "Запрещает новые сеансы базы (и регламентные задания с --jobs)",
+		Long: `Открытые сеансы остаются: завершить их — one cluster session kill. С кодом
+разрешения войти можно, указав его (/UC<код> в строке запуска); без кода не
+войдёт никто, снять запрет — one cluster unlock. Время — 2026-12-19T22:00.`,
+		Example: `  one cluster lock -b shop-prod --message "Обновление до 23:00" --code upd --jobs
+  one cluster lock -b shop-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00`,
+		Args: args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			b, cl, err := a.agentBase(base, "запрет входа")
+			if err != nil {
+				return err
+			}
+			req := agent.OpRequest{Op: "cluster.lock", Args: map[string]any{"jobs": jobs}}
+			for k, v := range map[string]string{"message": message, "code": code, "from": from, "to": to} {
+				if v != "" {
+					req.Args[k] = v
+				}
+			}
+			return a.lockResult(c, b, cl, req)
+		},
+	}
+	baseFlag(c, &base)
+	f := c.Flags()
+	f.StringVar(&message, "message", "", "что увидят те, кто входит")
+	f.StringVar(&code, "code", "", "код разрешения: с ним войти можно")
+	f.BoolVar(&jobs, "jobs", false, "и регламентные задания")
+	f.StringVar(&from, "from", "", "с этого времени (по умолчанию — сейчас)")
+	f.StringVar(&to, "to", "", "до этого времени (по умолчанию — до unlock)")
+	return c
+}
+
+func newClusterUnlockCmd(a *app) *cobra.Command {
+	var base string
+	var jobs bool
+	c := &cobra.Command{
+		Use:     "unlock",
+		Short:   "Снова разрешает вход в базу (и регламентные задания с --jobs)",
+		Example: `  one cluster unlock -b shop-prod --jobs`,
+		Args:    args(cobra.NoArgs),
+		RunE: func(c *cobra.Command, _ []string) error {
+			b, cl, err := a.agentBase(base, "снятие запрета")
+			if err != nil {
+				return err
+			}
+			return a.lockResult(c, b, cl, agent.OpRequest{Op: "cluster.unlock", Args: map[string]any{"jobs": jobs}})
+		},
+	}
+	baseFlag(c, &base)
+	c.Flags().BoolVar(&jobs, "jobs", false, "и регламентные задания")
+	return c
+}
+
+// lockResult runs a lock or an unlock and prints the lock it left.
+func (a *app) lockResult(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) error {
+	op, err := a.agentOp(c, b, cl, req)
+	if err != nil || a.preview || op.Result == nil {
+		return err
+	}
+	var l cluster.Infobase
+	if err := op.Decode(&l); err != nil {
+		return err
+	}
+	if a.json {
+		return printJSON(c, l)
+	}
+	_, err = fmt.Fprintln(c.OutOrStdout(), lockLine(b.Name, &l))
+	return err
+}

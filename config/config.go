@@ -1,0 +1,167 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+// Package config describes the bases and projects one works on and resolves
+// a name to a base: from the configuration file, by the conventions of a
+// project (conf\X with its bases X-dev, X and X-prod), from a connection
+// string or from a .cf file. The file itself is read by the cmd package;
+// this one gets the decoded values.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Config is the configuration file decoded. Every key may be left out: a
+// folder no one set is an error of the command that needs it (Need), and
+// one in a project with a base named works with no file at all.
+type Config struct {
+	Home      string        `mapstructure:"home"`      // file bases X-dev and X; no default
+	Conf      string        `mapstructure:"conf"`      // projects, default <home>/conf
+	Artifacts string        `mapstructure:"artifacts"` // released .cf; no default
+	ProdDir   string        `mapstructure:"prod-dir"`  // .cf of the prod bases; no default
+	Platform  string        `mapstructure:"platform"`  // version; "" = the newest with a Designer
+	Timeout   time.Duration `mapstructure:"timeout"`   // one run of the platform
+
+	Bases    map[string]*BaseSpec    `mapstructure:"bases"`
+	Projects map[string]*ProjectSpec `mapstructure:"projects"`
+	Agents   map[string]*AgentSpec   `mapstructure:"agents"`
+
+	// File is the configuration file, whether it exists or not.
+	File string `mapstructure:"-"`
+}
+
+// BaseSpec is one base of the file.
+type BaseSpec struct {
+	File       string   `mapstructure:"file"`     // a file base: its folder
+	Server     string   `mapstructure:"server"`   // a server base: the cluster's host[:port]
+	Ref        string   `mapstructure:"ref"`      // and its name in the cluster
+	User       string   `mapstructure:"user"`     // the 1C user
+	Password   string   `mapstructure:"password"` // env:NAME or file:PATH, never the password
+	Role       Role     `mapstructure:"role"`     // prod, data, dev or scratch
+	Platform   string   `mapstructure:"platform"` // its own platform version
+	CF         string   `mapstructure:"cf"`       // its .cf: a path, or a name in prod-dir
+	CheckModes []string `mapstructure:"check-modes"`
+	Project    string   `mapstructure:"project"` // the project it belongs to
+	Agent      string   `mapstructure:"agent"`   // read through this agent, under the same name
+}
+
+// AgentSpec is an one agent on a 1C server, as one agent trust writes it.
+type AgentSpec struct {
+	URL         string `mapstructure:"url"`
+	Fingerprint string `mapstructure:"fingerprint"` // of its certificate
+	Key         string `mapstructure:"key"`         // env:NAME or file:PATH, never the key
+}
+
+// ProjectSpec overrides the conventions of one project.
+type ProjectSpec struct {
+	Dir        string   `mapstructure:"dir"`  // default <conf>/<name>
+	Dev        string   `mapstructure:"dev"`  // default <name>-dev
+	Data       string   `mapstructure:"data"` // default <name>
+	Prod       string   `mapstructure:"prod"` // default <name>-prod
+	CF         string   `mapstructure:"cf"`   // the prod .cf: a path or a name in prod-dir; default <name>.cf
+	CheckModes []string `mapstructure:"check-modes"`
+}
+
+// Fill puts the defaults that depend on other keys in and checks the bases.
+func (c *Config) Fill() error {
+	if c.Conf == "" && c.Home != "" {
+		c.Conf = filepath.Join(c.Home, "conf")
+	}
+	if c.Timeout == 0 {
+		c.Timeout = 2 * time.Hour
+	}
+	for name, a := range c.Agents {
+		if err := a.check(); err != nil {
+			return fmt.Errorf("агент %s: %w", name, err)
+		}
+	}
+	for name, b := range c.Bases {
+		if b == nil {
+			return fmt.Errorf("база %s: пустое описание", name)
+		}
+		if err := b.check(); err != nil {
+			return fmt.Errorf("база %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// folders are the folder settings: what each is for, and the flags that
+// set it besides ONE_<KEY> and the file.
+var folders = map[string]struct {
+	what  string
+	flags []string
+}{
+	"home":      {"каталог файловых баз проектов: X-dev и X", nil},
+	"conf":      {"каталог проектов; по умолчанию <home>/conf", nil},
+	"artifacts": {"каталог выпусков .cf", nil},
+	"prod-dir":  {"каталог .cf рабочих баз", []string{"--prod-dir"}},
+}
+
+// Need is the value of a folder setting a command cannot go without, or
+// the error that says how to set it. ways are other ways the command has,
+// named first.
+func (c *Config) Need(key string, ways ...string) (string, error) {
+	var v string
+	switch key {
+	case "home":
+		v = c.Home
+	case "conf":
+		v = c.Conf
+	case "artifacts":
+		v = c.Artifacts
+	case "prod-dir":
+		v = c.ProdDir
+	default:
+		return "", fmt.Errorf("нет настройки %s", key)
+	}
+	if v != "" {
+		return v, nil
+	}
+	f := folders[key]
+	ways = append(append(ways, f.flags...),
+		"ONE_"+strings.ToUpper(strings.ReplaceAll(key, "-", "_")), key+" в "+c.where())
+	how := strings.Join(ways[:len(ways)-1], ", ") + " или " + ways[len(ways)-1]
+	return "", &kindError{ErrUnset, fmt.Errorf("не задан %s (%s): задайте %s", key, f.what, how)}
+}
+
+func (a *AgentSpec) check() error {
+	switch {
+	case a == nil:
+		return errors.New("пустое описание")
+	case !strings.HasPrefix(a.URL, "https://"):
+		return fmt.Errorf("url %q: нужен https://сервер:порт", a.URL)
+	case a.Fingerprint == "":
+		return errors.New("нет fingerprint: one agent trust сверит и запишет его")
+	case !strings.HasPrefix(a.Key, "env:") && !strings.HasPrefix(a.Key, "file:"):
+		return errors.New("key — только ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")
+	}
+	return nil
+}
+
+func (b *BaseSpec) check() error {
+	switch {
+	case b.Agent != "" && b.File != "":
+		return errors.New("agent и file вместе: через агента — базы на его сервере")
+	case b.File != "" && (b.Server != "" || b.Ref != ""):
+		return errors.New("file и server/ref вместе: база либо файловая, либо серверная")
+	case b.Agent == "" && b.File == "" && (b.Server == "") != (b.Ref == ""):
+		return errors.New("для серверной базы нужны и server, и ref")
+	case b.Agent == "" && b.File == "" && b.Server == "" && b.CF == "":
+		return errors.New("нужен file, server и ref, agent или cf")
+	}
+	if !b.Role.valid() {
+		return fmt.Errorf("неизвестная роль %q (prod, data, dev, scratch)", b.Role)
+	}
+	p := b.Password
+	if p != "" && !strings.HasPrefix(p, "env:") && !strings.HasPrefix(p, "file:") {
+		return errors.New("password — только ссылка env:ИМЯ или file:ПУТЬ, не сам пароль")
+	}
+	return nil
+}
