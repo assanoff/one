@@ -257,13 +257,5 @@ func (a *app) agentDump(c *cobra.Command, b *config.Base, file string) error {
 		say(a, c, "агент %s: cfg.dump базы %s, файл → %s", b.Agent.Name, b.Name, file)
 		return nil
 	}
-	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: "cfg.dump"})
-	if err != nil {
-		return err
-	}
-	if len(done.Files) == 0 {
-		return fmt.Errorf("агент %s: выгрузка %s без файла", b.Agent.Name, b.Name)
-	}
-	say(a, c, "скачиваю %s", done.Files[0])
-	return cl.Download(c.Context(), done.Files[0], file)
+	return a.agentFetch(c, b, cl, "cfg.dump", file)
 }

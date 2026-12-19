@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -51,7 +50,7 @@ allow-prod-writes.
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
   one push -n --allow-prod                       план, ничего не меняя`,
 		Args:              args(cobra.MaximumNArgs(1)),
-		ValidArgsFunction: a.completeAgentBases,
+		ValidArgsFunction: a.complete(a.agentBaseNames),
 		RunE: func(c *cobra.Command, names []string) error {
 			for _, o := range merge {
 				if _, err := objectDir(o); err != nil {
@@ -113,17 +112,13 @@ allow-prod-writes.
 			say(a, c, "%s → %s (агент %s)", cf, b.Name, b.Agent.Name)
 			if !a.preview {
 				say(a, c, "загружаю .cf на агента: %s", remote)
-				if _, err := cl.Upload(ctx, cf, remote); err != nil {
-					return err
-				}
-				defer func() { // the .cf of the base after stays there, not ours
-					dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-					defer cancel()
-					if err := cl.Delete(dctx, remote); err != nil {
-						say(a, c, "загруженный .cf остался на агенте: %v", err)
-					}
-				}()
 			}
+			// the .cf of the base after stays there, not ours
+			drop, err := a.upload(c, cl, cf, remote, "загруженный .cf остался на агенте")
+			if err != nil {
+				return err
+			}
+			defer drop()
 			done, err := a.agentOp(c, b, cl, req)
 			if err != nil || a.preview {
 				return err
@@ -167,11 +162,8 @@ allow-prod-writes.
 	return c
 }
 
-// completeAgentBases offers the bases reached through an agent.
-func (a *app) completeAgentBases(c *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-	if err := a.setup(c); err != nil {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+// agentBaseNames are the bases reached through an agent.
+func (a *app) agentBaseNames() []string {
 	var names []string
 	for name, b := range a.cfg.Bases {
 		if b.Agent != "" {
@@ -179,7 +171,7 @@ func (a *app) completeAgentBases(c *cobra.Command, _ []string, _ string) ([]stri
 		}
 	}
 	slices.Sort(names)
-	return names, cobra.ShellCompDirectiveNoFileComp
+	return names
 }
 
 // releaseOf is the .cf one release made of the commit: the newest
@@ -288,34 +280,6 @@ func oldPaths(old []prod.Old) []string {
 	return out
 }
 
-// agentBaseDump saves a base through its agent: base.dump there, then the
-// .dt downloaded.
-func (a *app) agentBaseDump(c *cobra.Command, b *config.Base, out string) error {
-	cl, err := agentClient(b.Agent)
-	if err != nil {
-		return err
-	}
-	if out == "" {
-		out = fmt.Sprintf("%s-%s.dt", b.Name, time.Now().Format("20060102-150405"))
-	}
-	file, err := filepath.Abs(out)
-	if err != nil {
-		return err
-	}
-	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: "base.dump"})
-	if err != nil || a.preview {
-		return err
-	}
-	if len(done.Files) == 0 {
-		return fmt.Errorf("агент %s: выгрузка %s без файла", b.Agent.Name, b.Name)
-	}
-	say(a, c, "скачиваю %s", done.Files[0])
-	if err := cl.Download(c.Context(), done.Files[0], file); err != nil {
-		return err
-	}
-	return a.printPath(c, "dt", file)
-}
-
 // agentLoad loads a .cf into a base through its agent: the file goes to the
 // agent's files, cfg.load loads it there, and the upload is deleted after.
 // Prod takes one push, with its backup, lock and check.
@@ -335,22 +299,16 @@ func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB bo
 	if err != nil {
 		return err
 	}
-	ctx := c.Context()
 	remote := fmt.Sprintf("%s-load-%s.cf", b.Name, time.Now().Format("20060102-150405"))
 	say(a, c, "%s → %s (агент %s)", file, b.Name, b.Agent.Name)
 	if !a.preview {
 		say(a, c, "загружаю .cf на агента: %s", remote)
-		if _, err := cl.Upload(ctx, file, remote); err != nil {
-			return err
-		}
-		defer func() {
-			dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			if err := cl.Delete(dctx, remote); err != nil {
-				say(a, c, "загруженный .cf остался на агенте: %v", err)
-			}
-		}()
 	}
+	drop, err := a.upload(c, cl, file, remote, "загруженный .cf остался на агенте")
+	if err != nil {
+		return err
+	}
+	defer drop()
 	req := agent.OpRequest{Op: "cfg.load", Args: map[string]any{"file": remote, "update_db": updateDB}}
 	_, err = a.agentOp(c, b, cl, req)
 	return err

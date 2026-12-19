@@ -77,6 +77,40 @@ func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req ag
 	return done, done.Failure(fmt.Sprintf("агент %s: %s %s", b.Agent.Name, req.Op, b.Name))
 }
 
+// agentFetch runs op on the base's agent and downloads the file it made as
+// file; with -n there is only the operation's plan.
+func (a *app) agentFetch(c *cobra.Command, b *config.Base, cl *agent.Client, op, file string) error {
+	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: op})
+	if err != nil || a.preview {
+		return err
+	}
+	if len(done.Files) == 0 {
+		return fmt.Errorf("агент %s: выгрузка %s без файла", b.Agent.Name, b.Name)
+	}
+	say(a, c, "скачиваю %s", done.Files[0])
+	return cl.Download(c.Context(), done.Files[0], file)
+}
+
+// upload sends the local file to the agent's files as remote; with -n it
+// does nothing. The func it returns deletes the upload there again and
+// says left when that fails.
+func (a *app) upload(c *cobra.Command, cl *agent.Client, local, remote, left string) (func(), error) {
+	if a.preview {
+		return func() {}, nil
+	}
+	ctx := c.Context()
+	if _, err := cl.Upload(ctx, local, remote); err != nil {
+		return nil, err
+	}
+	return func() {
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if err := cl.Delete(dctx, remote); err != nil {
+			say(a, c, "%s: %v", left, err)
+		}
+	}, nil
+}
+
 func newClusterSessionListCmd(a *app) *cobra.Command {
 	var base, app string
 	var blocking bool

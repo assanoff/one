@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/ib"
 	"github.com/assanoff/one/platform"
 	"github.com/assanoff/one/project"
 )
@@ -27,24 +28,52 @@ func (a *app) progress(c *cobra.Command) io.Writer {
 	return c.ErrOrStderr()
 }
 
-// runner starts the platform version the base wants, else --platform or
-// the configuration, else the newest with a Designer.
-func (a *app) runner(c *cobra.Command, b *config.Base, logDir string) (*platform.Runner, error) {
+// designer is the platform version the base wants (b may be nil), else
+// --platform or the configuration, else the newest with a Designer.
+func (a *app) designer(b *config.Base) (platform.Platform, error) {
 	want := a.cfg.Platform
 	if b != nil && b.Platform != "" && a.platform == "" {
 		want = b.Platform
 	}
 	p, err := platform.PickDesigner(platform.Installed(platform.Roots()), want)
 	if err != nil {
-		return nil, config.NotFound("%v", err)
+		return p, config.NotFound("%v", err)
 	}
+	return p, nil
+}
+
+// newRunner runs exe as the global flags say, with its logs in logDir or,
+// when that is "", in the state folder.
+func (a *app) newRunner(c *cobra.Command, exe, logDir string) *platform.Runner {
 	if logDir == "" {
 		logDir = stateDir("logs")
 	}
 	return &platform.Runner{
-		Exe: p.Designer(), LogDir: logDir, Preview: a.preview, Verbose: a.verbose,
+		Exe: exe, LogDir: logDir, Preview: a.preview, Verbose: a.verbose,
 		Quiet: a.quiet, Timeout: a.cfg.Timeout, Out: c.ErrOrStderr(),
-	}, nil
+	}
+}
+
+// runner starts the Designer of the platform the base wants.
+func (a *app) runner(c *cobra.Command, b *config.Base, logDir string) (*platform.Runner, error) {
+	p, err := a.designer(b)
+	if err != nil {
+		return nil, err
+	}
+	return a.newRunner(c, p.Designer(), logDir), nil
+}
+
+// runnerConn is the runner for the base and how the platform reaches it.
+func (a *app) runnerConn(c *cobra.Command, b *config.Base, logDir string) (*platform.Runner, platform.Conn, error) {
+	r, err := a.runner(c, b, logDir)
+	if err != nil {
+		return nil, platform.Conn{}, err
+	}
+	cn, err := conn(b)
+	if err != nil {
+		return nil, platform.Conn{}, err
+	}
+	return r, cn, nil
 }
 
 // conn is how the platform reaches the base; the password is read here.
@@ -57,9 +86,9 @@ func conn(b *config.Base) (platform.Conn, error) {
 }
 
 // project is the project of the current folder with the base -b names or,
-// without -b, the project's base for kind. need says the command works on
-// the project files and cannot do without one.
-func (a *app) project(c *cobra.Command, baseName string, kind config.Kind, need bool) (*project.Project, error) {
+// without -b, the project's X-dev. need says the command works on the
+// project files and cannot do without one.
+func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Project, error) {
 	cp, err := a.cfg.FindProject(".")
 	if err != nil {
 		return nil, err
@@ -71,11 +100,11 @@ func (a *app) project(c *cobra.Command, baseName string, kind config.Kind, need 
 	var b *config.Base
 	switch {
 	case baseName != "":
-		b, err = a.cfg.Resolve(baseName, ".", kind)
+		b, err = a.cfg.Resolve(baseName, ".", config.KindDev)
 	case cp != nil:
-		b, err = a.cfg.BaseOf(cp, kind)
+		b, err = a.cfg.BaseOf(cp, config.KindDev)
 	default:
-		b, err = a.cfg.Resolve("", ".", kind)
+		b, err = a.cfg.Resolve("", ".", config.KindDev)
 	}
 	if err != nil {
 		return nil, err
@@ -87,23 +116,29 @@ func (a *app) project(c *cobra.Command, baseName string, kind config.Kind, need 
 	if b.CF != "" {
 		return nil, config.Refused("%s — файл .cf, а команде нужна база", b.Name)
 	}
-	if b.File != "" && !a.preview {
-		if _, err := os.Stat(filepath.Join(b.File, "1Cv8.1CD")); err != nil {
-			return nil, config.NotFound("нет файловой базы %s (%s)", b.File, b.Source)
-		}
+	if b.File != "" && !a.preview && !ib.IsBase(b.File) {
+		return nil, config.NotFound("нет файловой базы %s (%s)", b.File, b.Source)
 	}
-	p := &project.Project{Base: b, Out: a.progress(c), Preview: a.preview, CheckModes: b.CheckModes}
-	logDir := ""
+	root, name := "", b.Name
 	if cp != nil {
-		p.Root, p.Name = cp.Dir, filepath.Base(cp.Dir)
+		root, name = cp.Dir, filepath.Base(cp.Dir)
+	}
+	return a.newProject(c, b, root, name)
+}
+
+// newProject is the project named name in the folder root ("" — no
+// folder, the logs then go to the state folder) that works on the base.
+func (a *app) newProject(c *cobra.Command, b *config.Base, root, name string) (*project.Project, error) {
+	p := &project.Project{
+		Root: root, Name: name, Base: b, Out: a.progress(c), Preview: a.preview,
+		CheckModes: b.CheckModes,
+	}
+	logDir := ""
+	if root != "" {
 		logDir = p.LogDir()
-	} else {
-		p.Name = b.Name
 	}
-	if p.Runner, err = a.runner(c, b, logDir); err != nil {
-		return nil, err
-	}
-	if p.Conn, err = conn(b); err != nil {
+	var err error
+	if p.Runner, p.Conn, err = a.runnerConn(c, b, logDir); err != nil {
 		return nil, err
 	}
 	return p, nil

@@ -233,12 +233,12 @@ func newBaseDumpCmd(a *app) *cobra.Command {
   one base dump -b shop -n`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			if b, err := a.cfg.Resolve(base, ".", config.KindData); err == nil && b.Agent != nil {
-				return a.agentBaseDump(c, b, out)
-			}
-			b, err := a.existing(base, config.KindData)
-			if err != nil {
-				return err
+			b, err := a.cfg.Resolve(base, ".", config.KindData)
+			viaAgent := err == nil && b.Agent != nil
+			if !viaAgent {
+				if b, err = a.existing(base, config.KindData); err != nil {
+					return err
+				}
 			}
 			if out == "" {
 				out = fmt.Sprintf("%s-%s.dt", b.Name, time.Now().Format("20060102-150405"))
@@ -247,15 +247,7 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			r, err := a.runner(c, b, "")
-			if err != nil {
-				return err
-			}
-			cn, err := conn(b)
-			if err != nil {
-				return err
-			}
-			if err := ib.Dump(c.Context(), r, cn, file); err != nil {
+			if err := a.dump(c, b, viaAgent, file); err != nil {
 				return err
 			}
 			return a.printPath(c, "dt", file)
@@ -343,15 +335,9 @@ func newBaseOpenCmd(a *app) *cobra.Command {
   one base open -b shop-copy --thick -n`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			kind, mode, opts := config.KindData, "ENTERPRISE", []string(nil)
-			switch {
-			case designer:
-				kind, mode = config.KindDev, "DESIGNER"
-			case thick:
-				opts = []string{"/RunModeOrdinaryApplication"}
-			}
-			if !designer && !jobs {
-				opts = append(opts, "/AllowExecuteScheduledJobs", "-Off")
+			kind, mode, opts := config.KindData, "ENTERPRISE", runOpts{thick: thick, jobs: jobs}.args("")
+			if designer {
+				kind, mode, opts = config.KindDev, "DESIGNER", nil
 			}
 			b, err := a.existing(base, kind)
 			if err != nil {
@@ -360,11 +346,7 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 			if b.Role == config.RoleProd {
 				return config.Refused("%s — рабочая база (role: prod): one её не открывает", b.Name)
 			}
-			r, err := a.runner(c, b, "")
-			if err != nil {
-				return err
-			}
-			cn, err := conn(b)
+			r, cn, err := a.runnerConn(c, b, "")
 			if err != nil {
 				return err
 			}
@@ -388,6 +370,23 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 	c.MarkFlagsMutuallyExclusive("designer", "thin", "thick")
 	c.MarkFlagsMutuallyExclusive("designer", "jobs")
 	return c
+}
+
+// dump saves the base as the .dt file: on its server by its agent, the .dt
+// downloaded, or here.
+func (a *app) dump(c *cobra.Command, b *config.Base, viaAgent bool, file string) error {
+	if viaAgent {
+		cl, err := agentClient(b.Agent)
+		if err != nil {
+			return err
+		}
+		return a.agentFetch(c, b, cl, "base.dump", file)
+	}
+	r, cn, err := a.runnerConn(c, b, "")
+	if err != nil {
+		return err
+	}
+	return ib.Dump(c.Context(), r, cn, file)
 }
 
 // say reports a step on standard error, unless -q.

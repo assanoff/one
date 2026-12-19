@@ -6,7 +6,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -81,7 +80,7 @@ query, metadata, describe; с --write — ещё write (изменить, соз
 			// The client closing stdin ends the session without an error,
 			// once the requests read are answered; Ctrl-C ends it with
 			// context.Canceled, which exits 130.
-			return srv.Run(c.Context(), mcpserver.Stdio(os.Stdin, os.Stdout))
+			return srv.Run(c.Context(), mcpserver.Stdio(c.InOrStdin(), c.OutOrStdout()))
 		},
 	}
 	baseFlag(c, &base)

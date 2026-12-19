@@ -43,16 +43,23 @@ func args(check cobra.PositionalArgs) cobra.PositionalArgs {
 	}
 }
 
-// ExitCode is the exit code for the error a command returned.
-func ExitCode(err error) int {
-	var usage usageError
-	var marked interface{ Usage() bool } // the agent's answer USAGE
+// marked is an error that can say it is a usage error: the agent's answer
+// USAGE.
+type marked interface {
+	error
+	Usage() bool
+}
+
+// exitCode is the exit code for the error a command returned.
+func exitCode(err error) int {
+	_, usage := errors.AsType[usageError](err)
+	m, ok := errors.AsType[marked](err)
 	switch {
 	case err == nil:
 		return ExitOK
 	case errors.Is(err, context.Canceled):
 		return ExitInterrupt
-	case errors.As(err, &usage), isCobraUsage(err), errors.As(err, &marked) && marked.Usage(),
+	case usage, isCobraUsage(err), ok && m.Usage(),
 		errors.Is(err, config.ErrUnset):
 		return ExitUsage
 	case errors.Is(err, config.ErrNotFound):
@@ -87,7 +94,7 @@ var codes = map[int]string{
 // Report prints the error a run of root returned, once, and gives the exit
 // code: as text, or as JSON when --json was given.
 func Report(root *cobra.Command, err error) int {
-	code := ExitCode(err)
+	code := exitCode(err)
 	if err == nil {
 		return code
 	}

@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -103,18 +102,14 @@ allow-prod-writes.`,
 			if o.allowProd {
 				return usageError{errors.New("--allow-prod — только для базы через агента")}
 			}
-			if b, err = a.dataBase(base, true); err != nil {
+			if err := a.dataCheck(b, true); err != nil {
 				return err
 			}
-			r, err := a.runner(c, b, "")
+			r, cn, err := a.runnerConn(c, b, "")
 			if err != nil {
 				return err
 			}
 			r.NoLog = true // the log is the output: stdout
-			cn, err := conn(b)
-			if err != nil {
-				return err
-			}
 			res, err := r.Enterprise(c.Context(), cn, "run", o.args(o.execute)...)
 			if a.preview {
 				return err
@@ -161,7 +156,6 @@ func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
 	if err != nil {
 		return err
 	}
-	ctx := c.Context()
 	args := map[string]any{"command": o.command, "jobs": o.jobs, "thick": o.thick}
 	if a.cfg.Timeout > 0 {
 		args["timeout"] = a.cfg.Timeout.String()
@@ -171,18 +165,11 @@ func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
 			strings.ToLower(filepath.Ext(o.execute)))
 		args["file"] = remote
 		say(a, c, "%s → агент %s: %s", o.execute, b.Agent.Name, remote)
-		if !a.preview {
-			if _, err := cl.Upload(ctx, o.execute, remote); err != nil {
-				return err
-			}
-			defer func() {
-				dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-				defer cancel()
-				if err := cl.Delete(dctx, remote); err != nil {
-					say(a, c, "обработка осталась на агенте: %v", err)
-				}
-			}()
+		drop, err := a.upload(c, cl, o.execute, remote, "обработка осталась на агенте")
+		if err != nil {
+			return err
 		}
+		defer drop()
 	}
 	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: "enterprise.run", Args: args})
 	if done == nil || done.Result == nil || a.preview {

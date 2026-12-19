@@ -146,15 +146,11 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 // epfRunner is the Designer that builds and unpacks external processors,
 // and the folder of its empty base.
 func (a *app) epfRunner(c *cobra.Command) (*platform.Runner, string, error) {
-	p, err := platform.PickDesigner(platform.Installed(platform.Roots()), a.cfg.Platform)
+	p, err := a.designer(nil)
 	if err != nil {
-		return nil, "", config.NotFound("%v", err)
+		return nil, "", err
 	}
-	r := &platform.Runner{
-		Exe: p.Designer(), LogDir: stateDir("logs"), Preview: a.preview, Verbose: a.verbose,
-		Quiet: a.quiet, Timeout: a.cfg.Timeout, Out: c.ErrOrStderr(),
-	}
-	return r, stateDir("epf", p.Version), nil
+	return a.newRunner(c, p.Designer(), ""), stateDir("epf", p.Version), nil
 }
 
 // externalRoot is the root file of the XML source of an external processor

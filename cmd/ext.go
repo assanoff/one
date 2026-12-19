@@ -157,7 +157,7 @@ func (a *app) extTarget(c *cobra.Command, src, forWhat string, roles []string) (
 		abs, err := filepath.Abs(forWhat)
 		return abs, func() {}, err
 	}
-	p, err := a.project(c, forWhat, config.KindDev, false)
+	p, err := a.project(c, forWhat, false)
 	if err != nil {
 		return "", nil, err
 	}
@@ -257,7 +257,7 @@ func newExtLoadCmd(a *app) *cobra.Command {
 			if name, err = extName(name, src); err != nil {
 				return err
 			}
-			p, err := a.project(c, base, config.KindDev, false)
+			p, err := a.project(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -290,7 +290,7 @@ func newExtApplyCmd(a *app) *cobra.Command {
   one ext apply --name MCP -n`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, config.KindDev, false)
+			p, err := a.project(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -321,7 +321,7 @@ func newExtExportCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := a.project(c, base, config.KindDev, false)
+			p, err := a.project(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -348,7 +348,7 @@ func newExtRmCmd(a *app) *cobra.Command {
   one ext rm --name MCP -n`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, config.KindDev, false)
+			p, err := a.project(c, base, false)
 			if err != nil {
 				return err
 			}

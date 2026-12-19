@@ -54,6 +54,11 @@ func agentDir(c *cobra.Command, dir *string) {
 		def = agent.DefaultDir()
 	}
 	c.Flags().StringVar(dir, "dir", def, "каталог агента: agent.yaml, пользователи, аудит, файлы ($ONE_AGENT_DIR)")
+	c.PreRunE = func(*cobra.Command, []string) error {
+		var err error
+		*dir, err = filepath.Abs(*dir)
+		return err
+	}
 }
 
 func newAgentInitCmd(a *app) *cobra.Command {
@@ -70,10 +75,6 @@ one agent trust на своей машине.`,
   one agent init --listen :3230 --host 1c.example.com --host 192.0.2.10`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			dir, err := filepath.Abs(dir)
-			if err != nil {
-				return err
-			}
 			for _, f := range []string{agent.ConfigFile, agent.CertFile} {
 				if fileflow.Exists(filepath.Join(dir, filepath.FromSlash(f))) {
 					return config.Refused("агент в %s уже настроен (%s): правьте agent.yaml; "+
@@ -132,10 +133,6 @@ one-agent): его видно, даже если agent.log не открылся
   one agent serve --dir D:\one-agent --listen 127.0.0.1:3230`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			dir, err := filepath.Abs(dir)
-			if err != nil {
-				return err
-			}
 			serve := func(ctx context.Context, log *slog.Logger, ready func(string)) error {
 				cfg, err := agent.LoadConfig(dir)
 				if err != nil {
@@ -188,10 +185,6 @@ one-agent журнала Windows, запускает службу и ждёт д
   one agent install --account "NT AUTHORITY\NetworkService"`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			dir, err := filepath.Abs(dir)
-			if err != nil {
-				return err
-			}
 			if _, err := agent.LoadConfig(dir); err != nil {
 				return err
 			}
@@ -255,10 +248,6 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 		Short: "слушает ли агент, отпечаток сертификата, базы, соединения, последние операции",
 		Args:  args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			dir, err := filepath.Abs(dir)
-			if err != nil {
-				return err
-			}
 			cfg, err := agent.LoadConfig(dir)
 			if err != nil {
 				return err
@@ -381,11 +370,8 @@ func newAgentUserCmd(a *app) *cobra.Command {
 	return c
 }
 
+// agentUsers are the users of the agent in dir, an absolute path.
 func agentUsers(dir string) (*agent.Users, error) {
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, err
-	}
 	if !fileflow.Exists(filepath.Join(dir, agent.ConfigFile)) {
 		return nil, config.NotFound("агент в %s не настроен: one agent init --dir %s", dir, dir)
 	}
@@ -486,8 +472,7 @@ func newAgentUserListCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			abs, _ := filepath.Abs(dir)
-			seen, err := agent.OpenAudit(filepath.Join(abs, agent.AuditFile)).LastSeen()
+			seen, err := agent.OpenAudit(filepath.Join(dir, agent.AuditFile)).LastSeen()
 			if err != nil {
 				return err
 			}

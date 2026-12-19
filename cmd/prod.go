@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +19,6 @@ import (
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/git"
 	"github.com/assanoff/one/prod"
-	"github.com/assanoff/one/project"
 )
 
 // job ties a prod .cf to its project and the project's bases.
@@ -31,14 +31,8 @@ func (a *app) job(c *cobra.Command, cp *config.Project, src prod.Source) (*prod.
 	if err != nil {
 		return nil, err
 	}
-	p := &project.Project{
-		Root: cp.Dir, Name: cp.Name, Base: dev, Out: a.progress(c), Preview: a.preview,
-		CheckModes: dev.CheckModes,
-	}
-	if p.Runner, err = a.runner(c, dev, p.LogDir()); err != nil {
-		return nil, err
-	}
-	if p.Conn, err = conn(dev); err != nil {
+	p, err := a.newProject(c, dev, cp.Dir, cp.Name)
+	if err != nil {
 		return nil, err
 	}
 	return &prod.Job{Src: src, P: p, Data: data.File}, nil
@@ -132,11 +126,11 @@ prod-dir), иначе X.cf в prod-dir (--prod-dir, ONE_PROD_DIR или prod-dir
   one init --no-commit shop              всё, кроме коммита
   one init -n shop                       что будет сделано`,
 		Args:              args(cobra.MinimumNArgs(1)),
-		ValidArgsFunction: a.completeProd,
+		ValidArgsFunction: a.complete(a.prodNames),
 		RunE: func(c *cobra.Command, names []string) error {
-			var errs []error
-			for _, n := range names {
-				errs = append(errs, a.initOne(c, n, noCommit))
+			errs := make([]error, len(names))
+			for i, n := range names {
+				errs[i] = a.initOne(c, n, noCommit)
 			}
 			return errors.Join(errs...)
 		},
@@ -161,14 +155,12 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", cp.Name, err)
 	}
-	if git.IsRepo(cp.Dir) {
-		if head, err := git.Open(cp.Dir).Head(c.Context()); err != nil || head != "" {
-			if err != nil {
-				return err
-			}
-			return config.Refused("%s уже развёрнут (%s) — сверка с продом: one pull %s",
-				cp.Name, cp.Dir, cp.Name)
-		}
+	head, err := headOf(c.Context(), cp.Dir)
+	if err != nil {
+		return err
+	}
+	if head != "" {
+		return config.Refused("%s уже развёрнут (%s) — сверка с продом: one pull %s", cp.Name, cp.Dir, cp.Name)
 	}
 	j, err := a.job(c, cp, src)
 	if err != nil {
@@ -212,7 +204,7 @@ func newPullCmd(a *app) *cobra.Command {
 		Example: `  one pull                    сверить текущий проект с продом
   one pull --all --json       все проекты, отчёт в JSON
   one pull --apply shop       перенести правки прода shop в рабочее дерево`,
-		ValidArgsFunction: a.completeProjects,
+		ValidArgsFunction: a.complete(a.projectNames),
 		RunE: func(c *cobra.Command, names []string) error {
 			ps, err := a.projects(names, all, false)
 			if err != nil {
@@ -247,12 +239,9 @@ func newPullCmd(a *app) *cobra.Command {
 }
 
 func (a *app) pullOne(c *cobra.Command, cp *config.Project, apply bool) (*prod.Report, error) {
-	head := ""
-	if git.IsRepo(cp.Dir) {
-		var err error
-		if head, err = git.Open(cp.Dir).Head(c.Context()); err != nil {
-			return nil, err
-		}
+	head, err := headOf(c.Context(), cp.Dir)
+	if err != nil {
+		return nil, err
 	}
 	if head == "" {
 		return nil, config.Refused("в %s нет коммитов — развернуть: one init %s", cp.Dir, cp.Name)
@@ -330,31 +319,44 @@ func printObjects(w io.Writer, title string, files []string) {
 	}
 }
 
-// completeProd offers the names of the prod .cf files.
-func (a *app) completeProd(c *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-	if err := a.setup(c); err != nil {
-		return nil, cobra.ShellCompDirectiveNoFileComp
+// complete offers the words list gives, once the settings are read.
+func (a *app) complete(list func() []string) cobra.CompletionFunc {
+	return func(c *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		if err := a.setup(c); err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return list(), cobra.ShellCompDirectiveNoFileComp
 	}
+}
+
+// prodNames are the names of the prod .cf files.
+func (a *app) prodNames() []string {
 	if a.cfg.ProdDir == "" {
-		return nil, cobra.ShellCompDirectiveNoFileComp
+		return nil
 	}
 	srcs, _ := prod.All(a.cfg.ProdDir)
 	names := make([]string, len(srcs))
 	for i, s := range srcs {
 		names[i] = s.Project
 	}
-	return names, cobra.ShellCompDirectiveNoFileComp
+	return names
 }
 
-// completeProjects offers the names of the projects.
-func (a *app) completeProjects(c *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-	if err := a.setup(c); err != nil {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+// projectNames are the names of the projects.
+func (a *app) projectNames() []string {
 	ps, _ := a.projects(nil, true, true)
 	names := make([]string, len(ps))
 	for i, p := range ps {
 		names[i] = p.Name
 	}
-	return names, cobra.ShellCompDirectiveNoFileComp
+	return names
+}
+
+// headOf is the commit HEAD of the folder points at, "" when the folder is
+// no repository or has no commits yet.
+func headOf(ctx context.Context, dir string) (string, error) {
+	if !git.IsRepo(dir) {
+		return "", nil
+	}
+	return git.Open(dir).Head(ctx)
 }

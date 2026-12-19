@@ -13,7 +13,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/prod"
 	"github.com/assanoff/one/project"
 )
@@ -42,7 +41,7 @@ func newDeployCmd(a *app) *cobra.Command {
   one deploy -n               какие объекты будут загружены`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, config.KindDev, true)
+			p, err := a.project(c, base, true)
 			if err != nil {
 				return err
 			}
@@ -95,7 +94,7 @@ cfg export и коммит, не нужны — one deploy --full. Код 1, е�
   one release -n                        что будет сделано`,
 		Args: args(cobra.MaximumNArgs(1)),
 		RunE: func(c *cobra.Command, operands []string) error {
-			p, err := a.project(c, base, config.KindDev, true)
+			p, err := a.project(c, base, true)
 			if err != nil {
 				return err
 			}

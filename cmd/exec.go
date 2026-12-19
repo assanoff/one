@@ -56,10 +56,7 @@ one. Рабочие базы (role: prod) и серверные базы без 
 				return usageError{err}
 			}
 			// The base first: a refused one should not wait for the code on stdin.
-			b, cl, err := a.agentData(base)
-			if err == nil && b == nil {
-				b, err = a.dataBase(base, true)
-			}
+			b, cl, err := a.codeBase(base)
 			if err != nil {
 				return err
 			}
@@ -82,8 +79,8 @@ one. Рабочие базы (role: prod) и серверные базы без 
 				return err
 			}
 			if a.preview {
-				_, _ = fmt.Fprintf(a.progress(c), "==> выполнить код (%d строк, параметров: %d) в %s, откат: %s\n"+
-					"    (--preview: не запускалось)\n",
+				say(a, c, "выполнить код (%d строк, параметров: %d) в %s, откат: %s\n"+
+					"    (--preview: не запускалось)",
 					strings.Count(strings.TrimRight(code, "\r\n"), "\n")+1, len(ps), b.Name, yesNo(rollback))
 				return nil
 			}
@@ -134,10 +131,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 				}
 				callArgs = append(callArgs, v)
 			}
-			b, cl, err := a.agentData(base)
-			if err == nil && b == nil {
-				b, err = a.dataBase(base, true)
-			}
+			b, cl, err := a.codeBase(base)
 			if err != nil {
 				return err
 			}
@@ -146,7 +140,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 				return a.agentExec(c, b, cl, req)
 			}
 			if a.preview {
-				_, _ = fmt.Fprintf(a.progress(c), "==> вызвать %s(%s) в %s\n    (--preview: не запускалось)\n",
+				say(a, c, "вызвать %s(%s) в %s\n    (--preview: не запускалось)",
 					operands[0], strings.Join(operands[1:], ", "), b.Name)
 				return nil
 			}
@@ -165,13 +159,20 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 	return c
 }
 
-// agentData is the base -b names when its agent reaches it: exec and call
-// run there, as operations. Nil when it is not such a base; a prod one is
-// refused here already, as the agent refuses it.
-func (a *app) agentData(name string) (*config.Base, *agent.Client, error) {
+// codeBase is the base exec and call run code on, as dataBase says, and
+// the client of its agent when that reaches it: then the code runs there,
+// as an operation, and a prod base is refused here already, as the agent
+// refuses it. A base here has no client.
+func (a *app) codeBase(name string) (*config.Base, *agent.Client, error) {
 	b, err := a.cfg.Resolve(name, ".", config.KindData)
-	if err != nil || b.Agent == nil {
-		return nil, nil, nil // the local way says what is wrong
+	if err != nil {
+		return nil, nil, err
+	}
+	if b.Agent == nil {
+		if err := a.dataCheck(b, true); err != nil {
+			return nil, nil, err
+		}
+		return b, nil, nil
 	}
 	if b.Role == config.RoleProd {
 		return nil, nil, config.Refused("%s — рабочая база (role: prod): код в ней не выполняется никогда, "+

@@ -51,7 +51,7 @@ func newCfgExportCmd(a *app) *cobra.Command {
   one cfg export -n           показать команду`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, config.KindDev, true)
+			p, err := a.project(c, base, true)
 			if err != nil {
 				return err
 			}
@@ -85,7 +85,7 @@ func newCfgCheckCmd(a *app) *cobra.Command {
   one cfg check --modes Server,ThinClient`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, config.KindDev, false)
+			p, err := a.project(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -119,12 +119,12 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 				return err
 			}
 			if b, err := a.cfg.Resolve(base, ".", config.KindDev); err == nil && base != "" && b.Agent != nil {
-				if err := a.agentDump(c, b, file); err != nil || a.preview {
+				if err := a.agentDump(c, b, file); err != nil {
 					return err
 				}
 				return a.printPath(c, "cf", file)
 			}
-			p, err := a.project(c, base, config.KindDev, false)
+			p, err := a.project(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -164,7 +164,7 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 			if b, err := a.cfg.Resolve(base, ".", config.KindDev); err == nil && base != "" && b.Agent != nil {
 				return a.agentLoad(c, b, operands[0], updateDB)
 			}
-			p, err := a.project(c, base, config.KindDev, false)
+			p, err := a.project(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -208,7 +208,7 @@ export во временный каталог. Ничего не меняет. �
   one cfg changes -b shop-dev --json`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, config.KindDev, true)
+			p, err := a.project(c, base, true)
 			if err != nil {
 				return err
 			}
@@ -279,7 +279,7 @@ func newCfgRolesCmd(a *app) *cobra.Command {
   one cfg roles -b shop-dev`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, config.KindDev, true)
+			p, err := a.project(c, base, true)
 			if err != nil {
 				return err
 			}

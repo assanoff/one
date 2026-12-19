@@ -35,7 +35,6 @@ type app struct {
 	dir        string // -C
 	configFile string // --config
 	platform   string
-	timeout    time.Duration
 	preview    bool
 	quiet      bool
 	verbose    bool
@@ -74,7 +73,7 @@ func NewRootCmd() *cobra.Command {
 	f.StringVarP(&a.dir, "dir", "C", "", "работать так, будто one запущен в этом каталоге")
 	f.StringVar(&a.configFile, "config", "", "файл настроек (по умолчанию $ONE_CONFIG или ~/.config/one/config.yaml)")
 	f.StringVar(&a.platform, "platform", "", "версия платформы или путь к 1cv8.exe (по умолчанию самая новая)")
-	f.DurationVar(&a.timeout, "timeout", 0, "предел одного запуска платформы (по умолчанию 2h)")
+	f.Duration("timeout", 0, "предел одного запуска платформы (по умолчанию 2h)")
 	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "только ошибки")
 	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации")

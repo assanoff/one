@@ -90,10 +90,9 @@ func newQueryCmd(a *app) *cobra.Command {
 			}
 			switch {
 			case res.Truncated && b.Agent != nil && (limit == 0 || len(res.Rows) < limit):
-				_, _ = fmt.Fprintf(a.progress(c), "==> показаны первые %d строк: больше агент не отдаёт "+
-					"(limits.rows в agent.yaml)\n", len(res.Rows))
+				say(a, c, "показаны первые %d строк: больше агент не отдаёт (limits.rows в agent.yaml)", len(res.Rows))
 			case res.Truncated:
-				_, _ = fmt.Fprintf(a.progress(c), "==> показаны первые %d строк; все — --limit 0\n", limit)
+				say(a, c, "показаны первые %d строк; все — --limit 0", limit)
 			}
 			switch {
 			case format == "json":
@@ -101,7 +100,7 @@ func newQueryCmd(a *app) *cobra.Command {
 			case len(res.Rows) == 0:
 				// Nothing on stdout: a pipe counts 0 lines.
 				if isTerminal(c.OutOrStdout()) {
-					_, _ = fmt.Fprintln(a.progress(c), "==> строк нет")
+					say(a, c, "строк нет")
 				}
 				return nil
 			}
@@ -200,7 +199,7 @@ func newMetadataCmd(a *app) *cobra.Command {
 			case len(items) == 0:
 				// Nothing on stdout: a pipe counts 0 lines.
 				if isTerminal(c.OutOrStdout()) {
-					_, _ = fmt.Fprintln(a.progress(c), "==> таких объектов нет")
+					say(a, c, "таких объектов нет")
 				}
 				return nil
 			}

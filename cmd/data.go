@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -24,14 +23,15 @@ import (
 	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
+	"github.com/assanoff/one/ib"
 	"github.com/assanoff/one/platform"
 )
 
 // dataBase is the base a data command works on: the one -b names, else the
 // project's data base X. change says the command runs code or writes: then
 // a prod base is refused, and so is a server base whose role nobody stated,
-// since it may be prod. Reading prod goes through the MCP extension (and
-// later the agent): one does not reach the prod servers itself.
+// since it may be prod. Reading prod goes through the MCP extension or the
+// base's agent: one does not reach the prod servers itself.
 func (a *app) dataBase(name string, change bool) (*config.Base, error) {
 	return a.dataBaseOf(name, config.KindData, change)
 }
@@ -42,28 +42,35 @@ func (a *app) dataBaseOf(name string, kind config.Kind, change bool) (*config.Ba
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case b.Agent != nil && change:
-		return nil, config.Refused("%s — база через агента %s: агент пока только читает", b.Name, b.Agent.Name)
-	case b.Agent != nil:
-		return b, nil
-	case b.CF != "":
-		return nil, config.Refused("%s — файл .cf, а команде нужна база с данными", b.Name)
-	case b.Role == config.RoleProd && change:
-		return nil, config.Refused("%s — рабочая база (role: prod): выполнять код и писать в неё нельзя", b.Name)
-	case b.Role == config.RoleProd:
-		return nil, config.Refused("%s — рабочая база (role: prod): one к ней напрямую не ходит — "+
-			"читайте через MCP-расширение базы", b.Name)
-	case change && b.Server != "" && b.Role == "":
-		return nil, config.Refused("%s — серверная база, а её роль не указана (может быть рабочей): "+
-			"опишите её в %s с role: data, dev или scratch", b.Name, a.cfg.File)
-	}
-	if b.File != "" {
-		if _, err := os.Stat(filepath.Join(b.File, "1Cv8.1CD")); err != nil {
-			return nil, config.NotFound("нет файловой базы %s (%s): проверьте путь — one base list", b.File, b.Source)
-		}
+	if err := a.dataCheck(b, change); err != nil {
+		return nil, err
 	}
 	return b, nil
+}
+
+// dataCheck refuses the base a data command cannot work on, as dataBase
+// says.
+func (a *app) dataCheck(b *config.Base, change bool) error {
+	switch {
+	case b.Agent != nil && change:
+		return config.Refused("%s — база через агента %s: агент пока только читает", b.Name, b.Agent.Name)
+	case b.Agent != nil:
+		return nil
+	case b.CF != "":
+		return config.Refused("%s — файл .cf, а команде нужна база с данными", b.Name)
+	case b.Role == config.RoleProd && change:
+		return config.Refused("%s — рабочая база (role: prod): выполнять код и писать в неё нельзя", b.Name)
+	case b.Role == config.RoleProd:
+		return config.Refused("%s — рабочая база (role: prod): one к ней напрямую не ходит — "+
+			"читайте через MCP-расширение базы", b.Name)
+	case change && b.Server != "" && b.Role == "":
+		return config.Refused("%s — серверная база, а её роль не указана (может быть рабочей): "+
+			"опишите её в %s с role: data, dev или scratch", b.Name, a.cfg.File)
+	}
+	if b.File != "" && !ib.IsBase(b.File) {
+		return config.NotFound("нет файловой базы %s (%s): проверьте путь — one base list", b.File, b.Source)
+	}
+	return nil
 }
 
 // open makes the connection to b; it connects on the first call.
@@ -96,7 +103,6 @@ func (a *app) logger(c *cobra.Command, always bool) *slog.Logger {
 // reader reads a base: by its COM connection here, or through its agent on
 // the server.
 type reader interface {
-	Info(ctx context.Context) (*data.Info, error)
 	Query(ctx context.Context, in data.QueryRequest) (*data.QueryResult, error)
 	Metadata(ctx context.Context, kind, contains string) ([]data.MetaItem, error)
 	Describe(ctx context.Context, fullName string) (*data.MetaObject, error)
@@ -152,11 +158,7 @@ func (a *app) execProcessor(c *cobra.Command) (string, error) {
 	if err != nil {
 		return "", config.NotFound("обработку для exec собирает Конфигуратор версии COM-коннектора (%s): %v", ver, err)
 	}
-	r := &platform.Runner{
-		Exe: p.Designer(), LogDir: stateDir("logs"), Preview: a.preview, Verbose: a.verbose,
-		Quiet: a.quiet, Timeout: a.cfg.Timeout, Out: c.ErrOrStderr(),
-	}
-	return data.ExecProcessor(c.Context(), r, stateDir("exec", ver))
+	return data.ExecProcessor(c.Context(), a.newRunner(c, p.Designer(), ""), stateDir("exec", ver))
 }
 
 // cell is a value as one line of text: a reference by its presentation,
@@ -255,7 +257,7 @@ func (a *app) readCode(c *cobra.Command, arg string) (string, error) {
 	var err error
 	if arg == "-" {
 		if isTerminal(c.InOrStdin()) {
-			_, _ = fmt.Fprintln(a.progress(c), "==> текст со stdin; конец — Ctrl+Z и Enter (Ctrl+D вне Windows)")
+			say(a, c, "текст со stdin; конец — Ctrl+Z и Enter (Ctrl+D вне Windows)")
 		}
 		b, err = io.ReadAll(c.InOrStdin())
 	} else {
@@ -301,7 +303,7 @@ func (a *app) printExec(c *cobra.Command, out *data.ExecResult) error {
 		}
 	}
 	if out.RolledBack {
-		_, _ = fmt.Fprintln(a.progress(c), "==> изменения данных откачены")
+		say(a, c, "изменения данных откачены")
 	}
 	return nil
 }
