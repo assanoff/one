@@ -159,7 +159,7 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 	}
 	src, err := a.source(cp)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", cp.Name, err)
 	}
 	if git.IsRepo(cp.Dir) {
 		if head, err := git.Open(cp.Dir).Head(c.Context()); err != nil || head != "" {
