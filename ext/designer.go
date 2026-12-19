@@ -92,12 +92,7 @@ func DumpTarget(ctx context.Context, r *platform.Runner, conn platform.Conn, obj
 	}
 	for {
 		if !r.Preview {
-			var b strings.Builder
-			b.WriteString(bom)
-			for _, o := range append([]string{"Configuration"}, objects...) {
-				b.WriteString(o + "\r\n")
-			}
-			if err := os.WriteFile(list, []byte(b.String()), 0o644); err != nil {
+			if err := platform.WriteList(list, append([]string{"Configuration"}, objects...), 0o644); err != nil {
 				return err
 			}
 		}

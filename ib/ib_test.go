@@ -20,7 +20,7 @@ import (
 func fakeBase(t *testing.T, extra ...string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "base")
-	for _, name := range append([]string{DataFile, "1Cv8Log/1Cv8.lgf", "1CHelpIndex/x"}, extra...) {
+	for _, name := range append([]string{dataFile, "1Cv8Log/1Cv8.lgf", "1CHelpIndex/x"}, extra...) {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -38,8 +38,8 @@ func TestCopy(t *testing.T) {
 	if err := Copy(from, to); err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(filepath.Join(to, DataFile))
-	if err != nil || string(got) != DataFile {
+	got, err := os.ReadFile(filepath.Join(to, dataFile))
+	if err != nil || string(got) != dataFile {
 		t.Fatalf("copy holds %q, %v", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(to, "1Cv8Log")); err == nil {
@@ -90,7 +90,7 @@ func TestOpenBase(t *testing.T) {
 		t.Skip("the platform's locks are seen on Windows only")
 	}
 	dir := fakeBase(t)
-	f, err := os.OpenFile(filepath.Join(dir, DataFile), os.O_RDWR, 0)
+	f, err := os.OpenFile(filepath.Join(dir, dataFile), os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

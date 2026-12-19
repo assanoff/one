@@ -154,7 +154,7 @@ func (a *app) execProcessor(c *cobra.Command) (string, error) {
 		return "", config.NotFound("COM-коннектор %s не зарегистрирован: one platform com", data.ProgID)
 	}
 	ver := platform.ConnectorVersion(dll)
-	p, err := platform.PickDesigner(platform.Installed(platform.Roots()), ver)
+	p, err := platform.FindDesigner(ver)
 	if err != nil {
 		return "", config.NotFound("обработку для exec собирает Конфигуратор версии COM-коннектора (%s): %v", ver, err)
 	}

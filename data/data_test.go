@@ -167,8 +167,8 @@ func TestMaskPassword(t *testing.T) {
 		{"none", `File="x";`, `File="x";`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := MaskPassword(tt.in); got != tt.want {
-				t.Errorf("MaskPassword(%s) = %s, want %s", tt.in, got, tt.want)
+			if got := maskPassword(tt.in); got != tt.want {
+				t.Errorf("maskPassword(%s) = %s, want %s", tt.in, got, tt.want)
 			}
 		})
 	}

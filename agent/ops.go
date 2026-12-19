@@ -285,7 +285,7 @@ func (s *Server) runOp(ctx context.Context, op *Op, kind opKind) error {
 	if kind.server {
 		return kind.run(ctx, s, op, nil)
 	}
-	p, err := platform.PickDesigner(platform.Installed(platform.Roots()), s.cfg.Platform)
+	p, err := platform.FindDesigner(s.cfg.Platform)
 	if err != nil {
 		return err
 	}

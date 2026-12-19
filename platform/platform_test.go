@@ -38,7 +38,7 @@ func TestFilter(t *testing.T) {
 		"{Документ.Заказ.МодульОбъекта(10,5)}: Переменная не определена (Х)",
 		"",
 	}, "\n")
-	kept, hidden := Filter(log)
+	kept, hidden := filter(log)
 	want := []string{"{Документ.Заказ.МодульОбъекта(10,5)}: Переменная не определена (Х)"}
 	if !slices.Equal(kept, want) || hidden != 6 {
 		t.Errorf("Filter = %q, %d hidden; want %q, 6", kept, hidden, want)
@@ -47,7 +47,7 @@ func TestFilter(t *testing.T) {
 
 func TestCompareVersions(t *testing.T) {
 	vs := []string{"8.3.27.2342", "8.3.25.1336", "8.3.27.1859", "bad"}
-	slices.SortFunc(vs, CompareVersions)
+	slices.SortFunc(vs, compareVersions)
 	want := []string{"bad", "8.3.25.1336", "8.3.27.1859", "8.3.27.2342"}
 	if !slices.Equal(vs, want) {
 		t.Errorf("sorted %q, want %q", vs, want)
@@ -56,12 +56,12 @@ func TestCompareVersions(t *testing.T) {
 
 func TestRenderHidesPassword(t *testing.T) {
 	args := Conn{File: `C:\b`, User: "admin", Password: "s3cret"}.args()
-	got := Render(`C:\Program Files\1cv8\1cv8.exe`, args, "s3cret")
+	got := render(`C:\Program Files\1cv8\1cv8.exe`, args, "s3cret")
 	if strings.Contains(got, "s3cret") || !strings.Contains(got, "/P ***") {
-		t.Errorf("Render = %s", got)
+		t.Errorf("render = %s", got)
 	}
 	if !strings.HasPrefix(got, `"C:\Program Files\1cv8\1cv8.exe" /F C:\b /N admin`) {
-		t.Errorf("Render = %s", got)
+		t.Errorf("render = %s", got)
 	}
 }
 

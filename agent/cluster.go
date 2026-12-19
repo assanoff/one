@@ -32,11 +32,11 @@ func (s *Server) rac() (*cluster.Client, error) {
 	c := s.cfg.Cluster
 	exe := c.Rac
 	if exe == "" {
-		p, err := platform.PickDesigner(platform.Installed(platform.Roots()), s.cfg.Platform)
+		p, err := platform.FindDesigner(s.cfg.Platform)
 		if err != nil {
 			return nil, err
 		}
-		exe = filepath.Join(filepath.Dir(p.Designer()), "rac.exe")
+		exe = filepath.Join(p.Bin, "rac.exe")
 	}
 	if !fileflow.Exists(exe) {
 		return nil, config.NotFound("нет %s: поставьте компоненту платформы «Администрирование сервера "+

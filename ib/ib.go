@@ -20,22 +20,22 @@ import (
 	"github.com/assanoff/one/platform"
 )
 
-// DataFile is the file that is the base. The rest of its folder — the
+// dataFile is the file that is the base. The rest of its folder — the
 // event log, the full-text index, caches — the platform keeps for itself.
-const DataFile = "1Cv8.1CD"
+const dataFile = "1Cv8.1CD"
 
 // errInUse is what hold says of a base someone has open.
 var errInUse = errors.New("база открыта")
 
 // IsBase reports whether dir holds a file base.
 func IsBase(dir string) bool {
-	return fileflow.Exists(filepath.Join(dir, DataFile))
+	return fileflow.Exists(filepath.Join(dir, dataFile))
 }
 
 // InUse reports whether someone has the file base in dir open: the
 // Designer, a client or a COM connection.
 func InUse(dir string) (bool, error) {
-	return inUse(filepath.Join(dir, DataFile))
+	return inUse(filepath.Join(dir, dataFile))
 }
 
 // inUseError is the refusal for a base that is open.
@@ -62,7 +62,7 @@ func Create(ctx context.Context, r *platform.Runner, dir, from string) error {
 		return fmt.Errorf("база %s не создана: %w", dir, err)
 	}
 	if !r.Preview && !IsBase(dir) {
-		return fmt.Errorf("база %s не создана: платформа завершилась без ошибки, но %s нет", dir, DataFile)
+		return fmt.Errorf("база %s не создана: платформа завершилась без ошибки, но %s нет", dir, dataFile)
 	}
 	return nil
 }
@@ -78,7 +78,7 @@ func Copy(from, to string) error {
 	if IsBase(to) {
 		return config.Refused("в %s уже есть база — другой каталог или сначала one base rm", to)
 	}
-	release, err := hold(filepath.Join(from, DataFile))
+	release, err := hold(filepath.Join(from, dataFile))
 	if errors.Is(err, errInUse) {
 		return inUseError(from)
 	}
@@ -86,8 +86,8 @@ func Copy(from, to string) error {
 		return err
 	}
 	defer release()
-	dst := filepath.Join(to, DataFile)
-	got, err := fileflow.Copy(filepath.Join(from, DataFile), dst)
+	dst := filepath.Join(to, dataFile)
+	got, err := fileflow.Copy(filepath.Join(from, dataFile), dst)
 	if err != nil {
 		return fmt.Errorf("копия %s → %s: %w", from, to, err)
 	}
@@ -107,7 +107,7 @@ func Remove(dir string) (left []string, err error) {
 	if !IsBase(dir) {
 		return nil, config.NotFound("нет файловой базы %s", dir)
 	}
-	busy, err := inUse(filepath.Join(dir, DataFile))
+	busy, err := inUse(filepath.Join(dir, dataFile))
 	if err != nil {
 		return nil, err
 	}

@@ -18,9 +18,9 @@ import (
 	"github.com/assanoff/one/config"
 )
 
-// AdminRole is the role an extension borrows to give administrators its
+// adminRole is the role an extension borrows to give administrators its
 // rights; a configuration without it simply gets no such role.
-const AdminRole = "ПолныеПрава"
+const adminRole = "ПолныеПрава"
 
 // BuildOptions say what to build and for whom.
 type BuildOptions struct {
@@ -80,7 +80,7 @@ func Build(o BuildOptions) (*Built, error) {
 	legacy := slices.Compare(version(compat), []int{8, 3, 8}) <= 0
 	b := &Built{Out: o.Out, For: target.name, Compat: compat, Legacy: legacy, Users: o.Users, Roles: o.Roles}
 	for _, r := range o.Roles {
-		if r != AdminRole && !slices.Contains(ext.roles, r) && target.uuid("Role", r) == "" {
+		if r != adminRole && !slices.Contains(ext.roles, r) && target.uuid("Role", r) == "" {
 			return nil, config.NotFound("в конфигурации %s нет роли %s", target.name, r)
 		}
 	}
@@ -133,7 +133,7 @@ func Build(o BuildOptions) (*Built, error) {
 		}); err != nil {
 			return nil, err
 		}
-		b.Admin = b.Admin || obj.kind == "Role" && obj.name == AdminRole
+		b.Admin = b.Admin || obj.kind == "Role" && obj.name == adminRole
 	}
 	if err := allow(o.Out, ext.services, o.Users, o.Roles); err != nil {
 		return nil, err

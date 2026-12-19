@@ -8,7 +8,6 @@
 package platform
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -88,7 +87,7 @@ func Installed(roots []string) []Platform {
 		}
 	}
 	slices.SortFunc(ps, func(a, b Platform) int {
-		return CompareVersions(a.Version, b.Version)
+		return compareVersions(a.Version, b.Version)
 	})
 	return ps
 }
@@ -104,47 +103,37 @@ func PickDesigner(ps []Platform, want string) (Platform, error) {
 		bin := filepath.Dir(want)
 		return Platform{Version: filepath.Base(filepath.Dir(bin)), Bin: bin}, nil
 	}
-	var found []Platform
+	var have []string // the versions with a Designer
+	var pick *Platform
 	for _, p := range ps {
 		if p.Designer() == "" {
 			continue
 		}
+		have = append(have, p.Version)
 		if want == "" || p.Version == want || strings.HasPrefix(p.Version, want+".") {
-			found = append(found, p)
+			pick = &p
 		}
 	}
-	if len(found) == 0 {
-		if want == "" {
-			return Platform{}, errors.New("не найден ни один 1cv8.exe (Конфигуратор) в " + strings.Join(Roots(), ", "))
-		}
-		return Platform{}, fmt.Errorf("нет Конфигуратора версии %s (есть: %s)", want, designerVersions(ps))
+	switch {
+	case pick != nil:
+		return *pick, nil
+	case len(have) == 0 && want == "":
+		return Platform{}, errors.New("не найден ни один 1cv8.exe (Конфигуратор) в " + strings.Join(Roots(), ", "))
+	case len(have) == 0:
+		return Platform{}, fmt.Errorf("нет Конфигуратора версии %s (есть: ни одного)", want)
 	}
-	return found[len(found)-1], nil
+	return Platform{}, fmt.Errorf("нет Конфигуратора версии %s (есть: %s)", want, strings.Join(have, ", "))
 }
 
-func designerVersions(ps []Platform) string {
-	var vs []string
-	for _, p := range ps {
-		if p.Designer() != "" {
-			vs = append(vs, p.Version)
-		}
-	}
-	if len(vs) == 0 {
-		return "ни одного"
-	}
-	return strings.Join(vs, ", ")
+// FindDesigner is PickDesigner among the platforms installed here.
+func FindDesigner(want string) (Platform, error) {
+	return PickDesigner(Installed(Roots()), want)
 }
 
-// CompareVersions orders 8.3.25.1336 before 8.3.27.2342; versions that do
+// compareVersions orders 8.3.25.1336 before 8.3.27.2342; versions that do
 // not parse go first.
-func CompareVersions(a, b string) int {
-	pa, pb := versionParts(a), versionParts(b)
-	for i := range min(len(pa), len(pb)) {
-		if c := cmp.Compare(pa[i], pb[i]); c != 0 {
-			return c
-		}
-	}
-	return cmp.Compare(len(pa), len(pb))
+func compareVersions(a, b string) int {
+	return slices.Compare(versionParts(a), versionParts(b))
 }
 
 func versionParts(v string) []int {

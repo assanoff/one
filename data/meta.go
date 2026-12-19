@@ -102,26 +102,21 @@ func (s *session) metadataList(kind, contains string) ([]MetaItem, error) {
 		return nil, err
 	}
 	defer coll.Release()
-	n, err := callInt(coll, "Count")
-	if err != nil {
-		return nil, err
-	}
 	items := []MetaItem{}
 	needle := strings.ToLower(contains)
-	for i := range n {
-		obj, err := callObj(coll, "Get", i)
-		if err != nil {
-			return nil, err
-		}
+	err = eachObject(coll, func(obj *ole.IDispatch) error {
 		item, err := metaItem(obj)
-		obj.Release()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		hay := strings.ToLower(item.Name + " " + item.Synonym)
 		if needle == "" || strings.Contains(hay, needle) {
 			items = append(items, item)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	slices.SortFunc(items, func(a, b MetaItem) int {
 		return strings.Compare(a.Name, b.Name)
@@ -230,15 +225,11 @@ func (s *session) findMetadata(fullName string) (*ole.IDispatch, error) {
 		return nil, err
 	}
 	defer md.Release()
-	v, err := call(md, "FindByFullName", fullName)
-	if err != nil {
-		return nil, err
+	obj, err := optObj(md, "FindByFullName", fullName)
+	if err == nil && obj == nil {
+		err = config.NotFound("нет объекта метаданных %s", fullName)
 	}
-	if v.VT != ole.VT_DISPATCH {
-		v.Clear() //nolint:errcheck // releasing a reference
-		return nil, config.NotFound("нет объекта метаданных %s", fullName)
-	}
-	return v.ToIDispatch(), nil
+	return obj, err
 }
 
 func (s *session) tabularSection(ts *ole.IDispatch) (Table, error) {
@@ -259,22 +250,7 @@ func eachChild(obj *ole.IDispatch, coll string, f func(*ole.IDispatch) error) er
 		return nil //nolint:nilerr // the kind has no such collection
 	}
 	defer c.Release()
-	n, err := callInt(c, "Count")
-	if err != nil {
-		return err
-	}
-	for i := range n {
-		child, err := callObj(c, "Get", i)
-		if err != nil {
-			return err
-		}
-		err = f(child)
-		child.Release()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return eachObject(c, f)
 }
 
 func (s *session) fields(obj *ole.IDispatch, coll string) ([]Field, error) {
@@ -310,28 +286,20 @@ func (s *session) typeName(td *ole.IDispatch) (string, error) {
 		return "", err
 	}
 	defer types.Release()
-	n, err := callInt(types, "Count")
+	var parts []string
+	err = eachObject(types, func(t *ole.IDispatch) error {
+		p, err := s.oneType(td, t)
+		parts = append(parts, p)
+		return err
+	})
 	if err != nil {
 		return "", err
-	}
-	parts := make([]string, 0, n)
-	for i := range n {
-		t, err := callObj(types, "Get", i)
-		if err != nil {
-			return "", err
-		}
-		p, err := s.oneType(td, t)
-		t.Release()
-		if err != nil {
-			return "", err
-		}
-		parts = append(parts, p)
 	}
 	return strings.Join(parts, ", "), nil
 }
 
 func (s *session) oneType(td, t *ole.IDispatch) (string, error) {
-	switch xmlName, _ := s.xmlTypeName(t); xmlName {
+	switch name, _ := xmlName(s.conn, "XMLType", t); name {
 	case "string":
 		n, err := qualifier(td, "StringQualifiers", "Length")
 		if err != nil || n == 0 {
@@ -363,33 +331,27 @@ func (s *session) oneType(td, t *ole.IDispatch) (string, error) {
 		return "", err
 	}
 	defer md.Release()
-	v, err := call(md, "FindByType", t)
+	obj, err := optObj(md, "FindByType", t)
 	if err != nil {
 		return "", err
 	}
-	if v.VT == ole.VT_DISPATCH {
-		obj := v.ToIDispatch()
+	if obj != nil {
 		defer obj.Release()
 		return callStr(obj, "FullName")
 	}
-	v.Clear() //nolint:errcheck // releasing a reference
 	return callStr(s.conn, "String", t)
 }
 
-// xmlTypeName is the XML name of a type ("string", "decimal",
-// "CatalogRef.Items"), or "" for a type without one.
-func (s *session) xmlTypeName(t *ole.IDispatch) (string, error) {
-	v, err := call(s.conn, "XMLType", t)
-	if err != nil {
+// xmlName asks from.method(arg) — XMLType of a type, XMLTypeOf of a value —
+// for the XML name of its type ("string", "decimal", "CatalogRef.Items"),
+// or "" for a type without one.
+func xmlName(from *ole.IDispatch, method string, arg *ole.IDispatch) (string, error) {
+	t, err := optObj(from, method, arg)
+	if err != nil || t == nil {
 		return "", err
 	}
-	if v.VT != ole.VT_DISPATCH {
-		v.Clear() //nolint:errcheck // releasing a reference
-		return "", nil
-	}
-	x := v.ToIDispatch()
-	defer x.Release()
-	return getStr(x, "TypeName")
+	defer t.Release()
+	return getStr(t, "TypeName")
 }
 
 func qualifier(td *ole.IDispatch, group, name string) (int, error) {
@@ -452,7 +414,7 @@ func (s *session) info() (*Info, error) {
 		si.Release()
 	}
 	cs, err := callStr(s.conn, "InfoBaseConnectionString")
-	out.Infobase = MaskPassword(cs) // 1C leaves the password out; in case it does not
+	out.Infobase = maskPassword(cs) // 1C leaves the password out; in case it does not
 	errs = append(errs, err)
 	out.User, err = callStr(s.conn, "UserName")
 	errs = append(errs, err)

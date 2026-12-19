@@ -145,7 +145,7 @@ func (s *Server) execProcessor(ctx context.Context, log io.Writer) (string, erro
 		return "", config.NotFound("COM-коннектор %s на сервере агента не зарегистрирован", data.ProgID)
 	}
 	ver := platform.ConnectorVersion(dll)
-	p, err := platform.PickDesigner(platform.Installed(platform.Roots()), ver)
+	p, err := platform.FindDesigner(ver)
 	if err != nil {
 		return "", config.NotFound("обработку для data.exec собирает Конфигуратор версии COM-коннектора (%s): %v",
 			ver, err)

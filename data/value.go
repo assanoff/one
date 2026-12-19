@@ -74,12 +74,7 @@ func (s *session) object(d *ole.IDispatch, depth int) (any, error) {
 	switch typ {
 	case "":
 	case "ValueStorage":
-		v, err := call(d, "Get")
-		if err != nil {
-			return nil, err
-		}
-		defer v.Clear() //nolint:errcheck // releasing a reference
-		return s.valueAt(v, depth+1)
+		return s.item(d, depth+1, "Get")
 	case "base64Binary":
 		b64, err := callStr(s.conn, "Base64String", d)
 		if err != nil {
@@ -113,7 +108,7 @@ func (s *session) object(d *ole.IDispatch, depth int) (any, error) {
 // "ValueStorage", "AccumulationRecordType") when it has a simple XML form,
 // else "".
 func (s *session) xmlType(d *ole.IDispatch) (string, error) {
-	return typeNameOf(s.conn, d)
+	return xmlName(s.conn, "XMLTypeOf", d)
 }
 
 // xdtoType is the name of the XML type the XDTO serializer writes the value
@@ -125,22 +120,7 @@ func (s *session) xdtoType(d *ole.IDispatch) (string, error) {
 		return "", err
 	}
 	defer ser.Release()
-	return typeNameOf(ser, d)
-}
-
-// typeNameOf asks from.XMLTypeOf(d) for the name of d's XML type.
-func typeNameOf(from, d *ole.IDispatch) (string, error) {
-	v, err := call(from, "XMLTypeOf", d)
-	if err != nil {
-		return "", err
-	}
-	if v.VT != ole.VT_DISPATCH {
-		v.Clear() //nolint:errcheck // releasing a reference
-		return "", nil
-	}
-	t := v.ToIDispatch()
-	defer t.Release()
-	return getStr(t, "TypeName")
+	return xmlName(ser, "XMLTypeOf", d)
 }
 
 func (s *session) ref(d *ole.IDispatch, typ string) (Ref, error) {
@@ -173,7 +153,7 @@ func (s *session) collection(d *ole.IDispatch, typ string, depth int) (v any, ok
 }
 
 func (s *session) array(d *ole.IDispatch, depth int) ([]any, error) {
-	n, err := callInt(d, "Count")
+	n, err := count(d)
 	if err != nil {
 		return nil, err
 	}
@@ -250,25 +230,20 @@ func (s *session) table(d *ole.IDispatch, depth int) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	n, err := callInt(d, "Count")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]map[string]any, 0, n)
-	for i := range n {
-		row, err := callObj(d, "Get", i)
-		if err != nil {
-			return nil, err
-		}
+	out := []map[string]any{}
+	err = eachObject(d, func(row *ole.IDispatch) error {
 		r := make(map[string]any, len(names))
 		for j, name := range names {
+			var err error
 			if r[name], err = s.item(row, depth, "Get", j); err != nil {
-				row.Release()
-				return nil, fmt.Errorf("строка %d, %s: %w", i+1, name, err)
+				return fmt.Errorf("строка %d, %s: %w", len(out)+1, name, err)
 			}
 		}
-		row.Release()
 		out = append(out, r)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -276,21 +251,14 @@ func (s *session) table(d *ole.IDispatch, depth int) ([]map[string]any, error) {
 // columnNames are the names of the columns of a query result or a value
 // table.
 func columnNames(cols *ole.IDispatch) ([]string, error) {
-	n, err := callInt(cols, "Count")
+	names := []string{}
+	err := eachObject(cols, func(col *ole.IDispatch) error {
+		name, err := getStr(col, "Name")
+		names = append(names, name)
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-	names := make([]string, n)
-	for i := range n {
-		col, err := callObj(cols, "Get", i)
-		if err != nil {
-			return nil, err
-		}
-		names[i], err = getStr(col, "Name")
-		col.Release()
-		if err != nil {
-			return nil, err
-		}
 	}
 	return names, nil
 }
@@ -312,35 +280,30 @@ func (s *session) serialize(d *ole.IDispatch) (any, error) {
 }
 
 func (s *session) writeJSON(d *ole.IDispatch) (string, error) {
-	w, err := s.newObject("JSONWriter")
-	if err != nil {
-		return "", err
-	}
-	defer w.Release()
-	if _, err := callStr(w, "SetString"); err != nil {
-		return "", err
-	}
-	if _, err := callStr(s.conn, "WriteJSON", w, d); err != nil {
-		return "", err
-	}
-	return callStr(w, "Close")
+	return s.writeTo("JSONWriter", s.conn, "WriteJSON", d)
 }
 
 func (s *session) writeXML(d *ole.IDispatch) (string, error) {
-	w, err := s.newObject("XMLWriter")
-	if err != nil {
-		return "", err
-	}
-	defer w.Release()
 	ser, err := getObj(s.conn, "XDTOSerializer")
 	if err != nil {
 		return "", err
 	}
 	defer ser.Release()
+	return s.writeTo("XMLWriter", ser, "WriteXML", d)
+}
+
+// writeTo is d written as text: by.method(w, d) into a new writer w, a
+// JSONWriter or an XMLWriter.
+func (s *session) writeTo(writer string, by *ole.IDispatch, method string, d *ole.IDispatch) (string, error) {
+	w, err := s.newObject(writer)
+	if err != nil {
+		return "", err
+	}
+	defer w.Release()
 	if _, err := callStr(w, "SetString"); err != nil {
 		return "", err
 	}
-	if _, err := callStr(ser, "WriteXML", w, d); err != nil {
+	if _, err := callStr(by, method, w, d); err != nil {
 		return "", err
 	}
 	return callStr(w, "Close")
@@ -488,12 +451,8 @@ func (s *session) typeOf(name string) (*ole.IDispatch, error) {
 	if t, err := s.describedType(name); err == nil {
 		return t, nil
 	}
-	v, err := call(s.conn, "FromXMLType", name, systemNS)
-	if err == nil && v.VT == ole.VT_DISPATCH {
-		return v.ToIDispatch(), nil
-	}
-	if err == nil {
-		v.Clear() //nolint:errcheck // releasing a reference
+	if t, err := optObj(s.conn, "FromXMLType", name, systemNS); err == nil && t != nil {
+		return t, nil
 	}
 	return nil, fmt.Errorf("тип %q: нет такого типа", name)
 }
@@ -513,7 +472,7 @@ func (s *session) describedType(name string) (*ole.IDispatch, error) {
 		return nil, err
 	}
 	defer types.Release()
-	if n, err := callInt(types, "Count"); err != nil || n == 0 {
+	if n, err := count(types); err != nil || n == 0 {
 		return nil, fmt.Errorf("тип %q: нет такого типа", name)
 	}
 	return callObj(types, "Get", 0)

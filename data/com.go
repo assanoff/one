@@ -119,12 +119,47 @@ func getStr(d *ole.IDispatch, name string) (string, error) {
 	return text(v), nil
 }
 
-func callInt(d *ole.IDispatch, name string, args ...any) (int, error) {
+// optObj calls d.name(args), which may give no object: then nil.
+func optObj(d *ole.IDispatch, name string, args ...any) (*ole.IDispatch, error) {
 	v, err := call(d, name, args...)
+	if err != nil {
+		return nil, err
+	}
+	if v.VT != ole.VT_DISPATCH {
+		v.Clear() //nolint:errcheck // releasing a reference
+		return nil, nil
+	}
+	return v.ToIDispatch(), nil
+}
+
+// count is the number of objects in a 1C collection.
+func count(coll *ole.IDispatch) (int, error) {
+	v, err := call(coll, "Count")
 	if err != nil {
 		return 0, err
 	}
-	return integer(v, name)
+	return integer(v, "Count")
+}
+
+// eachObject calls f with every object of a 1C collection, in order, and
+// releases it after; the first error stops it.
+func eachObject(coll *ole.IDispatch, f func(*ole.IDispatch) error) error {
+	n, err := count(coll)
+	if err != nil {
+		return err
+	}
+	for i := range n {
+		obj, err := callObj(coll, "Get", i)
+		if err != nil {
+			return err
+		}
+		err = f(obj)
+		obj.Release()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func getInt(d *ole.IDispatch, name string) (int, error) {

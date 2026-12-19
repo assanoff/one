@@ -170,7 +170,8 @@ func (c *Conn) run(f func(*session) error) (err error) {
 }
 
 func (c *Conn) connect() error {
-	c.log.Debug("подключение", "база", MaskPassword(c.opts.Connection))
+	base := maskPassword(c.opts.Connection)
+	c.log.Debug("подключение", "база", base)
 	unk, err := oleutil.CreateObject(ProgID)
 	if err != nil {
 		return fmt.Errorf("%s: %w — COM-коннектор не зарегистрирован? (one platform com)", ProgID, err)
@@ -183,11 +184,11 @@ func (c *Conn) connect() error {
 	v, err := oleutil.CallMethod(connector, "Connect", c.opts.Connection)
 	if err != nil {
 		connector.Release()
-		return fmt.Errorf("подключение к %s: %w", MaskPassword(c.opts.Connection), &comError{"Connect", err})
+		return fmt.Errorf("подключение к %s: %w", base, &comError{"Connect", err})
 	}
 	c.connector = connector
 	c.conn = v.ToIDispatch()
-	c.log.Info("подключено", "база", MaskPassword(c.opts.Connection))
+	c.log.Info("подключено", "база", base)
 	return nil
 }
 
@@ -247,8 +248,8 @@ func kv(key, value string) string {
 
 var pwdRe = regexp.MustCompile(`(?i)(Pwd\s*=\s*)("(?:[^"]|"")*"|[^;]*)`)
 
-// MaskPassword hides the password in a connection string before it is
+// maskPassword hides the password in a connection string before it is
 // printed or logged.
-func MaskPassword(s string) string {
+func maskPassword(s string) string {
 	return pwdRe.ReplaceAllString(s, `${1}"***"`)
 }

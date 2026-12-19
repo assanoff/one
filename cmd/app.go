@@ -35,7 +35,7 @@ func (a *app) designer(b *config.Base) (platform.Platform, error) {
 	if b != nil && b.Platform != "" && a.platform == "" {
 		want = b.Platform
 	}
-	p, err := platform.PickDesigner(platform.Installed(platform.Roots()), want)
+	p, err := platform.FindDesigner(want)
 	if err != nil {
 		return p, config.NotFound("%v", err)
 	}

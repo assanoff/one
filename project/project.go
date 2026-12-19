@@ -160,12 +160,7 @@ func writeList(path string, lines []string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	var b strings.Builder
-	b.WriteString("\ufeff")
-	for _, l := range lines {
-		b.WriteString(l + "\r\n")
-	}
-	return os.WriteFile(path, []byte(b.String()), 0o644)
+	return platform.WriteList(path, lines, 0o644)
 }
 
 // Dirty lists the uncommitted changes of the configuration.

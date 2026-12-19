@@ -101,16 +101,25 @@ func (s *session) structure(params map[string]any, own *owned) (*ole.IDispatch, 
 		return nil, err
 	}
 	own.add(st)
+	if err := s.setParams(st, "Insert", params, own); err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+// setParams gives d the parameters as d.method(name, value), in the order
+// of their names: a query's SetParameter, a structure's Insert.
+func (s *session) setParams(d *ole.IDispatch, method string, params map[string]any, own *owned) error {
 	for _, name := range slices.Sorted(maps.Keys(params)) {
 		p, err := s.param(params[name], own)
 		if err != nil {
-			return nil, fmt.Errorf("параметр %s: %w", name, err)
+			return fmt.Errorf("параметр %s: %w", name, err)
 		}
-		if _, err := callStr(st, "Insert", name, p); err != nil {
-			return nil, fmt.Errorf("параметр %s: %w", name, err)
+		if _, err := callStr(d, method, name, p); err != nil {
+			return fmt.Errorf("параметр %s: %w", name, err)
 		}
 	}
-	return st, nil
+	return nil
 }
 
 // result calls d.method(args), then collects the messages and converts
@@ -179,24 +188,15 @@ func (s *session) messages() ([]string, error) {
 		return nil, err
 	}
 	defer list.Release()
-	n, err := callInt(list, "Count")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, n)
-	for i := range n {
-		m, err := callObj(list, "Get", i)
-		if err != nil {
-			return out, err
-		}
+	var out []string
+	err = eachObject(list, func(m *ole.IDispatch) error {
 		t, err := getStr(m, "Text")
-		m.Release()
-		if err != nil {
-			return out, err
+		if err == nil {
+			out = append(out, t)
 		}
-		out = append(out, t)
-	}
-	return out, nil
+		return err
+	})
+	return out, err
 }
 
 // Call calls an exported function or procedure the external connection can

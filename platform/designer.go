@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,9 +81,7 @@ type Result struct {
 // Designer runs 1cv8 DESIGNER against the base with the given batch
 // options, e.g. "/DumpCfg", "x.cf". step names the log file.
 func (r *Runner) Designer(ctx context.Context, conn Conn, step string, opts ...string) (*Result, error) {
-	args := append([]string{"DESIGNER"}, conn.args()...)
-	args = append(args, "/DisableStartupDialogs", "/DisableStartupMessages")
-	return r.run(ctx, step, args, opts, conn.Password)
+	return r.batch(ctx, "DESIGNER", conn, step, opts)
 }
 
 // Enterprise runs the client, 1cv8 ENTERPRISE, in batch: with the startup
@@ -92,7 +91,13 @@ func (r *Runner) Designer(ctx context.Context, conn Conn, step string, opts ...s
 // not end, or one that shows a window later (an error, a question), runs
 // until Timeout. opts are e.g. "/C", "…" or "/Execute", "x.epf".
 func (r *Runner) Enterprise(ctx context.Context, conn Conn, step string, opts ...string) (*Result, error) {
-	args := append([]string{"ENTERPRISE"}, conn.args()...)
+	return r.batch(ctx, "ENTERPRISE", conn, step, opts)
+}
+
+// batch runs 1cv8 in mode on the base without its startup dialogs and
+// messages.
+func (r *Runner) batch(ctx context.Context, mode string, conn Conn, step string, opts []string) (*Result, error) {
+	args := append([]string{mode}, conn.args()...)
 	args = append(args, "/DisableStartupDialogs", "/DisableStartupMessages")
 	return r.run(ctx, step, args, opts, conn.Password)
 }
@@ -114,6 +119,17 @@ func Messages(res *Result) *RunResult {
 		}
 	}
 	return out
+}
+
+// WriteList writes a list file of the Designer (-listFile): UTF-8 with a
+// BOM, a line each, CRLF.
+func WriteList(path string, lines []string, perm fs.FileMode) error {
+	var b strings.Builder
+	b.WriteString("\ufeff")
+	for _, l := range lines {
+		b.WriteString(l + "\r\n")
+	}
+	return os.WriteFile(path, []byte(b.String()), perm)
 }
 
 // NoWindows is what the log of a client run in batch says when it needed
@@ -145,9 +161,7 @@ func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int,
 		}
 	}
 	args := append(append([]string{mode}, conn.args()...), opts...)
-	r.say("%s", Render(exe, args, conn.Password))
-	if r.Preview {
-		r.say("    (--preview: не запускалось)")
+	if r.show(exe, args, conn.Password) {
 		return 0, nil
 	}
 	cmd := exec.Command(exe, args...)
@@ -167,9 +181,7 @@ func (r *Runner) run(ctx context.Context, step string, head, opts []string, secr
 		return nil, err
 	}
 	args := append(append(head, "/Out", log), opts...)
-	r.say("%s", Render(r.Exe, args, secret))
-	if r.Preview {
-		r.say("    (--preview: не запускалось)")
+	if r.show(r.Exe, args, secret) {
 		return &Result{LogFile: log}, nil
 	}
 	if r.Timeout > 0 {
@@ -185,10 +197,10 @@ func (r *Runner) run(ctx context.Context, step string, head, opts []string, secr
 	res := &Result{LogFile: log}
 	if data, err := os.ReadFile(log); err == nil {
 		res.Log = DecodeLog(data)
-		res.Lines, res.Hidden = Filter(res.Log)
+		res.Lines, res.Hidden = filter(res.Log)
 	}
 	if !r.NoLog && (!r.Quiet || runErr != nil) {
-		r.printLog(res)
+		r.PrintLog(res)
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -201,9 +213,7 @@ func (r *Runner) run(ctx context.Context, step string, head, opts []string, secr
 
 // PrintLog prints the log of a run as a run does: without the noise, all
 // of it with Verbose.
-func (r *Runner) PrintLog(res *Result) { r.printLog(res) }
-
-func (r *Runner) printLog(res *Result) {
+func (r *Runner) PrintLog(res *Result) {
 	if r.Out == nil {
 		return
 	}
@@ -238,15 +248,25 @@ func (r *Runner) logFile(step string) (string, error) {
 	return filepath.Join(dir, time.Now().Format("20060102-150405.000")+"-"+step+".log"), nil
 }
 
+// show says the command line, the password hidden, and with Preview that
+// it did not run; it reports Preview.
+func (r *Runner) show(exe string, args []string, secret string) bool {
+	r.say("%s", render(exe, args, secret))
+	if r.Preview {
+		r.say("    (--preview: не запускалось)")
+	}
+	return r.Preview
+}
+
 func (r *Runner) say(format string, args ...any) {
 	if r.Out != nil && !r.Quiet {
 		_, _ = fmt.Fprintf(r.Out, "==> "+format+"\n", args...)
 	}
 }
 
-// Render is a command line as a person would type it, with the password
+// render is a command line as a person would type it, with the password
 // replaced by ***.
-func Render(exe string, args []string, secret string) string {
+func render(exe string, args []string, secret string) string {
 	parts := []string{quote(exe)}
 	for i, a := range args {
 		if secret != "" && a == secret && i > 0 && args[i-1] == "/P" {
