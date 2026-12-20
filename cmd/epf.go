@@ -94,7 +94,7 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 		Use:   "unpack <файл.epf|файл.erf>",
 		Short: "Разобрать внешнюю обработку или отчёт в XML-файлы",
 		Long: `Разбирает .epf или .erf в XML-файлы иерархического формата: <Имя>.xml и папка
-<Имя>. По умолчанию — в каталог с именем файла в текущем каталоге. Каталог
+<Имя>. По умолчанию – в каталог с именем файла в текущем каталоге. Каталог
 должен быть пуст или не существовать: разбор поверх старых файлов оставил
 бы удалённые из обработки модули и формы.`,
 		Example: `  one epf unpack ЗагрузкаЦен.epf
@@ -115,7 +115,7 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 				return err
 			}
 			if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
-				return config.Refused("каталог %s не пуст — укажите другой -d или очистите его", dir)
+				return config.Refused("каталог %s не пуст – укажите другой -d или очистите его", dir)
 			}
 			r, state, err := a.epfRunner(c)
 			if err != nil {
@@ -171,7 +171,7 @@ func externalRoot(path string) (root, ext string, err error) {
 			return "", "", err
 		}
 		if len(roots) != 1 {
-			return "", "", config.NotFound("в %s %d файлов .xml, а нужен один корневой <Имя>.xml — "+
+			return "", "", config.NotFound("в %s %d файлов .xml, а нужен один корневой <Имя>.xml – "+
 				"укажите его", root, len(roots))
 		}
 		root = roots[0]
@@ -186,5 +186,5 @@ func externalRoot(path string) (root, ext string, err error) {
 	case bytes.Contains(data, []byte("<ExternalDataProcessor ")):
 		return root, ".epf", nil
 	}
-	return "", "", config.Refused("%s — не корневой файл внешней обработки или отчёта", root)
+	return "", "", config.Refused("%s – не корневой файл внешней обработки или отчёта", root)
 }

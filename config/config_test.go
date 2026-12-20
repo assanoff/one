@@ -205,7 +205,7 @@ func TestFileSecret(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		data []byte
-		want string // "" — an error
+		want string // "" – an error
 		err  string
 	}{
 		"plain":         {[]byte("Пароль1"), "Пароль1", ""},

@@ -54,7 +54,7 @@ func (p *Project) Repo() *git.Repo { return git.Open(p.Root) }
 // Check fails unless Root holds a configuration dump.
 func (p *Project) Check() error {
 	if _, err := os.Stat(filepath.Join(p.Root, "Configuration.xml")); err != nil {
-		return config.NotFound("нет Configuration.xml в %s — это не XML-выгрузка 1С", p.Root)
+		return config.NotFound("нет Configuration.xml в %s – это не XML-выгрузка 1С", p.Root)
 	}
 	return nil
 }

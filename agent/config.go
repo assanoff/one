@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 // Package agent is one agent: the service on a 1C server that does there,
-// over HTTPS, what one cannot do from another machine — read data over COM,
+// over HTTPS, what one cannot do from another machine – read data over COM,
 // dump configurations, list the cluster. Its users and their keys are made
 // on the server only, never over the network.
 package agent
@@ -178,7 +178,7 @@ func (b *Base) fill(name string) error {
 	b.Role = cmp.Or(b.Role, config.RoleProd) // unknown means it may be prod
 	for _, p := range []string{b.Data.Password, b.Admin.Password} {
 		if p != "" && !config.IsSecretRef(p) {
-			return fmt.Errorf("база %s: пароль — только ссылка file:ПУТЬ или env:ИМЯ", name)
+			return fmt.Errorf("база %s: пароль – только ссылка file:ПУТЬ или env:ИМЯ", name)
 		}
 	}
 	return nil
@@ -230,10 +230,10 @@ func DefaultDir() string {
 }
 
 // ConfigTemplate is the agent.yaml init writes; %s is listen.
-const ConfigTemplate = `# one agent: настройки. Пароли — только ссылками: file:secrets\имя.txt (от этого
-# каталога) или env:ИМЯ; каталог secrets — только администраторам и учётке службы.
+const ConfigTemplate = `# one agent: настройки. Пароли – только ссылками: file:secrets\имя.txt (от этого
+# каталога) или env:ИМЯ; каталог secrets – только администраторам и учётке службы.
 listen: %s
-# С каких адресов принимать запросы: сети VPN и офиса. Пока — только эта машина.
+# С каких адресов принимать запросы: сети VPN и офиса. Пока – только эта машина.
 allow-from: [127.0.0.1/32, "::1/128"]
 # platform: 8.3.25.1336            # по умолчанию самая новая с Конфигуратором
 allow-prod-writes: false           # изменения прод-баз выключены

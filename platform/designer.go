@@ -227,9 +227,9 @@ func (r *Runner) PrintLog(res *Result) {
 		_, _ = fmt.Fprintln(r.Out, "    "+l)
 	}
 	if res.Hidden > 0 {
-		hint := "все — с -v"
+		hint := "все – с -v"
 		if r.LogFileHint {
-			hint = "весь лог — " + res.LogFile
+			hint = "весь лог – " + res.LogFile
 		}
 		_, _ = fmt.Fprintf(r.Out, "    (скрыто строк лога: %d, %s)\n", res.Hidden, hint)
 	}

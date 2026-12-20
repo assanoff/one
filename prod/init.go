@@ -40,10 +40,10 @@ func Init(ctx context.Context, j *Job) error {
 		return j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", date, j.Src.Name()))
 	}
 	if p.Base.File == "" {
-		return config.Refused("init разворачивает только файловую базу, а %s — %s", p.Base.Name, p.Base.Connection())
+		return config.Refused("init разворачивает только файловую базу, а %s – %s", p.Base.Name, p.Base.Connection())
 	}
 	if _, err := os.Stat(filepath.Join(p.Root, "Configuration.xml")); err == nil {
-		return fmt.Errorf("в %s уже есть файлы конфигурации, но нет коммитов — "+
+		return fmt.Errorf("в %s уже есть файлы конфигурации, но нет коммитов – "+
 			"разберитесь вручную: удалите их или закоммитьте", p.Root)
 	}
 	if !p.Preview {
@@ -73,7 +73,7 @@ func Init(ctx context.Context, j *Job) error {
 	case p.Preview:
 		p.Say("База %s будет копией %s", j.Data, p.Base.File)
 	default:
-		p.Say("База %s — копия %s", j.Data, p.Base.File)
+		p.Say("База %s – копия %s", j.Data, p.Base.File)
 		if _, err := fileflow.Copy(filepath.Join(p.Base.File, "1Cv8.1CD"), filepath.Join(j.Data, "1Cv8.1CD")); err != nil {
 			return err
 		}
@@ -116,11 +116,11 @@ func Init(ctx context.Context, j *Job) error {
 func (j *Job) commit(ctx context.Context, message string) error {
 	p := j.P
 	if p.Preview && !j.NoCommit {
-		p.Say("Коммит «%s» — без -n", message)
+		p.Say("Коммит «%s» – без -n", message)
 		return nil
 	}
 	if j.NoCommit || p.Preview {
-		p.Say("Коммит не делаю: закоммитить — one init %s", p.Name)
+		p.Say("Коммит не делаю: закоммитить – one init %s", p.Name)
 		return nil
 	}
 	r := p.Repo()

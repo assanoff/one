@@ -89,7 +89,7 @@ func enterpriseRun(ctx context.Context, s *Server, op *Op, r *platform.Runner) e
 		return err
 	}
 	out := platform.Messages(res)
-	say(op, "строк вывода клиента: %d; они — в result", len(out.Messages))
+	say(op, "строк вывода клиента: %d; они – в result", len(out.Messages))
 	s.ops.set(op, func(o *Op) { o.Result = out })
 	return err
 }

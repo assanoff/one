@@ -32,20 +32,20 @@ func newPushCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "push [база]",
 		Short: "Доставляет .cf из коммита на базу через агента и сверяет базу с git",
-		Long: `Доставка идёт через one agent на сервере базы. .cf — тот, что one release
-выпустил из HEAD (в каталог выпусков), или --cf. Без базы — рабочая база проекта
-(X-prod); рабочая база — только с --allow-prod, а агенту нужны права prod-act и
+		Long: `Доставка идёт через one agent на сервере базы. .cf – тот, что one release
+выпустил из HEAD (в каталог выпусков), или --cf. Без базы – рабочая база проекта
+(X-prod); рабочая база – только с --allow-prod, а агенту нужны права prod-act и
 allow-prod-writes.
 
 Агент: запрещает вход и регламентные задания с сообщением (серверная база),
 даёт пользователям --wait выйти, завершает оставшихся (до трёх раундов; если
-кто-то остался — доставки нет), делает бэкап .dt, загружает .cf целиком или
+кто-то остался – доставки нет), делает бэкап .dt, загружает .cf целиком или
 только объекты --merge (объект заменяется нашей версией целиком; новый объект
 так не загрузить), обновляет конфигурацию базы данных, выгружает .cf базы и
 возвращает запрет входа, каким он был. Файловая база должна быть закрыта.
 
-Потом one сверяет выгруженный .cf с git, как one pull: с --merge — только
-доставленные объекты. Отличия — код 1.`,
+Потом one сверяет выгруженный .cf с git, как one pull: с --merge – только
+доставленные объекты. Отличия – код 1.`,
 		Example: `  one push --allow-prod                          HEAD → shop-prod
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
   one push -n --allow-prod                       план, ничего не меняя`,
@@ -62,7 +62,7 @@ allow-prod-writes.
 				return err
 			}
 			if cp == nil {
-				return config.NotFound("текущий каталог не в проекте — перейдите в каталог проекта (%s\\<проект>) "+
+				return config.NotFound("текущий каталог не в проекте – перейдите в каталог проекта (%s\\<проект>) "+
 					"или укажите его: one -C <каталог> push", a.cfg.Conf)
 			}
 			name := cp.Prod
@@ -74,7 +74,7 @@ allow-prod-writes.
 				return err
 			}
 			if b.Role == config.RoleProd && !allowProd {
-				return config.Refused("%s — рабочая база (role: prod): доставка на неё — только с --allow-prod", b.Name)
+				return config.Refused("%s – рабочая база (role: prod): доставка на неё – только с --allow-prod", b.Name)
 			}
 			ctx := c.Context()
 			commit, err := git.Open(cp.Dir).Head(ctx)
@@ -154,8 +154,8 @@ allow-prod-writes.
 	}
 	f := c.Flags()
 	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
-	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары); иначе — загрузка целиком")
-	f.StringVar(&message, "message", "", "что увидят пользователи (по умолчанию — про обновление)")
+	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары); иначе – загрузка целиком")
+	f.StringVar(&message, "message", "", "что увидят пользователи (по умолчанию – про обновление)")
 	f.DurationVar(&wait, "wait", 5*time.Minute, "сколько ждать, пока пользователи выйдут сами")
 	f.BoolVar(&noBackup, "no-backup", false, "без бэкапа .dt перед загрузкой")
 	f.BoolVar(&allowProd, "allow-prod", false, "доставить на рабочую базу (role: prod)")
@@ -195,7 +195,7 @@ func (a *app) releaseOf(cp *config.Project, commit string) (string, error) {
 		return !re.MatchString(filepath.Base(p))
 	})
 	if len(found) == 0 {
-		return "", config.Refused("нет .cf из HEAD (%s) в %s: выпустите его — one release, или укажите --cf",
+		return "", config.Refused("нет .cf из HEAD (%s) в %s: выпустите его – one release, или укажите --cf",
 			commit, dir)
 	}
 	slices.Sort(found)
@@ -230,14 +230,14 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, cf, snap string, s
 	defer unlock()
 	r, err := prod.Pull(c.Context(), j, false)
 	if err != nil {
-		return nil, fmt.Errorf("доставлено, но сверка с git не сделана (.cf базы — %s): %w", cf, err)
+		return nil, fmt.Errorf("доставлено, но сверка с git не сделана (.cf базы – %s): %w", cf, err)
 	}
 	if r == nil {
 		return nil, nil
 	}
 	if len(merge) == 0 {
 		if !r.Same() {
-			return r, fmt.Errorf("после доставки %s отличается от git (%s): выше — что именно", subject.Name, r.Base)
+			return r, fmt.Errorf("после доставки %s отличается от git (%s): выше – что именно", subject.Name, r.Base)
 		}
 		say(a, c, "%s = git (%s)", subject.Name, r.Base)
 		return r, nil
@@ -261,7 +261,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, cf, snap string, s
 	if len(bad) > 0 {
 		return r, fmt.Errorf("доставленные объекты отличаются от git:\n  %s", strings.Join(bad, "\n  "))
 	}
-	say(a, c, "доставленные объекты = git; остальные отличия базы — выше, их push не трогал")
+	say(a, c, "доставленные объекты = git; остальные отличия базы – выше, их push не трогал")
 	return r, nil
 }
 
@@ -270,7 +270,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, cf, snap string, s
 // Prod takes one push, with its backup, lock and check.
 func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB bool) error {
 	if b.Role == config.RoleProd {
-		return config.Refused("%s — рабочая база: .cf на неё доставляет one push (бэкап, запрет входа, сверка с git)",
+		return config.Refused("%s – рабочая база: .cf на неё доставляет one push (бэкап, запрет входа, сверка с git)",
 			b.Name)
 	}
 	file, err := filepath.Abs(cf)

@@ -22,12 +22,12 @@ import (
 func newClusterCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:     "cluster",
-		Short:   "Сеансы и запрет входа в базу — через агента на сервере 1С",
+		Short:   "Сеансы и запрет входа в базу – через агента на сервере 1С",
 		GroupID: "srv",
 		Long: `Кластер читает и меняет one agent на сервере 1С (через rac и ras), поэтому
-база должна быть описана с агентом: bases.<имя>.agent в config.yaml. Без -b —
-рабочая база проекта (X-prod). Завершение сеансов и запрет входа — операции
-агента с правом act (на проде — prod-act); -n показывает, что будет сделано.`,
+база должна быть описана с агентом: bases.<имя>.agent в config.yaml. Без -b –
+рабочая база проекта (X-prod). Завершение сеансов и запрет входа – операции
+агента с правом act (на проде – prod-act); -n показывает, что будет сделано.`,
 	}
 	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список, завершение"}
 	session.AddCommand(newClusterSessionListCmd(a), newClusterSessionKillCmd(a))
@@ -44,7 +44,7 @@ func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) 
 		return nil, nil, err
 	}
 	if b.Agent == nil {
-		return nil, nil, config.Refused("%s — база не через агента, а %s — только через него: "+
+		return nil, nil, config.Refused("%s – база не через агента, а %s – только через него: "+
 			"опишите её в %s с agent: <имя> (one agent trust)", b.Name, what, a.cfg.File)
 	}
 	cl, err := agentClient(b.Agent)
@@ -205,9 +205,9 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 		Use:   "kill [номер|id]...",
 		Short: "Завершает сеансы базы: по номерам, по приложениям или все, кроме служебных",
 		Long: `Сеансы завершает агент: перечитывает список, завершает каждый, и так до трёх
-раундов; кто остался — в отчёте, и тогда код 1. Без номеров и --app — все
+раундов; кто остался – в отчёте, и тогда код 1. Без номеров и --app – все
 сеансы базы, кроме служебных (консоль кластера, ras, планировщик, отладчик);
-для этого нужно подтверждение или --yes. Номер — из session list.`,
+для этого нужно подтверждение или --yes. Номер – из session list.`,
 		Example: `  one cluster session kill -b shop-prod 12 15
   one cluster session kill -b shop-prod --app BackgroundJob
   one cluster session kill -b shop-prod --message "Обновление до 23:00" --yes`,
@@ -268,9 +268,9 @@ func newClusterLockCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "lock",
 		Short: "Запрещает новые сеансы базы (и регламентные задания с --jobs)",
-		Long: `Открытые сеансы остаются: завершить их — one cluster session kill. С кодом
+		Long: `Открытые сеансы остаются: завершить их – one cluster session kill. С кодом
 разрешения войти можно, указав его (/UC<код> в строке запуска); без кода не
-войдёт никто, снять запрет — one cluster unlock. Время — 2026-12-19T22:00.`,
+войдёт никто, снять запрет – one cluster unlock. Время – 2026-12-19T22:00.`,
 		Example: `  one cluster lock -b shop-prod --message "Обновление до 23:00" --code upd --jobs
   one cluster lock -b shop-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00`,
 		Args: args(cobra.NoArgs),
@@ -293,8 +293,8 @@ func newClusterLockCmd(a *app) *cobra.Command {
 	f.StringVar(&message, "message", "", "что увидят те, кто входит")
 	f.StringVar(&code, "code", "", "код разрешения: с ним войти можно")
 	f.BoolVar(&jobs, "jobs", false, "и регламентные задания")
-	f.StringVar(&from, "from", "", "с этого времени (по умолчанию — сейчас)")
-	f.StringVar(&to, "to", "", "до этого времени (по умолчанию — до unlock)")
+	f.StringVar(&from, "from", "", "с этого времени (по умолчанию – сейчас)")
+	f.StringVar(&to, "to", "", "до этого времени (по умолчанию – до unlock)")
 	return c
 }
 

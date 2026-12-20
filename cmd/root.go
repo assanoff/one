@@ -51,10 +51,10 @@ func NewRootCmd() *cobra.Command {
 
   X (git, XML-выгрузка) ──deploy──▶ X-dev ──release──▶ X-<дата>-<коммит>.cf ──▶ X, прод
 
-Проект — каталог git с XML-выгрузкой конфигурации; внутри него база
+Проект – каталог git с XML-выгрузкой конфигурации; внутри него база
 выбирается сама: X-dev для работы с конфигурацией, X для данных, X-prod для
 сверки с продом. Базу задают -b, .env проекта (ONE_IB_PATH) или файл
-настроек; файловые базы по соглашению лежат в <home>, проекты — в <conf>.
+настроек; файловые базы по соглашению лежат в <home>, проекты – в <conf>.
 Каталоги, которые никто не задал, one не придумывает: команда, которой
 нужен каталог, говорит, как его задать.`,
 		Example: `  one status                 что с проектом: git, X-dev, прод
@@ -77,7 +77,7 @@ func NewRootCmd() *cobra.Command {
 	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "только ошибки")
 	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации")
-	f.BoolVar(&a.json, "json", false, "данные в stdout — JSON, ошибки в stderr — JSON")
+	f.BoolVar(&a.json, "json", false, "данные в stdout – JSON, ошибки в stderr – JSON")
 	// --dry-run is the common name of --preview: it is taken too.
 	root.SetGlobalNormalizationFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
 		if name == "dry-run" {

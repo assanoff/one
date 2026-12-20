@@ -84,7 +84,7 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 func (s *Server) Run(ctx context.Context) error {
 	cert, err := tls.LoadX509KeyPair(s.cfg.Path(CertFile), s.cfg.Path(KeyFile))
 	if err != nil {
-		return fmt.Errorf("сертификат агента: %w — one agent init", err)
+		return fmt.Errorf("сертификат агента: %w – one agent init", err)
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.cfg.Listen)
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *Server) Run(ctx context.Context) error {
 // route is one address of the API: who may call it and what it does.
 type route struct {
 	method, path string
-	scope        string // "" — any key; "-" — no key
+	scope        string // "" – any key; "-" – no key
 	summary      string
 	h            func(w http.ResponseWriter, r *http.Request, u *User) error
 }
@@ -495,7 +495,7 @@ func (s *Server) listOps(w http.ResponseWriter, r *http.Request, u *User) error 
 }
 
 // visibleOps are the operations u sees in the state and of the base given
-// ("" — any).
+// ("" – any).
 func (s *Server) visibleOps(u *User, state, base string) []Op {
 	out := []Op{}
 	for _, op := range s.ops.snapshot(state, base) {
@@ -638,13 +638,13 @@ func decodeJSON(r *http.Request, v any) error {
 	dec.DisallowUnknownFields()
 	dec.UseNumber()
 	if err := dec.Decode(v); err != nil {
-		return errUsage("тело запроса — JSON: %v", err)
+		return errUsage("тело запроса – JSON: %v", err)
 	}
 	return nil
 }
 
 // AgentState is state.json: what one agent status shows of a running
-// agent without a key — the file is the agent's own, readable by the
+// agent without a key – the file is the agent's own, readable by the
 // server's administrators only.
 type AgentState struct {
 	PID     int                  `json:"pid"`

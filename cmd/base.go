@@ -42,8 +42,8 @@ func (a *app) fileBase(name string, kind config.Kind) (*config.Base, error) {
 		return nil, err
 	}
 	if b.File == "" {
-		return nil, config.Refused("%s — не файловая база (%s): one base работает только с файловыми, "+
-			"серверные — через агента", b.Name, b.Connection())
+		return nil, config.Refused("%s – не файловая база (%s): one base работает только с файловыми, "+
+			"серверные – через агента", b.Name, b.Connection())
 	}
 	return b, nil
 }
@@ -55,7 +55,7 @@ func (a *app) existing(name string, kind config.Kind) (*config.Base, error) {
 		return nil, err
 	}
 	if !ib.IsBase(b.File) {
-		return nil, config.NotFound("нет файловой базы %s (%s): проверьте имя — one base list", b.File, b.Source)
+		return nil, config.NotFound("нет файловой базы %s (%s): проверьте имя – one base list", b.File, b.Source)
 	}
 	return b, nil
 }
@@ -69,7 +69,7 @@ func (a *app) confirm(c *cobra.Command, yes bool, format string, args ...any) er
 	}
 	question := fmt.Sprintf(format, args...)
 	if !isTerminal(c.InOrStdin()) || !isTerminal(c.ErrOrStderr()) {
-		return usageError{fmt.Errorf("%s — подтвердите флагом --yes", question)}
+		return usageError{fmt.Errorf("%s – подтвердите флагом --yes", question)}
 	}
 	_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s [y/N] ", question)
 	answer, err := bufio.NewReader(c.InOrStdin()).ReadString('\n')
@@ -89,7 +89,7 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 		Use:   "create <имя|каталог>",
 		Short: "Новая файловая база: пустая, из .cf или из .dt",
 		Long: `Создаёт файловую базу (CREATEINFOBASE): пустую или, с --from, из файла
-конфигурации .cf или выгрузки .dt. Имя — база из настроек или по соглашению
+конфигурации .cf или выгрузки .dt. Имя – база из настроек или по соглашению
 (X-dev, X в каталоге баз), либо путь к каталогу. Каталог, где база уже есть,
 не трогает.`,
 		Example: `  one base create C:\Temp\try --from shop-20261215-123556-5634642.cf
@@ -128,7 +128,7 @@ func newBaseCopyCmd(a *app) *cobra.Command {
 		Use:   "copy <из> <в>",
 		Short: "Копия файловой базы",
 		Long: `Копирует файловую базу в каталог, где базы ещё нет. Копируется только
-1Cv8.1CD — сама база; журнал регистрации, индекс полнотекстового поиска и
+1Cv8.1CD – сама база; журнал регистрации, индекс полнотекстового поиска и
 кэши платформа заведёт заново. Открытую базу (Конфигуратор, клиент,
 COM-соединение) не копирует, и пока идёт копия, никто не может её открыть
 для записи.
@@ -152,7 +152,7 @@ COM-соединение) не копирует, и пока идёт копия
 				return err
 			}
 			if ib.IsBase(to.File) {
-				return config.Refused("в %s уже есть база — другой каталог или сначала one base rm", to.File)
+				return config.Refused("в %s уже есть база – другой каталог или сначала one base rm", to.File)
 			}
 			say(a, c, "Копия %s → %s", from.File, to.File)
 			if a.preview {
@@ -180,7 +180,7 @@ func newBaseRmCmd(a *app) *cobra.Command {
 		Short: "Удалить файловую базу (только роли dev и scratch)",
 		Long: `Удаляет файловую базу: файлы платформы в её каталоге (1Cv8.1CD, журнал,
 индексы) и сам каталог, если в нём больше ничего нет. Только базы с ролью
-dev (X-dev) или scratch — копии данных и рабочие не удаляет. Открытую базу
+dev (X-dev) или scratch – копии данных и рабочие не удаляет. Открытую базу
 не удаляет. Без терминала нужен --yes.`,
 		Example: `  one base rm shop-copy --yes
   one base rm shop-dev -n`,
@@ -195,7 +195,7 @@ dev (X-dev) или scratch — копии данных и рабочие не у
 				if role == "" {
 					role = "не указана"
 				}
-				return config.Refused("%s — роль %s: one удаляет только базы с ролью dev или scratch "+
+				return config.Refused("%s – роль %s: one удаляет только базы с ролью dev или scratch "+
 					"(для копии в Temp опишите её в %s с role: scratch)", b.Name, role, a.cfg.File)
 			}
 			if err := a.confirm(c, yes, "Удалить базу %s (%s)?", b.Name, b.File); err != nil {
@@ -225,9 +225,9 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "dump",
 		Short: "Выгрузка файловой базы в .dt",
-		Long: `Выгружает базу в файл .dt (/DumpIB). Без -b — база данных X проекта, без -o —
+		Long: `Выгружает базу в файл .dt (/DumpIB). Без -b – база данных X проекта, без -o –
 файл <база>-<дата>-<время>.dt в текущем каталоге. База с agent: в настройках
-выгружается на своём сервере агентом (право act, на проде — prod-act), .dt
+выгружается на своём сервере агентом (право act, на проде – prod-act), .dt
 скачивается; файловая база агента должна быть закрыта.`,
 		Example: `  one base dump -b shop-dev -o C:\Temp\shop-dev.dt
   one base dump -b shop -n`,
@@ -265,11 +265,11 @@ func newBaseRestoreCmd(a *app) *cobra.Command {
 		Use:   "restore <файл.dt>",
 		Short: "Загрузка .dt в файловую базу",
 		Long: `Загружает выгрузку .dt в файловую базу (/RestoreIB): её конфигурация, данные
-и пользователи заменяются содержимым файла. Нет базы — создаётся из файла.
-Без -b — база данных X проекта. Рабочие базы не меняет; поверх
+и пользователи заменяются содержимым файла. Нет базы – создаётся из файла.
+Без -b – база данных X проекта. Рабочие базы не меняет; поверх
 существующей базы без терминала нужен --yes.
 
-Копия рабочей базы — с её обменами и регламентными заданиями: прежде чем
+Копия рабочей базы – с её обменами и регламентными заданиями: прежде чем
 открывать её клиентом, переключите обмены на заглушки (например, one exec со
 своим кодом).`,
 		Example: `  one base restore C:\1C\backup\shop.dt -b C:\1C\bases\shop-copy
@@ -322,9 +322,9 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 		Use:   "open",
 		Short: "Открыть базу для человека: клиент или Конфигуратор",
 		Long: `Запускает 1С и не ждёт её: по умолчанию клиент в режиме, который задан в
-конфигурации; --thin — тонкий клиент, --thick — толстый клиент обычного
-приложения, --designer — Конфигуратор. Без -b — база X проекта, с
---designer — X-dev. Пользователь и пароль — из настроек базы. Рабочие базы
+конфигурации; --thin – тонкий клиент, --thick – толстый клиент обычного
+приложения, --designer – Конфигуратор. Без -b – база X проекта, с
+--designer – X-dev. Пользователь и пароль – из настроек базы. Рабочие базы
 не открывает.
 
 Клиент файловой базы сам выполняет регламентные задания; копия рабочих
@@ -344,7 +344,7 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 				return err
 			}
 			if b.Role == config.RoleProd {
-				return config.Refused("%s — рабочая база (role: prod): one её не открывает", b.Name)
+				return config.Refused("%s – рабочая база (role: prod): one её не открывает", b.Name)
 			}
 			r, cn, err := a.runnerConn(c, b, "")
 			if err != nil {

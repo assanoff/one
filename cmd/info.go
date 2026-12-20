@@ -41,7 +41,7 @@ func newBaseCmd(a *app) *cobra.Command {
 		Use:   "list",
 		Short: "Базы, с которыми работает one",
 		Long: `Базы из настроек и базы проектов по соглашениям (X-dev, X). Пароли не
-показываются — только откуда они берутся (env:, file:, .env проекта).`,
+показываются – только откуда они берутся (env:, file:, .env проекта).`,
 		Example: `  one base list
   one base list --json`,
 		Args: args(cobra.NoArgs),
@@ -157,9 +157,9 @@ func newPlatformCOMCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "com",
 		Short: "Какой COM-коннектор зарегистрирован; как зарегистрировать другой",
-		Long: `Команды с данными (query, exec, mcp serve…) работают через COM-коннектор —
+		Long: `Команды с данными (query, exec, mcp serve…) работают через COM-коннектор –
 comcntr.dll платформы. Windows знает его, только когда он зарегистрирован, и
-всегда один: побеждает последний regsvr32. Регистрировать — коннектор той
+всегда один: побеждает последний regsvr32. Регистрировать – коннектор той
 версии, которой открывается база, из PowerShell от имени администратора.
 Команда печатает готовые строки regsvr32 для всех установленных версий.`,
 		Example: `  one platform com
@@ -210,7 +210,7 @@ func newConfigCmd(a *app) *cobra.Command {
 	view := &cobra.Command{
 		Use:   "view",
 		Short: "Действующие настройки: файл, ONE_* и флаги вместе",
-		Long: `Порядок: флаги > переменные ONE_<КЛЮЧ> > файл настроек > умолчание. Файл —
+		Long: `Порядок: флаги > переменные ONE_<КЛЮЧ> > файл настроек > умолчание. Файл –
 --config, $ONE_CONFIG или ~/.config/one/config.yaml.
 
   home       каталог файловых баз X-dev и X           ONE_HOME       нет умолчания

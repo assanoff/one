@@ -99,8 +99,8 @@ func (c *Conn) loop() {
 	}
 }
 
-// coInitialize enters a single-threaded apartment. S_FALSE — COM was
-// already initialized on this thread — is no error, and still wants its
+// coInitialize enters a single-threaded apartment. S_FALSE – COM was
+// already initialized on this thread – is no error, and still wants its
 // CoUninitialize.
 func coInitialize() error {
 	err := ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED)
@@ -174,7 +174,7 @@ func (c *Conn) connect() error {
 	c.log.Debug("подключение", "база", base)
 	unk, err := oleutil.CreateObject(ProgID)
 	if err != nil {
-		return fmt.Errorf("%s: %w — COM-коннектор не зарегистрирован? (one platform com)", ProgID, err)
+		return fmt.Errorf("%s: %w – COM-коннектор не зарегистрирован? (one platform com)", ProgID, err)
 	}
 	defer unk.Release()
 	connector, err := unk.QueryInterface(ole.IID_IDispatch)

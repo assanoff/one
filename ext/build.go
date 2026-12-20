@@ -49,8 +49,8 @@ type Built struct {
 
 // Build writes the extension in o.Src, made for the configuration in
 // o.Target, into o.Out. An extension repeats a few properties of the
-// configuration it extends — its run mode and interface compatibility
-// mode, the UUIDs of the objects it borrows — and may not have a
+// configuration it extends – its run mode and interface compatibility
+// mode, the UUIDs of the objects it borrows – and may not have a
 // compatibility mode above the configuration's; everything else, the UUIDs
 // of its own objects included, stays as in the source, so a role given to
 // users survives a rebuild.
@@ -85,7 +85,7 @@ func Build(o BuildOptions) (*Built, error) {
 	}
 	if b.Legacy && len(ext.services) > 0 && len(o.Users)+len(o.Roles) == 0 && !o.Open {
 		return nil, config.Refused("%s в режиме совместимости %s: ролей в расширении тогда быть не может, "+
-			"и HTTP-сервисы будут открыты любому пользователю базы — укажите --users и/или --roles, "+
+			"и HTTP-сервисы будут открыты любому пользователю базы – укажите --users и/или --roles, "+
 			"кому можно, или --open, чтобы разрешить всем", target.name, compat)
 	}
 	// Every borrowed object must be in the configuration; a role may be
@@ -390,7 +390,7 @@ func replaceOut(out string) error {
 	if len(entries) > 0 {
 		cfg, err := read(filepath.Join(out, "Configuration.xml"))
 		if err != nil || !adopted.MatchString(cfg) {
-			return config.Refused("%s не пуст и не сборка расширения — укажите другой каталог -o", out)
+			return config.Refused("%s не пуст и не сборка расширения – укажите другой каталог -o", out)
 		}
 	}
 	return os.RemoveAll(out)

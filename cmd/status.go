@@ -48,10 +48,10 @@ func newStatusCmd(a *app) *cobra.Command {
 		Short: "Что с проектами: git, X-dev = рабочее дерево, прод = HEAD",
 		Long: `Для каждого проекта: коммит HEAD и незакоммиченные изменения; какие файлы
 изменились после прошлой загрузки в X-dev (по времени файлов: что меняли в
-базе мимо one, видит one deploy — он выгружает базу и сверяет); итог
+базе мимо one, видит one deploy – он выгружает базу и сверяет); итог
 последней сверки с продом (one pull) и не обновился ли с тех пор .cf прода.
 Ничего не запускает и не меняет.
-Без проектов — проект текущего каталога, вне проекта — все.`,
+Без проектов – проект текущего каталога, вне проекта – все.`,
 		Example: `  one status                  текущий проект или все
   one status shop crm
   one status --all --json`,
@@ -145,9 +145,9 @@ func printStatus(w io.Writer, s projectStatus) {
 	}
 	switch {
 	case s.Dev.Synced:
-		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; мимо one — увидит one deploy)\n", s.Dev.Base)
+		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; мимо one – увидит one deploy)\n", s.Dev.Base)
 	case s.Dev.Full != "":
-		_, _ = fmt.Fprintf(w, "    %s: %s — one deploy сверит базу с рабочим деревом\n", s.Dev.Base, s.Dev.Full)
+		_, _ = fmt.Fprintf(w, "    %s: %s – one deploy сверит базу с рабочим деревом\n", s.Dev.Base, s.Dev.Full)
 	default:
 		_, _ = fmt.Fprintf(w, "    %s: загрузить объектов %d (one deploy): %s\n",
 			s.Dev.Base, len(s.Dev.Objects), strings.Join(s.Dev.Objects, ", "))
@@ -173,7 +173,7 @@ func printStatus(w io.Writer, s projectStatus) {
 				parts = append(parts, fmt.Sprintf("%s %d", kv.name, kv.n))
 			}
 		}
-		_, _ = fmt.Fprintf(w, "    прод (%s): файлов — %s (one pull)\n", r.CFDate, strings.Join(parts, ", "))
+		_, _ = fmt.Fprintf(w, "    прод (%s): файлов – %s (one pull)\n", r.CFDate, strings.Join(parts, ", "))
 	}
 	if s.Prod.Stale {
 		_, _ = fmt.Fprintln(w, "    .cf прода новее сверки: one pull")

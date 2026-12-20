@@ -31,13 +31,13 @@ func newMCPServeCmd(a *app) *cobra.Command {
 		Use:   "serve",
 		Short: "Данные базы для ИИ-агента по MCP (stdio)",
 		Long: `MCP-сервер по stdin/stdout: клиент (Claude Code) запускает его сам. Инструменты
-info, query, metadata, describe — те же, что у агента (/mcp/<база>), с теми же
-аргументами и ответами; с --write — ещё write (изменить, создать, провести
-объект — насколько позволяют права пользователя 1С).
+info, query, metadata, describe – те же, что у агента (/mcp/<база>), с теми же
+аргументами и ответами; с --write – ещё write (изменить, создать, провести
+объект – насколько позволяют права пользователя 1С).
 
 Соединение с базой открывается при первом вызове и закрывается после
 --idle-close без вызовов (сеанс 1С не висит в базе), при следующем вызове
-открывается снова. Запросы и записи пишутся в stderr — его хранит клиент.
+открывается снова. Запросы и записи пишутся в stderr – его хранит клиент.
 
 В .mcp.json:
   "shop": {"type": "stdio", "command": "one", "args": ["mcp", "serve", "-b", "shop"]}
@@ -87,6 +87,6 @@ info, query, metadata, describe — те же, что у агента (/mcp/<б�
 	f := c.Flags()
 	f.BoolVar(&write, "write", false, "инструмент write: изменять, создавать, проводить объекты (не на проде)")
 	f.IntVar(&limit, "limit", mcpserver.DefaultLimit, "строк в ответе query, если запрос не просит другого")
-	f.DurationVar(&idle, "idle-close", 5*time.Minute, "закрыть соединение после стольких минут без вызовов (0 — держать)")
+	f.DurationVar(&idle, "idle-close", 5*time.Minute, "закрыть соединение после стольких минут без вызовов (0 – держать)")
 	return c
 }

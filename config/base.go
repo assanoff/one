@@ -77,11 +77,11 @@ func (b *Base) Connection() string {
 func (b *Base) Writable(allowProd bool) error {
 	switch {
 	case b.Agent != nil:
-		return Refused("%s — база через агента %s: эта команда через агента не работает", b.Name, b.Agent.Name)
+		return Refused("%s – база через агента %s: эта команда через агента не работает", b.Name, b.Agent.Name)
 	case b.CF != "":
-		return Refused("%s — файл .cf, а не база, в него ничего не загружается", b.Name)
+		return Refused("%s – файл .cf, а не база, в него ничего не загружается", b.Name)
 	case b.Role == RoleProd && !allowProd:
-		return Refused("%s — рабочая база (role: prod), а команда её изменит", b.Name)
+		return Refused("%s – рабочая база (role: prod), а команда её изменит", b.Name)
 	}
 	return nil
 }
@@ -161,7 +161,7 @@ func fileSecret(path string) (string, error) {
 		s = string(data)
 	}
 	if !utf8.ValidString(s) {
-		return "", fmt.Errorf("пароль: файл %s не в UTF-8 — сохраните его в UTF-8 "+
+		return "", fmt.Errorf("пароль: файл %s не в UTF-8 – сохраните его в UTF-8 "+
 			"(Блокнот: «Сохранить как», UTF-8; PowerShell: Set-Content -Encoding utf8)", path)
 	}
 	s = strings.TrimRight(s, " \t\r\n")
@@ -226,7 +226,7 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 			return nil, err
 		}
 		if p == nil {
-			return nil, NotFound("база не указана, а текущий каталог не в проекте — " +
+			return nil, NotFound("база не указана, а текущий каталог не в проекте – " +
 				"укажите -b <база> или перейдите в каталог проекта (git с XML-выгрузкой конфигурации)")
 		}
 		return c.BaseOf(p, kind)
@@ -314,7 +314,7 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 		return b, nil
 	}
 	if kind == KindProd {
-		return nil, NotFound("база %s не описана в %s — рабочие базы задаются только явно",
+		return nil, NotFound("база %s не описана в %s – рабочие базы задаются только явно",
 			name, c.where())
 	}
 	b := &Base{Name: name, Project: p.Name, Role: RoleData}
@@ -330,7 +330,7 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 		if kind == KindDev {
 			env = ", ONE_IB_PATH в .env проекта"
 		}
-		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов) — "+
+		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов) – "+
 			"укажите -b <база>, опишите %s в bases%s или задайте home: ONE_HOME или home в %s",
 			name, name, env, c.where())}
 	}
@@ -357,7 +357,7 @@ func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
 	if s.Agent != "" {
 		a, ok := c.Agents[s.Agent]
 		if !ok {
-			return nil, NotFound("база %s: агент %s не описан в agents — one agent trust %s https://сервер:3230",
+			return nil, NotFound("база %s: агент %s не описан в agents – one agent trust %s https://сервер:3230",
 				name, s.Agent, s.Agent)
 		}
 		b.Agent = &Agent{Name: s.Agent, URL: a.URL, Fingerprint: a.Fingerprint, Key: SecretRef(a.Key)}

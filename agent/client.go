@@ -210,7 +210,7 @@ func (b *RemoteBase) Describe(ctx context.Context, name string) (*data.MetaObjec
 
 // Write is refused: through the agent one only reads.
 func (b *RemoteBase) Write(context.Context, data.WriteRequest) (*data.WriteResult, error) {
-	return nil, config.Refused("база %s — через агента %s: только чтение", b.name, b.c.name)
+	return nil, config.Refused("база %s – через агента %s: только чтение", b.name, b.c.name)
 }
 
 // Sessions are the cluster's sessions in base; in every server base of the

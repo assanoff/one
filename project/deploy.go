@@ -238,7 +238,7 @@ func (p *Project) load(ctx context.Context, args []string) error {
 	_, err := p.Runner.Designer(ctx, p.Conn, "load", append(args, "-updateConfigDumpInfo")...)
 	if err != nil {
 		err = fmt.Errorf("загрузка не выполнена: %w. Конфигуратор базы должен быть закрыт; "+
-			"если дело в частичной загрузке — повторите с --full", err)
+			"если дело в частичной загрузке – повторите с --full", err)
 	} else {
 		err = p.SaveState()
 	}

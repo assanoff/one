@@ -59,7 +59,7 @@ func (c *Conn) Write(ctx context.Context, in WriteRequest) (*WriteResult, error)
 
 func (s *session) write(in WriteRequest) (*WriteResult, error) {
 	if (in.Ref == nil) == (in.Create == "") {
-		return nil, errors.New(`нужно одно из двух: "ref" — изменить объект, "create" — создать`)
+		return nil, errors.New(`нужно одно из двух: "ref" – изменить объект, "create" – создать`)
 	}
 	var own owned
 	defer own.release()
@@ -124,7 +124,7 @@ func (s *session) objectOf(r Ref, own *owned) (*ole.IDispatch, error) {
 	}
 	ref, ok := p.(*ole.IDispatch)
 	if !ok {
-		return nil, fmt.Errorf("%s %s — не ссылка", r.Type, r.ID)
+		return nil, fmt.Errorf("%s %s – не ссылка", r.Type, r.ID)
 	}
 	obj, err := callObj(ref, "GetObject")
 	if err != nil {

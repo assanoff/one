@@ -51,7 +51,7 @@ func (s *Server) rac() (*cluster.Client, error) {
 }
 
 func fileBase(b *Base) error {
-	return config.Refused("%s — файловая база: кластера у неё нет", b.Name)
+	return config.Refused("%s – файловая база: кластера у неё нет", b.Name)
 }
 
 // account is who runs the Designer and changes the base's settings in the
@@ -417,7 +417,7 @@ func describeLock(l cluster.Lock) string {
 	if l.Code != "" {
 		parts = append(parts, "с кодом разрешения (/UC) входить можно")
 	} else {
-		parts = append(parts, "кода разрешения нет: не войдёт никто, снять — unlock")
+		parts = append(parts, "кода разрешения нет: не войдёт никто, снять – unlock")
 	}
 	switch {
 	case !l.From.IsZero() && !l.To.IsZero():

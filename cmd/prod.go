@@ -94,7 +94,7 @@ func (a *app) projects(names []string, all, fallbackAll bool) ([]*config.Project
 			if a.cfg.Conf != "" {
 				where = "в " + a.cfg.Conf
 			}
-			return nil, config.NotFound("нет проекта %s %s — развернуть его из прода: one init %s", n, where, n)
+			return nil, config.NotFound("нет проекта %s %s – развернуть его из прода: one init %s", n, where, n)
 		}
 		ps = append(ps, cp)
 	}
@@ -106,21 +106,21 @@ func newInitCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "init <проект>...",
 		Short: "Разворачивает проекты из .cf прода: X-dev, X, <conf>\\X, первый коммит",
-		Long: `.cf прода проекта X — cf проекта X в файле настроек (путь или имя в
+		Long: `.cf прода проекта X – cf проекта X в файле настроек (путь или имя в
 prod-dir), иначе X.cf в prod-dir (--prod-dir, ONE_PROD_DIR или prod-dir в
-файле настроек). Проект создаётся в <conf>\X, базы — в <home>. Для каждого:
+файле настроек). Проект создаётся в <conf>\X, базы – в <home>. Для каждого:
 
   1. файловые базы X-dev и X, если их нет;
   2. .cf прода копируется в <conf>\X\.one\prod и загружается в X-dev
      (из .cf, не из XML: права ролей не расширяются), обновляется БД;
-  3. X — копия только что развёрнутой X-dev, пустая база под копию данных
+  3. X – копия только что развёрнутой X-dev, пустая база под копию данных
      прода; существующая X не трогается никогда;
   4. git init, .gitignore, .gitattributes, полная выгрузка X-dev;
   5. первый коммит «init: prod <дата> (<файл>.cf)», если не --no-commit.
 
 Прерванная инициализация продолжается с того места, где остановилась; после
 --no-commit повторный запуск делает только коммит. Проект, где уже есть
-коммиты, init не трогает: сверка с продом — one pull.`,
+коммиты, init не трогает: сверка с продом – one pull.`,
 		Example: `  one init shop crm                      развернуть shop и crm из shop.cf и crm.cf
   one init shop --prod-dir C:\1C\prod    .cf прода из этого каталога
   one init --no-commit shop              всё, кроме коммита
@@ -160,7 +160,7 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 		return err
 	}
 	if head != "" {
-		return config.Refused("%s уже развёрнут (%s) — сверка с продом: one pull %s", cp.Name, cp.Dir, cp.Name)
+		return config.Refused("%s уже развёрнут (%s) – сверка с продом: one pull %s", cp.Name, cp.Dir, cp.Name)
 	}
 	j, err := a.job(c, cp, src)
 	if err != nil {
@@ -194,13 +194,13 @@ func newPullCmd(a *app) *cobra.Command {
   у нас, ещё не на проде     коммиты после выпущенного;
   порядок строк и отступы    так платформа пишет .cf, это не правка.
 
-Патч правок прода — .one\prod\prod.diff. Если .cf не менялся с прошлой
+Патч правок прода – .one\prod\prod.diff. Если .cf не менялся с прошлой
 сверки, сверка идёт по прошлой выгрузке. С -n отчёт есть только тогда: он
 читает прошлую выгрузку и ничего не пишет; --apply -n показывает шаги.
 
 --apply переносит правки прода в рабочее дерево и в X-dev, без коммита:
 его делаете вы после git diff. Только при чистом дереве и без конфликтов.
-Без проектов — проект текущего каталога.`,
+Без проектов – проект текущего каталога.`,
 		Example: `  one pull                    сверить текущий проект с продом
   one pull --all --json       все проекты, отчёт в JSON
   one pull --apply shop       перенести правки прода shop в рабочее дерево`,
@@ -244,7 +244,7 @@ func (a *app) pullOne(c *cobra.Command, cp *config.Project, apply bool) (*prod.R
 		return nil, err
 	}
 	if head == "" {
-		return nil, config.Refused("в %s нет коммитов — развернуть: one init %s", cp.Dir, cp.Name)
+		return nil, config.Refused("в %s нет коммитов – развернуть: one init %s", cp.Dir, cp.Name)
 	}
 	src, err := a.source(cp)
 	if err != nil {
@@ -268,7 +268,7 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 	if r.BaseIsHead {
 		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к HEAD: %s\n", r.Project, s.Name, r.CF, r.CFDate, r.Base)
 	} else {
-		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к %s — коммитов после него ещё нет %s\n",
+		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к %s – коммитов после него ещё нет %s\n",
 			r.Project, s.Name, r.CF, r.CFDate, r.Base, s.In)
 	}
 	if r.Same() {
@@ -281,9 +281,9 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 	}
 	printObjects(w, s.In+", нет в git", r.Prod)
 	if len(r.Old) > 0 {
-		_, _ = fmt.Fprintf(w, "    %s СТАРАЯ версия — наша правка там пропала (файлов: %d):\n", s.In, len(r.Old))
+		_, _ = fmt.Fprintf(w, "    %s СТАРАЯ версия – наша правка там пропала (файлов: %d):\n", s.In, len(r.Old))
 		for _, o := range r.Old {
-			_, _ = fmt.Fprintf(w, "      %s — как в %s\n", o.Path, o.Commit)
+			_, _ = fmt.Fprintf(w, "      %s – как в %s\n", o.Path, o.Commit)
 		}
 	}
 	printObjects(w, "конфликт: правили и у нас, и "+s.In, r.Conflicts)

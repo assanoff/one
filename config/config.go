@@ -140,7 +140,7 @@ func (a *AgentSpec) check() error {
 	case a.Fingerprint == "":
 		return errors.New("нет fingerprint: one agent trust сверит и запишет его")
 	case !IsSecretRef(a.Key):
-		return errors.New("key — только ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")
+		return errors.New("key – только ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")
 	}
 	return nil
 }
@@ -148,7 +148,7 @@ func (a *AgentSpec) check() error {
 func (b *BaseSpec) check() error {
 	switch {
 	case b.Agent != "" && b.File != "":
-		return errors.New("agent и file вместе: через агента — базы на его сервере")
+		return errors.New("agent и file вместе: через агента – базы на его сервере")
 	case b.File != "" && (b.Server != "" || b.Ref != ""):
 		return errors.New("file и server/ref вместе: база либо файловая, либо серверная")
 	case b.Agent == "" && b.File == "" && (b.Server == "") != (b.Ref == ""):
@@ -161,7 +161,7 @@ func (b *BaseSpec) check() error {
 	}
 	p := b.Password
 	if p != "" && !IsSecretRef(p) {
-		return errors.New("password — только ссылка env:ИМЯ или file:ПУТЬ, не сам пароль")
+		return errors.New("password – только ссылка env:ИМЯ или file:ПУТЬ, не сам пароль")
 	}
 	return nil
 }

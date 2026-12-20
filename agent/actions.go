@@ -103,7 +103,7 @@ func (s *Server) takeBase(ctx context.Context, op *Op) (platform.Conn, func(), e
 		case errors.Is(err, fs.ErrNotExist):
 			err = config.NotFound("нет файловой базы %s (%s)", b.Name, b.File)
 		case err == nil && open:
-			err = config.Refused("база %s открыта — Конфигуратором, клиентом или COM-соединением: "+
+			err = config.Refused("база %s открыта – Конфигуратором, клиентом или COM-соединением: "+
 				"закройте её и повторите", b.Name)
 		}
 		if err != nil {
@@ -249,7 +249,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 
 // uploadOp is the operation a file of that name is uploaded for: a .cf is
 // push's (and cfg.load's, which takes less), a processor or report
-// enterprise.run's; "" — none.
+// enterprise.run's; "" – none.
 func uploadOp(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".cf":
@@ -351,7 +351,7 @@ func parsePush(s *Server, req OpRequest) (any, error) {
 	case "", "load":
 		p.mode = "load"
 		if len(p.objects) > 0 {
-			return nil, errUsage("objects — только с mode: merge")
+			return nil, errUsage("objects – только с mode: merge")
 		}
 	case "merge":
 		if len(p.objects) == 0 {
@@ -436,7 +436,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	}
 	say(op, "обновление конфигурации базы данных")
 	if _, err := r.Designer(ctx, conn, "push-update", "/UpdateDBCfg"); err != nil {
-		return fmt.Errorf("конфигурация базы данных не обновлена (бэкап — %s): %w", res.Backup, err)
+		return fmt.Errorf("конфигурация базы данных не обновлена (бэкап – %s): %w", res.Backup, err)
 	}
 	name := fmt.Sprintf("%s-%s-after-push.cf", op.Base, at)
 	say(op, "конфигурация после доставки, для сверки с git: %s", name)
@@ -482,11 +482,11 @@ func (s *Server) clearBase(ctx context.Context, op *Op, b *Base, a pushArgs, res
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		if err := c.Restore(rctx, ib, auth, was); err != nil {
-			say(op, "запрет входа не снят: %v — снимите: one cluster unlock -b %s --jobs", err, b.Name)
+			say(op, "запрет входа не снят: %v – снимите: one cluster unlock -b %s --jobs", err, b.Name)
 			return
 		}
 		if was.SessionsDeny {
-			say(op, "запрет входа — как был до доставки")
+			say(op, "запрет входа – как был до доставки")
 		} else {
 			say(op, "вход снова разрешён")
 		}
@@ -506,7 +506,7 @@ func (s *Server) clearBase(ctx context.Context, op *Op, b *Base, a pushArgs, res
 		for _, x := range t.Left {
 			_, _ = fmt.Fprintf(op.log, "остался: %s\n", sessionLine(x))
 		}
-		return restore, config.Refused("сеансов осталось %d — доставка не начата, база не тронута", len(t.Left))
+		return restore, config.Refused("сеансов осталось %d – доставка не начата, база не тронута", len(t.Left))
 	}
 	return restore, nil
 }
@@ -528,7 +528,7 @@ func (s *Server) waitLeave(ctx context.Context, op *Op, c *cluster.Client, ib st
 			say(op, "пользователей в базе нет")
 			return nil
 		case left <= 0:
-			say(op, "сеансов: %d — время вышло, завершаю", len(ss))
+			say(op, "сеансов: %d – время вышло, завершаю", len(ss))
 			return nil
 		case said != len(ss):
 			say(op, "сеансов: %d, жду до %s", len(ss), end.Format("15:04:05"))
@@ -552,7 +552,7 @@ func (s *Server) mergeObjects(ctx context.Context, op *Op, r *platform.Runner, c
 	src, dump := filepath.Join(work, "src"), filepath.Join(work, "files")
 	say(op, "объекты из %s: %s", a.name, strings.Join(a.objects, ", "))
 	if r.Preview {
-		say(op, "%s — во временную базу, объекты из неё — в файлы, файлы — в базу частичной загрузкой", a.name)
+		say(op, "%s – во временную базу, объекты из неё – в файлы, файлы – в базу частичной загрузкой", a.name)
 		return nil
 	}
 	if err := ib.Create(ctx, r, src, a.path); err != nil {

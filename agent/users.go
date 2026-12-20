@@ -198,7 +198,7 @@ func (s *Users) Add(ctx context.Context, name string, scopes, bases []string, ex
 	key := newKey()
 	err := s.change(ctx, func(users map[string]*User) error {
 		if _, ok := users[name]; ok {
-			return config.Refused("пользователь %s уже есть: one agent user rotate %s — новый ключ", name, name)
+			return config.Refused("пользователь %s уже есть: one agent user rotate %s – новый ключ", name, name)
 		}
 		users[name] = &User{
 			Key: hashKey(key), Scopes: scopes, Bases: bases,

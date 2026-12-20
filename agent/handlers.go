@@ -475,8 +475,8 @@ func withUser(ctx context.Context, u *User) context.Context {
 	return context.WithValue(ctx, userKey{}, u)
 }
 
-// mcpServer is the MCP server of a request: /mcp/{base} — the data tools
-// of mcpserver over that base; /mcp — the agent's own lists.
+// mcpServer is the MCP server of a request: /mcp/{base} – the data tools
+// of mcpserver over that base; /mcp – the agent's own lists.
 func (s *Server) mcpServer(r *http.Request) *mcp.Server {
 	u, _ := r.Context().Value(userKey{}).(*User)
 	if name := r.PathValue("base"); name != "" {

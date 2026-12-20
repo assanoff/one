@@ -94,7 +94,7 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		return nil, err
 	}
 	if cp == nil && need {
-		return nil, config.NotFound("текущий каталог не в проекте — перейдите в каталог проекта (%s\\<проект>) "+
+		return nil, config.NotFound("текущий каталог не в проекте – перейдите в каталог проекта (%s\\<проект>) "+
 			"или укажите его: one -C <каталог> %s", a.cfg.Conf, c.Name())
 	}
 	var b *config.Base
@@ -110,12 +110,12 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		return nil, err
 	}
 	if b.Agent != nil {
-		return nil, config.Refused("%s — база через агента %s: %s через агента не работает "+
+		return nil, config.Refused("%s – база через агента %s: %s через агента не работает "+
 			"(через агента: query, metadata, describe, mcp serve, exec, call, run, cfg dump, cfg load, "+
 			"base dump, push, cluster)", b.Name, b.Agent.Name, c.CommandPath())
 	}
 	if b.CF != "" {
-		return nil, config.Refused("%s — файл .cf, а команде нужна база", b.Name)
+		return nil, config.Refused("%s – файл .cf, а команде нужна база", b.Name)
 	}
 	if b.File != "" && !a.preview && !ib.IsBase(b.File) {
 		return nil, config.NotFound("нет файловой базы %s (%s)", b.File, b.Source)
@@ -127,7 +127,7 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 	return a.newProject(c, b, root, name)
 }
 
-// newProject is the project named name in the folder root ("" — no
+// newProject is the project named name in the folder root ("" – no
 // folder, the logs then go to the state folder) that works on the base.
 func (a *app) newProject(c *cobra.Command, b *config.Base, root, name string) (*project.Project, error) {
 	p := &project.Project{

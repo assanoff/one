@@ -44,7 +44,7 @@ func Find(dir, name string) (Source, error) {
 	if st, err := os.Stat(p); err == nil && !st.IsDir() {
 		return Source{Path: p}, nil
 	}
-	return Source{}, config.NotFound("нет %s (prod-dir); файл с другим именем — cf проекта "+
+	return Source{}, config.NotFound("нет %s (prod-dir); файл с другим именем – cf проекта "+
 		"в файле настроек (projects: {%s: {cf: <файл>.cf}})", p, name)
 }
 

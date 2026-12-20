@@ -52,7 +52,7 @@ func (c *Conn) Exec(ctx context.Context, epf, code string, params map[string]any
 func CheckNames(params map[string]any) error {
 	for _, name := range slices.Sorted(maps.Keys(params)) {
 		if !isName(name) {
-			return fmt.Errorf("параметр %q: имя — буквы, цифры и _, не с цифры", name)
+			return fmt.Errorf("параметр %q: имя – буквы, цифры и _, не с цифры", name)
 		}
 	}
 	return nil
@@ -147,7 +147,7 @@ func (s *session) rollback() (bool, error) {
 	}
 	if !active {
 		return false, errors.New("транзакцию завершил сам код (ЗафиксироватьТранзакцию или ОтменитьТранзакцию): " +
-			"откатились ли его изменения, one не знает — проверьте данные")
+			"откатились ли его изменения, one не знает – проверьте данные")
 	}
 	if _, err := callStr(s.conn, "RollbackTransaction"); err != nil {
 		return false, fmt.Errorf("откат не удался: %w", err)
@@ -222,7 +222,7 @@ func (s *session) call(out *ExecResult, parts []string, args []any) error {
 	for i, p := range parts[:len(parts)-1] {
 		o, err := getObj(obj, p)
 		if unknownName(err) {
-			return config.NotFound("%s: нет во внешнем соединении — у общего модуля должен стоять флаг "+
+			return config.NotFound("%s: нет во внешнем соединении – у общего модуля должен стоять флаг "+
 				"«Внешнее соединение»", strings.Join(parts[:i+1], "."))
 		}
 		if err != nil {

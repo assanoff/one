@@ -285,7 +285,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 		return nil
 	}
 	if len(r.Conflicts) > 0 {
-		return config.Refused("--apply: есть конфликты (%d) — разберите их по %s",
+		return config.Refused("--apply: есть конфликты (%d) – разберите их по %s",
 			len(r.Conflicts), j.dir("prod.diff"))
 	}
 	dirty, err := p.Dirty(ctx, ".", ":(exclude)ConfigDumpInfo.xml")
@@ -293,7 +293,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 		return err
 	}
 	if len(dirty) > 0 {
-		return config.Refused("--apply: есть незакоммиченные изменения — закоммитьте или уберите их:\n    %s",
+		return config.Refused("--apply: есть незакоммиченные изменения – закоммитьте или уберите их:\n    %s",
 			strings.Join(dirty, "\n    "))
 	}
 	if len(r.Ours) == 0 && len(r.Old) == 0 {

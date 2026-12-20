@@ -89,7 +89,7 @@ func (p *Project) Release(ctx context.Context, o ReleaseOptions) (string, error)
 			if err := p.ForgetState(); err != nil {
 				return "", err
 			}
-			return "", fmt.Errorf("выпуск не равен %s и после дозагрузки — .cf не выпущен (файлов: %d):\n%s\n"+
+			return "", fmt.Errorf("выпуск не равен %s и после дозагрузки – .cf не выпущен (файлов: %d):\n%s\n"+
 				"следующая загрузка в %s будет полной: повторите one release",
 				commit, len(missing), firstLines(missing, 20), p.Base.Name)
 		}
@@ -184,7 +184,7 @@ func (p *Project) VerifyRoles(ctx context.Context) error {
 		}
 	}
 	if len(diffs) > 0 {
-		return refused("права ролей в базе не совпадают с git (%d) — .cf не выпущен:\n%s\n"+
+		return refused("права ролей в базе не совпадают с git (%d) – .cf не выпущен:\n%s\n"+
 			"обычно это полная загрузка из XML: загрузите в базу .cf рабочей базы "+
 			"(one cfg load <файл.cf>) и выполните one cfg export", len(diffs), firstLines(diffs, 20))
 	}

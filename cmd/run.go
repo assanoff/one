@@ -50,26 +50,26 @@ func newRunCmd(a *app) *cobra.Command {
 	var o runOpts
 	c := &cobra.Command{
 		Use:   "run (--command <строка> | --execute <файл.epf>)",
-		Short: "Пакетный запуск клиента 1С: /C или /Execute; вывод и код — из /Out",
+		Short: "Пакетный запуск клиента 1С: /C или /Execute; вывод и код – из /Out",
 		Long: `Запускает клиент 1С (1cv8 ENTERPRISE) без окон запуска: --command передаёт
-строку параметра запуска (/C, в коде — ПараметрЗапуска), --execute открывает
+строку параметра запуска (/C, в коде – ПараметрЗапуска), --execute открывает
 внешнюю обработку или отчёт (/Execute). Что код сообщил через Сообщить(),
-клиент пишет в /Out, а one печатает это в stdout; код 1 — если клиент
+клиент пишет в /Out, а one печатает это в stdout; код 1 – если клиент
 завершился с ошибкой или не уложился в --timeout.
 
 Код должен сам завершить работу клиента (ЗавершитьРаботуСистемы(Ложь)). Иначе,
 как и когда клиенту понадобилось окно (ошибка кода, вопрос, предупреждение),
 клиент ждёт, пока его не остановит --timeout (по умолчанию 2h): задавайте
 --timeout по длительности работы. Окно входа (нет пользователя или пароля)
-клиент не открывает, а завершается, и в /Out — «` + platform.NoWindows + `».
+клиент не открывает, а завершается, и в /Out – «` + platform.NoWindows + `».
 
 Регламентные задания клиент файловой базы не выполняет (/AllowExecuteScheduledJobs
--Off), --jobs их разрешает. Без -b — база X проекта. Рабочие базы (role: prod) и
-серверные базы без роли — отказ.
+-Off), --jobs их разрешает. Без -b – база X проекта. Рабочие базы (role: prod) и
+серверные базы без роли – отказ.
 
 База через агента (agent: в настройках): клиента запускает агент на сервере
 (операция enterprise.run, ключу нужно право act), обработка --execute уходит на
-агента. Рабочую базу — только с --allow-prod, а агенту нужны prod-act и
+агента. Рабочую базу – только с --allow-prod, а агенту нужны prod-act и
 allow-prod-writes.`,
 		Example: `  # обработчики обновления после one deploy --update-db (конфигурации на БСП)
   one run -b shop --command "ЗапуститьОбновлениеИнформационнойБазы;ЗавершитьРаботуСистемы"
@@ -100,7 +100,7 @@ allow-prod-writes.`,
 				return a.agentRun(c, b, o)
 			}
 			if o.allowProd {
-				return usageError{errors.New("--allow-prod — только для базы через агента")}
+				return usageError{errors.New("--allow-prod – только для базы через агента")}
 			}
 			if err := a.dataCheck(b, true); err != nil {
 				return err
@@ -123,7 +123,7 @@ allow-prod-writes.`,
 	f.StringVar(&o.execute, "execute", "", "внешняя обработка или отчёт (/Execute)")
 	f.BoolVar(&o.jobs, "jobs", false, "разрешить клиенту выполнять регламентные задания")
 	f.BoolVar(&o.thick, "thick", false, "толстый клиент, обычное приложение")
-	f.BoolVar(&o.allowProd, "allow-prod", false, "базе через агента — и рабочей (нужны prod-act и allow-prod-writes)")
+	f.BoolVar(&o.allowProd, "allow-prod", false, "базе через агента – и рабочей (нужны prod-act и allow-prod-writes)")
 	return c
 }
 
@@ -140,8 +140,8 @@ func (a *app) printRun(c *cobra.Command, out *platform.RunResult, err error) err
 		}
 	}
 	if err != nil && strings.Contains(strings.Join(out.Messages, "\n"), platform.NoWindows) {
-		err = fmt.Errorf("%w — клиенту понадобилось окно: проверьте пользователя и пароль базы, "+
-			"а код — что он не задаёт вопросов", err)
+		err = fmt.Errorf("%w – клиенту понадобилось окно: проверьте пользователя и пароль базы, "+
+			"а код – что он не задаёт вопросов", err)
 	}
 	return err
 }
@@ -150,7 +150,7 @@ func (a *app) printRun(c *cobra.Command, out *platform.RunResult, err error) err
 // and is removed after the run.
 func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
 	if b.Role == config.RoleProd && !o.allowProd {
-		return config.Refused("%s — рабочая база: клиента на ней агент запускает только с --allow-prod", b.Name)
+		return config.Refused("%s – рабочая база: клиента на ней агент запускает только с --allow-prod", b.Name)
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {

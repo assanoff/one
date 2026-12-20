@@ -36,7 +36,7 @@ func newAgentTrustCmd(a *app) *cobra.Command {
 		Short: "на вашей машине: сверить отпечаток сертификата агента и записать агента в настройки",
 		Long: `trust подключается к агенту, показывает отпечаток его сертификата и, после
 сверки с one agent status на сервере (или --fingerprint), пишет в настройки
-one agents.<имя>: url, fingerprint и key — ссылку на ключ, не сам ключ. Потом
+one agents.<имя>: url, fingerprint и key – ссылку на ключ, не сам ключ. Потом
 базы с agent: <имя> читаются через агента.`,
 		Example: `  one agent trust srv1 https://1c.example.com:3230
   one agent trust srv1 https://192.0.2.10:3230 --fingerprint 3F:A2:… --key env:ONE_AGENT_KEY_SRV1`,
@@ -54,7 +54,7 @@ one agents.<имя>: url, fingerprint и key — ссылку на ключ, н�
 				key = "env:ONE_AGENT_KEY_" + strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
 			}
 			if !config.IsSecretRef(key) {
-				return usageError{errors.New("--key — ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")}
+				return usageError{errors.New("--key – ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")}
 			}
 			got, ver, err := peek(c.Context(), u)
 			if err != nil {
@@ -64,7 +64,7 @@ one agents.<имя>: url, fingerprint и key — ссылку на ключ, н�
 			_, _ = fmt.Fprintf(c.ErrOrStderr(), "отпечаток сертификата: %s\n", got)
 			switch {
 			case fingerprint != "" && !agent.SameFingerprint(fingerprint, got):
-				return config.Refused("отпечаток не тот: у агента %s, а дан %s — не подключайтесь, "+
+				return config.Refused("отпечаток не тот: у агента %s, а дан %s – не подключайтесь, "+
 					"пока не выясните, чей это сертификат", got, fingerprint)
 			case fingerprint == "":
 				if err := a.confirm(c, yes, "Он совпадает с отпечатком из one agent status на сервере?"); err != nil {

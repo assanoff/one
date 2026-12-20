@@ -356,7 +356,7 @@ func (s *session) oneType(td, t *ole.IDispatch) (string, error) {
 	return callStr(s.conn, "String", t)
 }
 
-// xmlName asks from.method(arg) — XMLType of a type, XMLTypeOf of a value —
+// xmlName asks from.method(arg) – XMLType of a type, XMLTypeOf of a value –
 // for the XML name of its type ("string", "decimal", "CatalogRef.Items"),
 // or "" for a type without one.
 func xmlName(from *ole.IDispatch, method string, arg *ole.IDispatch) (string, error) {

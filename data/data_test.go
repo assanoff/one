@@ -85,7 +85,7 @@ func TestBinaryValue(t *testing.T) {
 	for _, tt := range []struct {
 		name, b64, want string
 	}{
-		// "\xef\xbb\xbf{\"a\":1}" — JSON behind a byte order mark, as 1C
+		// "\xef\xbb\xbf{\"a\":1}" – JSON behind a byte order mark, as 1C
 		// writes it, split over lines the way Base64String splits it.
 		{"json", "77u/eyJh\r\nIjoxfQ==", `{"a":1}`},
 		{"text", "0J/RgNC40LLQtdGC", `"Привет"`},

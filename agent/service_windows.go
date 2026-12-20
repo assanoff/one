@@ -284,7 +284,7 @@ func Uninstall() error {
 		return adminHint(err)
 	}
 	if err := eventlog.Remove(ServiceName); err != nil && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
-		return fmt.Errorf("служба удалена, источник журнала %s — нет: %w", ServiceName, adminHint(err))
+		return fmt.Errorf("служба удалена, источник журнала %s – нет: %w", ServiceName, adminHint(err))
 	}
 	return nil
 }
@@ -332,7 +332,7 @@ func stateName(s svc.State) string {
 
 func adminHint(err error) error {
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-		return config.Refused("%v — службы ставит и удаляет администратор: PowerShell «от имени администратора»", err)
+		return config.Refused("%v – службы ставит и удаляет администратор: PowerShell «от имени администратора»", err)
 	}
 	return err
 }

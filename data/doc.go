@@ -4,7 +4,7 @@
 
 /*
 Package data reads and changes the data of a 1C:Enterprise infobase through
-the COM connector — the external connection, V83.COMConnector. It is the one
+the COM connector – the external connection, V83.COMConnector. It is the one
 place one touches data: the query, metadata, describe, exec and call
 commands and the MCP server are only ways to call it, and so is the agent.
 
@@ -22,8 +22,8 @@ needs the 64-bit platform.
 
 # Values
 
-A reference comes back as {"type", "id", "text"} — "CatalogRef.Items", the
-UUID (an enum value's name for an enum), the presentation — and is passed back
+A reference comes back as {"type", "id", "text"} – "CatalogRef.Items", the
+UUID (an enum value's name for an enum), the presentation – and is passed back
 as a query parameter in the same shape, because "id" is what XMLString gives
 and XMLValue takes. A date parameter is {"type": "Date", "id":
 "2026-11-14T00:00:00"}, a list is an array.
@@ -46,7 +46,7 @@ opened with the unsafe operation warning off, since one built it itself.
 What the code says with Сообщить() comes back as messages, the value it puts
 into Результат as the result. With rollback it runs in a transaction that is
 always rolled back: the data of the base stays as it was, but what the code did
-outside it — files, HTTP requests, mail — stays done.
+outside it – files, HTTP requests, mail – stays done.
 
 # Threads
 

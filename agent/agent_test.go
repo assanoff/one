@@ -80,7 +80,7 @@ func newTestAgent(t *testing.T) *testAgent {
 	return ta
 }
 
-// do sends a request as user ("" — no key) and decodes a JSON error's code.
+// do sends a request as user ("" – no key) and decodes a JSON error's code.
 func (ta *testAgent) do(t *testing.T, user, method, target, body string) (int, string, *httptest.ResponseRecorder) {
 	t.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))

@@ -29,14 +29,14 @@ import (
 func newAgentCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "agent",
-		Short: "служба на сервере 1С: данные, .cf и .dt, код, кластер — по HTTPS",
+		Short: "служба на сервере 1С: данные, .cf и .dt, код, кластер – по HTTPS",
 		Long: `one agent работает на сервере 1С и делает там по запросу то, что one с вашей
 машины не может: читает данные серверных баз по COM, выгружает .cf и .dt,
 загружает и доставляет .cf (one cfg load, one push), выполняет код и запускает
-клиент 1С (one exec, call, run), показывает и меняет кластер. Доступ — по
+клиент 1С (one exec, call, run), показывает и меняет кластер. Доступ – по
 HTTPS с ключом; ключи выдаются только на сервере.
 
-Команды init, serve, install, uninstall, status и user — для сервера; trust —
+Команды init, serve, install, uninstall, status и user – для сервера; trust –
 для вашей машины.`,
 		Example: `  one agent init                          настройки и сертификат в C:\ProgramData\one
   one agent user add alice --scope read --bases '*'
@@ -70,7 +70,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 		Use:   "init",
 		Short: "настройки агента, сертификат HTTPS, каталоги; печатает отпечаток сертификата",
 		Long: `init создаёт каталог агента: agent.yaml с примерами, сертификат HTTPS (свой, на
-10 лет), каталоги files и secrets. Права на каталог — только SYSTEM,
+10 лет), каталоги files и secrets. Права на каталог – только SYSTEM,
 администраторам и вам. Печатает отпечаток сертификата: его сверяют при
 one agent trust на своей машине.`,
 		Example: `  one agent init
@@ -80,7 +80,7 @@ one agent trust на своей машине.`,
 			for _, f := range []string{agent.ConfigFile, agent.CertFile} {
 				if fileflow.Exists(filepath.Join(dir, filepath.FromSlash(f))) {
 					return config.Refused("агент в %s уже настроен (%s): правьте agent.yaml; "+
-						"отпечаток — one agent status", dir, f)
+						"отпечаток – one agent status", dir, f)
 				}
 			}
 			if a.preview {
@@ -128,8 +128,8 @@ func newAgentServeCmd(a *app) *cobra.Command {
 		Use:   "serve",
 		Short: "запустить агента в этом окне (служба запускает так же)",
 		Long: `serve слушает HTTPS и отвечает, пока его не остановят (Ctrl-C или служба).
-Лог — в стандартный поток ошибок; у службы — в agent.log каталога агента, а
-запуск, остановка и ошибки — ещё и в журнал Windows (Приложение, источник
+Лог – в стандартный поток ошибок; у службы – в agent.log каталога агента, а
+запуск, остановка и ошибки – ещё и в журнал Windows (Приложение, источник
 one-agent): его видно, даже если agent.log не открылся.`,
 		Example: `  one agent serve
   one agent serve --dir D:\one-agent --listen 127.0.0.1:3230`,
@@ -178,10 +178,10 @@ func newAgentInstallCmd(a *app) *cobra.Command {
 		Long: `install ставит службу one-agent: one.exe agent serve --dir <каталог>, запуск
 вместе с Windows, перезапуск через минуту после сбоя; регистрирует источник
 one-agent журнала Windows, запускает службу и ждёт до 30 с, пока она не
-начнёт принимать запросы. Не начала — код 1: служба остаётся установленной,
-а в ошибке — её события из журнала и конец agent.log.
+начнёт принимать запросы. Не начала – код 1: служба остаётся установленной,
+а в ошибке – её события из журнала и конец agent.log.
 
-Нужен PowerShell «от имени администратора». Учётка по умолчанию — LocalSystem;
+Нужен PowerShell «от имени администратора». Учётка по умолчанию – LocalSystem;
 другой (--account) дайте доступ к каталогу агента.`,
 		Example: `  one agent install
   one agent install --account "NT AUTHORITY\NetworkService"`,
@@ -326,13 +326,13 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 	t := columns(w)
 	row := func(k, v string) { _, _ = fmt.Fprintf(t, "%s\t%s\n", k, v) }
 	row("каталог", st.Dir)
-	row("слушает", st.Listen+" — "+st.Answers)
+	row("слушает", st.Listen+" – "+st.Answers)
 	row("служба", st.Service)
 	row("отпечаток", st.Fingerprint)
 	row("базы", strconv.Itoa(len(st.Bases))+": "+strings.Join(st.Bases, ", "))
 	row("пользователи", strconv.Itoa(st.Users)+" с действующим ключом")
 	if s := st.State; s != nil && !st.Running {
-		row("процесс", fmt.Sprintf("не работает; последний — %d, состояние от %s", s.PID,
+		row("процесс", fmt.Sprintf("не работает; последний – %d, состояние от %s", s.PID,
 			s.Updated.Local().Format("02.01 15:04:05")))
 	}
 	if s := st.State; s != nil && st.Running {
@@ -362,11 +362,11 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 func newAgentUserCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "user",
-		Short: "пользователи агента и их ключи — только на сервере",
+		Short: "пользователи агента и их ключи – только на сервере",
 		Long: `Ключ печатается один раз, при add и rotate: сразу в менеджер паролей. Агент
 хранит отпечаток ключа (SHA-256), не сам ключ; права и базы меняются без
-нового ключа. Права: read — чтение и выгрузка .cf; act — действия на базах не
-прод; prod-act — действия на проде; metrics — /metrics.`,
+нового ключа. Права: read – чтение и выгрузка .cf; act – действия на базах не
+прод; prod-act – действия на проде; metrics – /metrics.`,
 	}
 	c.AddCommand(newAgentUserAddCmd(a), newAgentUserListCmd(a), newAgentUserRevokeCmd(a), newAgentUserRotateCmd(a))
 	return c
@@ -386,7 +386,7 @@ func (a *app) printKey(c *cobra.Command, name, key string) error {
 	if a.json {
 		return printJSON(c, map[string]string{"name": name, "key": key})
 	}
-	say(a, c, "ключ %s — показан один раз: сразу в менеджер паролей, не в чаты и письма", name)
+	say(a, c, "ключ %s – показан один раз: сразу в менеджер паролей, не в чаты и письма", name)
 	_, err := fmt.Fprintln(c.OutOrStdout(), key)
 	return err
 }
@@ -499,7 +499,7 @@ func newAgentUserListCmd(a *app) *cobra.Command {
 			t := columns(c.OutOrStdout())
 			_, _ = fmt.Fprintln(t, "ИМЯ\tПРАВА\tБАЗЫ\tСОСТОЯНИЕ\tСРОК\tПОСЛЕДНИЙ ВЫЗОВ")
 			for _, r := range rows {
-				exp, last := "—", "—"
+				exp, last := "–", "–"
 				if r.Expires != nil {
 					exp = r.Expires.Local().Format("2006-01-02")
 				}
@@ -520,7 +520,7 @@ func newAgentUserRevokeCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "revoke <имя>",
-		Short: "отозвать ключ — сразу; новый ключ — user rotate",
+		Short: "отозвать ключ – сразу; новый ключ – user rotate",
 		Args:  args(cobra.ExactArgs(1)),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)

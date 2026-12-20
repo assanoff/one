@@ -136,7 +136,7 @@ func PinnedTLS(fingerprint string) *tls.Config {
 			}
 			got := Fingerprint(cs.PeerCertificates[0].Raw)
 			if !SameFingerprint(got, fingerprint) {
-				return fmt.Errorf("сертификат агента не тот: отпечаток %s, а записан %s — "+
+				return fmt.Errorf("сертификат агента не тот: отпечаток %s, а записан %s – "+
 					"если агент переустановлен, сверьте отпечаток с one agent status на сервере "+
 					"и повторите one agent trust", got, fingerprint)
 			}

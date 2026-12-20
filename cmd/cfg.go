@@ -21,8 +21,8 @@ func newCfgCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "cfg",
 		Short: "Основная конфигурация базы: выгрузка, загрузка, проверка",
-		Long: `Команды над основной конфигурацией одной базы. Внутри каталога проекта —
-база X-dev проекта, другая — через -b: имя из настроек, строка соединения
+		Long: `Команды над основной конфигурацией одной базы. Внутри каталога проекта –
+база X-dev проекта, другая – через -b: имя из настроек, строка соединения
 (File=...; или Srvr=...;Ref=...;) или каталог файловой базы.`,
 	}
 	c.AddCommand(newCfgExportCmd(a), newCfgCheckCmd(a), newCfgDumpCmd(a), newCfgLoadCmd(a),
@@ -78,8 +78,8 @@ func newCfgCheckCmd(a *app) *cobra.Command {
 		Short: "Проверка модулей основной конфигурации",
 		Long: `«Конфигурация → Проверка модулей» в пакетном режиме, без загрузки файлов.
 Режимы: --modes, иначе ONE_CHECK_MODES из .env проекта или check-modes из
-настроек, иначе по Configuration.xml: обычное приложение — толстый клиент,
-сервер и внешнее соединение; управляемое — тонкий клиент вместо толстого.`,
+настроек, иначе по Configuration.xml: обычное приложение – толстый клиент,
+сервер и внешнее соединение; управляемое – тонкий клиент вместо толстого.`,
 		Example: `  one cfg check
   one cfg check --extended
   one cfg check --modes Server,ThinClient`,
@@ -98,7 +98,7 @@ func newCfgCheckCmd(a *app) *cobra.Command {
 	baseFlag(c, &base)
 	c.Flags().StringSliceVar(&modes, "modes", nil, "режимы проверки через запятую (ThinClient, Server, ...)")
 	c.Flags().BoolVar(&extended, "extended", false, "расширенная проверка (-ExtendedModulesCheck)")
-	c.Flags().BoolVar(&baseline, "baseline", false, "ошибки этой проверки — известные: записать их в базовый список")
+	c.Flags().BoolVar(&baseline, "baseline", false, "ошибки этой проверки – известные: записать их в базовый список")
 	return c
 }
 
@@ -148,7 +148,7 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "load <файл.cf>",
 		Short: "Файл .cf → основная конфигурация базы",
-		Long: `/LoadCfg, с --update-db — и /UpdateDBCfg в том же запуске. Загрузка .cf не
+		Long: `/LoadCfg, с --update-db – и /UpdateDBCfg в том же запуске. Загрузка .cf не
 расширяет права ролей (в отличие от загрузки XML в 8.3.27). После неё база
 проекта не совпадает с файлами: выгрузите их (one cfg export --full).
 Рабочие базы (role: prod) не меняет.
@@ -200,9 +200,9 @@ func newCfgChangesCmd(a *app) *cobra.Command {
 		Short: "Какие объекты базы изменены после последней загрузки или выгрузки one",
 		Long: `Быстрая проверка без выгрузки (-getChanges): какие объекты базы изменены
 по сравнению с версиями, которые one запомнил при последней загрузке или
-выгрузке (.one\state\ConfigDumpInfo.xml; нет его — ConfigDumpInfo.xml проекта).
-FullDump — сравнить нельзя (другая база или выгрузка); тогда помогает one cfg
-export во временный каталог. Ничего не меняет. Объекты — в stdout, по одному
+выгрузке (.one\state\ConfigDumpInfo.xml; нет его – ConfigDumpInfo.xml проекта).
+FullDump – сравнить нельзя (другая база или выгрузка); тогда помогает one cfg
+export во временный каталог. Ничего не меняет. Объекты – в stdout, по одному
 в строке.`,
 		Example: `  one cfg changes
   one cfg changes -b shop-dev --json`,
@@ -241,7 +241,7 @@ export во временный каталог. Ничего не меняет. �
 func changes(c *cobra.Command, p *project.Project) ([]string, error) {
 	info := p.BaseDumpInfo()
 	if _, err := os.Stat(info); err != nil {
-		return nil, config.NotFound("нет %s — сравнивать не с чем", info)
+		return nil, config.NotFound("нет %s – сравнивать не с чем", info)
 	}
 	tmp, err := os.MkdirTemp("", "one-changes-")
 	if err != nil {

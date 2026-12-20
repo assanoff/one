@@ -53,23 +53,23 @@ func (a *app) dataBaseOf(name string, kind config.Kind, change bool) (*config.Ba
 func (a *app) dataCheck(b *config.Base, change bool) error {
 	switch {
 	case b.Agent != nil && change:
-		return config.Refused("%s — база через агента %s: запись через агента (mcp serve --write) не работает; "+
+		return config.Refused("%s – база через агента %s: запись через агента (mcp serve --write) не работает; "+
 			"данные меняет код: one exec, one call", b.Name, b.Agent.Name)
 	case b.Agent != nil:
 		return nil
 	case b.CF != "":
-		return config.Refused("%s — файл .cf, а команде нужна база с данными", b.Name)
+		return config.Refused("%s – файл .cf, а команде нужна база с данными", b.Name)
 	case b.Role == config.RoleProd && change:
-		return config.Refused("%s — рабочая база (role: prod): выполнять код и писать в неё нельзя", b.Name)
+		return config.Refused("%s – рабочая база (role: prod): выполнять код и писать в неё нельзя", b.Name)
 	case b.Role == config.RoleProd:
-		return config.Refused("%s — рабочая база (role: prod): one к ней напрямую не ходит — "+
+		return config.Refused("%s – рабочая база (role: prod): one к ней напрямую не ходит – "+
 			"читайте через агента (agent: в настройках базы)", b.Name)
 	case change && b.Server != "" && b.Role == "":
-		return config.Refused("%s — серверная база, а её роль не указана (может быть рабочей): "+
+		return config.Refused("%s – серверная база, а её роль не указана (может быть рабочей): "+
 			"опишите её в %s с role: data, dev или scratch", b.Name, a.cfg.File)
 	}
 	if b.File != "" && !ib.IsBase(b.File) {
-		return config.NotFound("нет файловой базы %s (%s): проверьте путь — one base list", b.File, b.Source)
+		return config.NotFound("нет файловой базы %s (%s): проверьте путь – one base list", b.File, b.Source)
 	}
 	return nil
 }
@@ -126,7 +126,7 @@ func (a *app) withReader(c *cobra.Command, b *config.Base, f func(reader) error)
 func agentClient(ag *config.Agent) (*agent.Client, error) {
 	key, err := ag.Key.Value()
 	if err != nil {
-		return nil, config.Refused("ключ агента %s: %s — ключ выдаёт one agent user add на сервере",
+		return nil, config.Refused("ключ агента %s: %s – ключ выдаёт one agent user add на сервере",
 			ag.Name, strings.TrimPrefix(err.Error(), "пароль: "))
 	}
 	return agent.NewClient(ag.Name, ag.URL, ag.Fingerprint, key), nil
@@ -258,7 +258,7 @@ func (a *app) readCode(c *cobra.Command, arg string) (string, error) {
 	var err error
 	if arg == "-" {
 		if isTerminal(c.InOrStdin()) {
-			say(a, c, "текст со stdin; конец — Ctrl+Z и Enter (Ctrl+D вне Windows)")
+			say(a, c, "текст со stdin; конец – Ctrl+Z и Enter (Ctrl+D вне Windows)")
 		}
 		b, err = io.ReadAll(c.InOrStdin())
 	} else {

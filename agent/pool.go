@@ -177,7 +177,7 @@ func onBase[T any](ctx context.Context, p *pool, name string, f func(context.Con
 	bc.mu.Lock()
 	if why := bc.held; why != "" {
 		bc.mu.Unlock()
-		return zero, config.Refused("база %s занята: %s — повторите, когда она закончится", name, why)
+		return zero, config.Refused("база %s занята: %s – повторите, когда она закончится", name, why)
 	}
 	bc.waiting++
 	bc.mu.Unlock()
