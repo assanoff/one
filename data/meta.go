@@ -60,6 +60,20 @@ func Kind(name string) (string, error) {
 	return "", config.NotFound("вид %q не известен: %s", name, strings.Join(Kinds(), ", "))
 }
 
+// Folder is the folder of a configuration dump that holds the objects of
+// kind, named as Kind takes it or as a full name starts (Catalog,
+// FilterCriterion): the platform's name of the kinds Metadata lists, the
+// singular with an s for the rest, FilterCriteria for FilterCriterion.
+func Folder(kind string) string {
+	if k, err := Kind(kind); err == nil {
+		return k
+	}
+	if strings.EqualFold(kind, "FilterCriterion") {
+		return "FilterCriteria"
+	}
+	return kind + "s"
+}
+
 // Kinds are the kinds of metadata Metadata lists, by the platform's names.
 func Kinds() []string {
 	names := make([]string, len(kinds))

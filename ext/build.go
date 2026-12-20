@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/data"
 )
 
 // adminRole is the role an extension borrows to give administrators its
@@ -258,21 +259,9 @@ func readTarget(dir string) (*target, error) {
 	return t, nil
 }
 
-// folder is the folder of a dump that holds objects of a kind: the plural,
-// irregular for a few.
-func folder(kind string) string {
-	switch kind {
-	case "ChartOfAccounts", "ChartOfCharacteristicTypes", "ChartOfCalculationTypes":
-		return strings.Replace(kind, "ChartOf", "ChartsOf", 1)
-	case "BusinessProcess":
-		return "BusinessProcesses"
-	}
-	return kind + "s"
-}
-
 // uuid is the UUID of an object of the configuration, "" if it has none.
 func (t *target) uuid(kind, name string) string {
-	text, err := read(filepath.Join(t.dir, folder(kind), name+".xml"))
+	text, err := read(filepath.Join(t.dir, data.Folder(kind), name+".xml"))
 	if err != nil {
 		return ""
 	}
@@ -307,7 +296,7 @@ func setProp(s, name, value string) (string, error) {
 // dropObject removes an object of the extension: its file, its folder and
 // its line in Configuration.xml.
 func dropObject(out, cfg, kind, name string) string {
-	dir := filepath.Join(out, folder(kind))
+	dir := filepath.Join(out, data.Folder(kind))
 	_ = os.Remove(filepath.Join(dir, name+".xml"))
 	_ = os.RemoveAll(filepath.Join(dir, name))
 	return regexp.MustCompile(`\s*<`+kind+`>`+regexp.QuoteMeta(name)+`</`+kind+`>`).ReplaceAllString(cfg, "")

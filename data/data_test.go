@@ -206,6 +206,27 @@ func TestKind(t *testing.T) {
 	}
 }
 
+func TestFolder(t *testing.T) {
+	for _, k := range kinds {
+		for _, in := range []string{k.name, k.ru, k.one, k.oneRu} {
+			if got := Folder(in); got != k.name {
+				t.Errorf("Folder(%s) = %s, want %s", in, got, k.name)
+			}
+		}
+	}
+	for in, want := range map[string]string{
+		"FilterCriterion":  "FilterCriteria",
+		"Language":         "Languages",
+		"Subsystem":        "Subsystems",
+		"CommonAttribute":  "CommonAttributes",
+		"SessionParameter": "SessionParameters",
+	} {
+		if got := Folder(in); got != want {
+			t.Errorf("Folder(%s) = %s, want %s", in, got, want)
+		}
+	}
+}
+
 func TestUnknownName(t *testing.T) {
 	for _, tt := range []struct {
 		name string

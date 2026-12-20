@@ -209,14 +209,7 @@ func objectDir(full string) (string, error) {
 	if !ok || kind == "" || name == "" || strings.ContainsAny(full, ` /\`) {
 		return "", fmt.Errorf("объект %q: нужно полное имя, Catalog.Товары", full)
 	}
-	folder, err := data.Kind(kind)
-	if err != nil { // the kinds data knows are the common ones; the rest add an s
-		folder = kind + "s"
-		if kind == "FilterCriterion" {
-			folder = "FilterCriteria"
-		}
-	}
-	return folder + "/" + name, nil
+	return data.Folder(kind) + "/" + name, nil
 }
 
 // pushCheck compares the base's .cf after a push with git, as one pull

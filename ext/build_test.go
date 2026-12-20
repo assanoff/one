@@ -110,6 +110,27 @@ func exists(out, name string) bool {
 	return err == nil
 }
 
+// TestTargetUUID finds objects of the configuration in their folders, the
+// irregular plurals among them.
+func TestTargetUUID(t *testing.T) {
+	objects := []struct{ folder, kind, name, uuid string }{
+		{"FilterCriteria", "FilterCriterion", "ПоДате", "f1"},
+		{"ChartsOfAccounts", "ChartOfAccounts", "Основной", "a1"},
+		{"BusinessProcesses", "BusinessProcess", "Задание", "b1"},
+		{"CommonModules", "CommonModule", "Общий", "m1"},
+	}
+	dir := t.TempDir()
+	for _, o := range objects {
+		files(t, dir, map[string]string{o.folder + "/" + o.name + ".xml": obj(o.kind, o.uuid, o.name, "")})
+	}
+	tg := &target{dir: dir}
+	for _, o := range objects {
+		if got := tg.uuid(o.kind, o.name); got != o.uuid {
+			t.Errorf("uuid(%s, %s) = %q, want %q", o.kind, o.name, got, o.uuid)
+		}
+	}
+}
+
 func TestBuildModern(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
