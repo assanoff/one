@@ -105,7 +105,8 @@ func (j *Job) snapshot(ctx context.Context) (string, bool, error) {
 		if same {
 			p.Say("%s не менялся с прошлой сверки (%s): сверяю по ней", j.Src.Name(), old.Date)
 			if old.Mod.IsZero() && !p.Preview {
-				// A snapshot of onec-prod: remember the size and time from now on.
+				// An older snapshot with no cf.stat: remember the size and time
+				// from now on.
 				st, err := os.Stat(j.Src.Path)
 				if err != nil {
 					return "", false, err

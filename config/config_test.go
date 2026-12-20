@@ -92,7 +92,7 @@ func TestResolveForms(t *testing.T) {
 	}
 
 	// base@folder: a copy of shop-prod's files with its account.
-	copyDir := filepath.Join(t.TempDir(), "im-copy")
+	copyDir := filepath.Join(t.TempDir(), "shop-copy")
 	if err := os.MkdirAll(copyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestResolveForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err = c.Resolve("shop-prod@"+copyDir, ".", KindData)
-	if err != nil || b.File != copyDir || b.Server != "" || b.Role != "" || b.Name != "im-copy" {
+	if err != nil || b.File != copyDir || b.Server != "" || b.Role != "" || b.Name != "shop-copy" {
 		t.Errorf("base@folder = %+v, %v", b, err)
 	}
 	if pw, err := b.Password.Value(); err != nil || pw != "secret" {

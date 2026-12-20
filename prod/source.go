@@ -124,9 +124,9 @@ type stamp struct {
 	Mod  time.Time
 }
 
-// readStamp reads cf.sha1 ("<date> <sha1>"; the retired onec-prod script
-// wrote nothing else) and cf.stat ("<size> <mtime ns>"), which lets a
-// snapshot be reused without reading the whole .cf again.
+// readStamp reads cf.sha1 ("<date> <sha1>") and cf.stat ("<size> <mtime
+// ns>", missing in older snapshots), which lets a snapshot be reused without
+// reading the whole .cf again.
 func (j *Job) readStamp() (stamp, bool) {
 	data, err := os.ReadFile(j.dir("cf.sha1"))
 	if err != nil {
@@ -165,7 +165,7 @@ func Stale(root, cf string) bool {
 		return false
 	}
 	size, mod, ok := readStat(filepath.Join(stateDir(root), "cf.stat"))
-	// Not remembered (a snapshot of onec-prod): unknown, compare again.
+	// Not remembered (an older snapshot): unknown, compare again.
 	return !ok || size != st.Size() || !mod.Equal(st.ModTime())
 }
 

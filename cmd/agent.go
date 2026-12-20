@@ -398,7 +398,7 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 		Use:   "add <имя>",
 		Short: "новый пользователь и его ключ; ключ печатается один раз",
 		Example: `  one agent user add alice --scope read,act --bases '*'
-  one agent user add claude --scope read --bases '*-prod' --expires 90d
+  one agent user add bot --scope read --bases '*-prod' --expires 90d
   one agent user add prometheus --scope metrics`,
 		Args: args(cobra.ExactArgs(1)),
 		RunE: func(c *cobra.Command, argv []string) error {

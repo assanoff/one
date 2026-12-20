@@ -86,7 +86,7 @@ func newExtBuildCmd(a *app) *cobra.Command {
 готовое расширение в -o (по умолчанию <src>\..\build\<имя конфигурации>);
 UUID собственных объектов расширения остаются как в src.
 
---for — каталог XML-выгрузки конфигурации (conf\X) или база: из базы
+--for — каталог XML-выгрузки конфигурации (проект) или база: из базы
 Конфигуратор выгружает только свойства конфигурации и заимствованные
 объекты. Заимствованной роли ПолныеПрава в конфигурации может не быть — она
 тогда не заимствуется; остальных заимствованных объектов — нет.
@@ -94,10 +94,11 @@ UUID собственных объектов расширения остаютс
 При режиме совместимости 8.3.8 и ниже в расширении нельзя
 общие модули и роли: код общих модулей встраивается в HTTP-сервисы, роли
 убираются, и сервис открыт любому пользователю базы. Поэтому тогда нужны
---users и/или --roles (их проверяет модуль сервиса) или --open.`,
-		Example: `  one ext build C:\1C\mcp\src --for C:\1C\projects\shop
-  one ext build C:\1C\mcp\src --for shop-dev --users mcp -o C:\Temp\mcp-shop
-  one ext build C:\1C\mcp\src --for shop --open`,
+--users и/или --roles или --open: build пишет их в строки модуля сервиса
+РазрешённыеПользователи = "" и РазрешённыеРоли = "", проверяет их сам модуль.`,
+		Example: `  one ext build C:\1C\ext\src --for C:\1C\projects\shop
+  one ext build C:\1C\ext\src --for shop-dev --users api -o C:\Temp\ext-shop
+  one ext build C:\1C\ext\src --for shop --open`,
 		Args: args(cobra.ExactArgs(1)),
 		RunE: func(c *cobra.Command, operands []string) error {
 			if forWhat == "" {
@@ -245,9 +246,9 @@ func newExtLoadCmd(a *app) *cobra.Command {
 иначе из Configuration.xml выгрузки. --update-db сразу обновляет базу данных
 отдельным запуском Конфигуратора (в одном он отказывает). Рабочие базы не
 меняет.`,
-		Example: `  one ext load C:\Temp\mcp-shop -b shop-dev --update-db
-  one ext load mcp.cfe --name MCP -b C:\Temp\shop-dev
-  one ext load build\BServer -n`,
+		Example: `  one ext load C:\Temp\ext-shop -b shop-dev --update-db
+  one ext load Доработки.cfe --name Доработки -b C:\Temp\shop-dev
+  one ext load build\Доработки -n`,
 		Args: args(cobra.ExactArgs(1)),
 		RunE: func(c *cobra.Command, operands []string) error {
 			src, err := filepath.Abs(operands[0])
@@ -286,8 +287,8 @@ func newExtApplyCmd(a *app) *cobra.Command {
 		Short: "Обновить базу данных для расширения",
 		Long: `/UpdateDBCfg -Extension: изменения загруженного расширения вступают в силу.
 Рабочие базы не меняет.`,
-		Example: `  one ext apply --name MCP -b shop-dev
-  one ext apply --name MCP -n`,
+		Example: `  one ext apply --name Доработки -b shop-dev
+  one ext apply --name Доработки -n`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, false)
@@ -313,7 +314,7 @@ func newExtExportCmd(a *app) *cobra.Command {
 		Short: "Расширение базы → XML-файлы",
 		Long: `Выгружает расширение --name в каталог (иерархический формат); без --name —
 все расширения базы, каждое в свой подкаталог.`,
-		Example: `  one ext export C:\Temp\mcp --name MCP -b shop
+		Example: `  one ext export C:\Temp\ext --name Доработки -b shop
   one ext export C:\Temp\exts -b shop-dev`,
 		Args: args(cobra.ExactArgs(1)),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -344,8 +345,8 @@ func newExtRmCmd(a *app) *cobra.Command {
 		Short: "Удалить расширение из базы",
 		Long: `Удаляет расширение --name из базы вместе с данными, которые оно хранило.
 Рабочие базы не меняет. Без терминала нужен --yes.`,
-		Example: `  one ext rm --name MCP -b C:\Temp\shop-copy --yes
-  one ext rm --name MCP -n`,
+		Example: `  one ext rm --name Доработки -b C:\Temp\shop-copy --yes
+  one ext rm --name Доработки -n`,
 		Args: args(cobra.NoArgs),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, false)

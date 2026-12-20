@@ -3,9 +3,9 @@
 // license that can be found in the LICENSE file.
 
 // Package mcpserver offers the data of one base to an AI agent over MCP:
-// info, query, metadata and describe, the tools of the MCP extension of the
-// prod bases with the same arguments and results, so a client can be moved
-// from one to the other by changing its address. With Write it adds write.
+// info, query, metadata and describe, the same over COM here and through
+// the agent, so a client can be moved from one to the other by changing its
+// address. With Write it adds write.
 // The tools only call the data package; they hold no logic of their own.
 package mcpserver
 

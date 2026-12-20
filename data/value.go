@@ -25,8 +25,7 @@ import (
 // carry one literally.
 const bom = "\xef\xbb\xbf"
 
-// maxDepth stops the conversion of collections nested in each other, as
-// the MCP extension does.
+// maxDepth stops the conversion of collections nested in each other.
 const maxDepth = 32
 
 // Ref is a reference — a catalog item, a document, an enum value. ID is what
@@ -36,7 +35,7 @@ const maxDepth = 32
 type Ref struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
-	Text string `json:"text"` // always there, as the MCP extension gives it
+	Text string `json:"text"` // its presentation, always there
 }
 
 // value converts what 1C returned into something JSON can carry. It borrows

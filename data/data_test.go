@@ -90,7 +90,7 @@ func TestBinaryValue(t *testing.T) {
 		{"json", "77u/eyJh\r\nIjoxfQ==", `{"a":1}`},
 		{"text", "0J/RgNC40LLQtdGC", `"Привет"`},
 		// "123" is valid JSON, but text: only an object or an array is
-		// taken for JSON, as the MCP extension does.
+		// taken for JSON.
 		{"digits", "MTIz", `"123"`},
 		{"not utf-8", "//79", `{"base64":"//79"}`},
 		// A NUL byte is valid UTF-8, but not text.

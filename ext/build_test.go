@@ -41,7 +41,7 @@ func borrowed(kind, uuid, name string) string {
 		"\t\t\t<ExtendedConfigurationObject>00000000-0000-0000-0000-000000000000</ExtendedConfigurationObject>\r\n")
 }
 
-// extension is an extension like conf\mcp\src: borrowed Русский and
+// extension is an extension with an HTTP API: borrowed Русский and
 // ПолныеПрава, an own role, a common module and an HTTP service calling it.
 func extension(t *testing.T) string {
 	t.Helper()
@@ -53,20 +53,20 @@ func extension(t *testing.T) string {
 			"\t\t\t<DefaultRunMode>ManagedApplication</DefaultRunMode>\r\n" +
 			"\t\t\t<InterfaceCompatibilityMode>TaxiEnableVersion8_2</InterfaceCompatibilityMode>\r\n" +
 			"\t\t</Properties>\r\n\t\t<ChildObjects>\r\n\t\t\t<Language>Русский</Language>\r\n" +
-			"\t\t\t<Role>ПолныеПрава</Role>\r\n\t\t\t<Role>mcp_Чтение</Role>\r\n" +
-			"\t\t\t<CommonModule>mcp_Сервер</CommonModule>\r\n\t\t\t<HTTPService>mcp_MCP</HTTPService>\r\n" +
+			"\t\t\t<Role>ПолныеПрава</Role>\r\n\t\t\t<Role>api_Чтение</Role>\r\n" +
+			"\t\t\t<CommonModule>api_Сервер</CommonModule>\r\n\t\t\t<HTTPService>api_Сервис</HTTPService>\r\n" +
 			"\t\t</ChildObjects>\r\n\t</Configuration>\r\n</MetaDataObject>",
 		"Languages/Русский.xml":            borrowed("Language", "e1", "Русский"),
 		"Roles/ПолныеПрава.xml":            borrowed("Role", "e2", "ПолныеПрава"),
 		"Roles/ПолныеПрава/Ext/Rights.xml": "<Rights/>",
-		"Roles/mcp_Чтение.xml":             obj("Role", "e3", "mcp_Чтение", ""),
-		"Roles/mcp_Чтение/Ext/Rights.xml":  "<Rights/>",
-		"CommonModules/mcp_Сервер.xml":     obj("CommonModule", "e4", "mcp_Сервер", ""),
-		"CommonModules/mcp_Сервер/Ext/Module.bsl": "Функция ОбработатьЗапрос(Тело) Экспорт\r\n" +
+		"Roles/api_Чтение.xml":             obj("Role", "e3", "api_Чтение", ""),
+		"Roles/api_Чтение/Ext/Rights.xml":  "<Rights/>",
+		"CommonModules/api_Сервер.xml":     obj("CommonModule", "e4", "api_Сервер", ""),
+		"CommonModules/api_Сервер/Ext/Module.bsl": "Функция ОбработатьЗапрос(Тело) Экспорт\r\n" +
 			"\tВозврат Тело;\r\nКонецФункции\r\n",
-		"HTTPServices/mcp_MCP.xml": obj("HTTPService", "e5", "mcp_MCP", ""),
-		"HTTPServices/mcp_MCP/Ext/Module.bsl": "// Разбор — в общем модуле mcp_Сервер.\r\n" +
-			"Функция ОбработатьPOST(Запрос)\r\n\tВозврат mcp_Сервер.ОбработатьЗапрос(Запрос);\r\nКонецФункции\r\n" +
+		"HTTPServices/api_Сервис.xml": obj("HTTPService", "e5", "api_Сервис", ""),
+		"HTTPServices/api_Сервис/Ext/Module.bsl": "// Разбор — в общем модуле api_Сервер.\r\n" +
+			"Функция ОбработатьPOST(Запрос)\r\n\tВозврат api_Сервер.ОбработатьЗапрос(Запрос);\r\nКонецФункции\r\n" +
 			"Функция ДоступРазрешен()\r\n\tРазрешённыеПользователи = \"\";\r\n\tРазрешённыеРоли = \"\";\r\n" +
 			"КонецФункции\r\n",
 	})
@@ -156,7 +156,7 @@ func TestBuildModern(t *testing.T) {
 			for _, want := range []string{
 				"<ConfigurationExtensionCompatibilityMode>" + tt.want + "<",
 				"<DefaultRunMode>OrdinaryApplication<", "<InterfaceCompatibilityMode>Version8_2<",
-				"<CommonModule>mcp_Сервер<", "<Role>mcp_Чтение<",
+				"<CommonModule>api_Сервер<", "<Role>api_Чтение<",
 			} {
 				if !strings.Contains(cfg, want) {
 					t.Errorf("Configuration.xml has no %s", want)
@@ -183,7 +183,7 @@ func TestBuildLegacy(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
 	b, err := Build(BuildOptions{
 		Src: src, Target: configuration(t, "Version8_3_7", true), Out: out,
-		Users: []string{"mcp", `a"b`}, Roles: []string{"Бухгалтер"},
+		Users: []string{"api", `a"b`}, Roles: []string{"Бухгалтер"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -202,17 +202,17 @@ func TestBuildLegacy(t *testing.T) {
 			t.Errorf("%s left in the build", gone)
 		}
 	}
-	svc := readOut(t, out, "HTTPServices/mcp_MCP/Ext/Module.bsl")
+	svc := readOut(t, out, "HTTPServices/api_Сервис/Ext/Module.bsl")
 	for _, want := range []string{
 		"Возврат ОбработатьЗапрос(Запрос);", "// Разбор — ниже в этом же модуле.",
-		"Функция ОбработатьЗапрос(Тело)\r\n", `РазрешённыеПользователи = "mcp,a""b";`,
+		"Функция ОбработатьЗапрос(Тело)\r\n", `РазрешённыеПользователи = "api,a""b";`,
 		`РазрешённыеРоли = "Бухгалтер";`,
 	} {
 		if !strings.Contains(svc, want) {
 			t.Errorf("service module has no %q:\n%s", want, svc)
 		}
 	}
-	if strings.Contains(svc, "Экспорт") || strings.Contains(svc, "mcp_Сервер.") {
+	if strings.Contains(svc, "Экспорт") || strings.Contains(svc, "api_Сервер.") {
 		t.Errorf("service module still calls or exports the common module:\n%s", svc)
 	}
 	if _, err := os.Stat(filepath.Join(src, "Roles")); err != nil {
