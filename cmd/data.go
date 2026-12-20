@@ -30,8 +30,8 @@ import (
 // dataBase is the base a data command works on: the one -b names, else the
 // project's data base X. change says the command runs code or writes: then
 // a prod base is refused, and so is a server base whose role nobody stated,
-// since it may be prod. Reading prod goes through the MCP extension or the
-// base's agent: one does not reach the prod servers itself.
+// since it may be prod. Reading prod goes through the base's agent: one
+// does not reach the prod servers itself.
 func (a *app) dataBase(name string, change bool) (*config.Base, error) {
 	return a.dataBaseOf(name, config.KindData, change)
 }
@@ -53,7 +53,8 @@ func (a *app) dataBaseOf(name string, kind config.Kind, change bool) (*config.Ba
 func (a *app) dataCheck(b *config.Base, change bool) error {
 	switch {
 	case b.Agent != nil && change:
-		return config.Refused("%s — база через агента %s: агент пока только читает", b.Name, b.Agent.Name)
+		return config.Refused("%s — база через агента %s: запись через агента (mcp serve --write) не работает; "+
+			"данные меняет код: one exec, one call", b.Name, b.Agent.Name)
 	case b.Agent != nil:
 		return nil
 	case b.CF != "":
@@ -62,7 +63,7 @@ func (a *app) dataCheck(b *config.Base, change bool) error {
 		return config.Refused("%s — рабочая база (role: prod): выполнять код и писать в неё нельзя", b.Name)
 	case b.Role == config.RoleProd:
 		return config.Refused("%s — рабочая база (role: prod): one к ней напрямую не ходит — "+
-			"читайте через MCP-расширение базы", b.Name)
+			"читайте через агента (agent: в настройках базы)", b.Name)
 	case change && b.Server != "" && b.Role == "":
 		return config.Refused("%s — серверная база, а её роль не указана (может быть рабочей): "+
 			"опишите её в %s с role: data, dev или scratch", b.Name, a.cfg.File)

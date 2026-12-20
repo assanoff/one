@@ -110,8 +110,9 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		return nil, err
 	}
 	if b.Agent != nil {
-		return nil, config.Refused("%s — база через агента %s: через агента %s пока не работает "+
-			"(работают query, metadata, describe, mcp serve, cfg dump)", b.Name, b.Agent.Name, c.CommandPath())
+		return nil, config.Refused("%s — база через агента %s: %s через агента не работает "+
+			"(через агента: query, metadata, describe, mcp serve, exec, call, run, cfg dump, cfg load, "+
+			"base dump, push, cluster)", b.Name, b.Agent.Name, c.CommandPath())
 	}
 	if b.CF != "" {
 		return nil, config.Refused("%s — файл .cf, а команде нужна база", b.Name)

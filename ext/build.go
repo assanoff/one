@@ -61,8 +61,6 @@ type Built struct {
 // to every user of the base, so Users or Roles (checked by the service
 // module, in its lines РазрешённыеПользователи and РазрешённыеРоли), or
 // Open, must be given.
-//
-// It is the build step of conf\mcp (build.py), for any extension.
 func Build(o BuildOptions) (*Built, error) {
 	ext, err := readSource(o.Src)
 	if err != nil {

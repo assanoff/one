@@ -77,7 +77,7 @@ func (b *Base) Connection() string {
 func (b *Base) Writable(allowProd bool) error {
 	switch {
 	case b.Agent != nil:
-		return Refused("%s — база через агента %s: агент пока только читает", b.Name, b.Agent.Name)
+		return Refused("%s — база через агента %s: эта команда через агента не работает", b.Name, b.Agent.Name)
 	case b.CF != "":
 		return Refused("%s — файл .cf, а не база, в него ничего не загружается", b.Name)
 	case b.Role == RoleProd && !allowProd:
