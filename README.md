@@ -202,4 +202,5 @@ one agent trust srv1 https://1c.example.com:3230       # сверить отпе
 Go, [cobra](https://github.com/spf13/cobra), [viper](https://github.com/spf13/viper),
 [fileflow](https://github.com/spf13/fileflow), [go-ole](https://github.com/go-ole/go-ole),
 [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk). Интерфейс – по
-[CLI Style](https://cli.style/). Проверка: `make check`.
+[CLI Style](https://cli.style/). Проверка: `make check`. Версии – теги `vX.Y.Z`, выпуск –
+`make release-suggest` и `make release-auto` (`scripts/release.sh`, [CLAUDE.md](CLAUDE.md)).
