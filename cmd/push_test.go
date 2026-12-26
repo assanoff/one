@@ -84,7 +84,7 @@ bases:
 		{shop, []string{"push", "shop-test", "-b", "shop-prod"}, ExitUsage},   // two bases
 		{shop, []string{"push", "shop-test", "-b", "shop-test"}, ExitRefused}, // one base twice
 		{shop, []string{"push", "--merge", "Товары"}, ExitUsage},              // not an object's name
-		{shop, []string{"push", "--wait", "soon"}, ExitUsage},                 // not a duration
+		{shop, []string{"push", "--no-backup"}, ExitUsage},                    // the .cf before is always kept
 		{shop, []string{"push", "a", "b"}, ExitUsage},                         // one base
 	} {
 		t.Chdir(tc.dir) // not -C: it would leave the test in the folder
@@ -118,8 +118,13 @@ bases:
 		{[]string{"call", "-b", "shop-prod", "Модуль.Функция"}, ExitRefused},
 		{[]string{"cfg", "load", "-b", "shop-prod", "x.cf"}, ExitRefused},
 		{[]string{"cfg", "load", "-b", "shop-test", "нет.cf"}, ExitNotFound},
+		{[]string{"cfg", "load", "-b", "shop-test", "--update-db", "нет.cf"}, ExitRefused}, // F7 is a person's
+		{[]string{"cfg", "rollback", "-b", "shop-prod"}, ExitRefused},                      // prod without --allow-prod
+		{[]string{"cfg", "rollback"}, ExitUsage},                                           // the base is always named
+		{[]string{"cfg", "compare", "-b", "shop-prod", "--with", "old"}, ExitUsage},
+		{[]string{"cfg", "compare", "-b", "shop-prod", "--with", "нет.cf"}, ExitNotFound},
 		{[]string{"exec", "-b", "shop-test", "нет.bsl"}, ExitNotFound},
-		{[]string{"run", "-b", "shop-prod", "--command", "x"}, ExitRefused}, // prod without --allow-prod
+		{[]string{"run", "-b", "shop-prod", "--command", "x"}, ExitRefused}, // never on prod
 		{[]string{"run", "-b", "shop-test", "--execute", "нет.epf"}, ExitNotFound},
 	} {
 		if code, _, errOut := run(t, tc.args...); code != tc.code {
@@ -161,5 +166,15 @@ func TestFirstN(t *testing.T) {
 	}
 	if got := firstN([]string{"a"}, 2); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("firstN = %q", got)
+	}
+}
+
+// TestNamed: the Designer names an object in Russian, so what a push
+// delivered is found in its report by the name.
+func TestNamed(t *testing.T) {
+	objects := []string{"Catalog.Товары", "Role.Кладовщик", "CommonModule.Обмен"}
+	got := named(objects, []string{"Справочник.Товары", "ОбщийМодуль.ОбменДанными"})
+	if !slices.Equal(got, []string{"Catalog.Товары"}) || len(objects) != 3 {
+		t.Errorf("named = %q", got)
 	}
 }

@@ -9,45 +9,29 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/spf13/fileflow"
 
 	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/platform"
 )
 
-// rac is the agent's client of the cluster, made at its first use: rac.exe
-// from cluster.rac, else next to the platform's 1cv8.exe.
-func (s *Server) rac() (*cluster.Client, error) {
-	s.racMu.Lock()
-	defer s.racMu.Unlock()
-	if s.racClient != nil {
-		return s.racClient, nil
+// cluster is the agent's client of the cluster, made at its first use.
+func (s *Server) cluster() (*cluster.Client, error) {
+	s.clusterMu.Lock()
+	defer s.clusterMu.Unlock()
+	if s.clusterClient != nil {
+		return s.clusterClient, nil
 	}
 	c := s.cfg.Cluster
-	exe := c.Rac
-	if exe == "" {
-		p, err := platform.FindDesigner(s.cfg.Platform)
-		if err != nil {
-			return nil, err
-		}
-		exe = filepath.Join(p.Bin, "rac.exe")
-	}
-	if !fileflow.Exists(exe) {
-		return nil, config.NotFound("нет %s: поставьте компоненту платформы «Администрирование сервера "+
-			"1С:Предприятия» или укажите путь в cluster.rac", exe)
-	}
 	pw, err := s.cfg.Secret(c.Password)
 	if err != nil {
 		return nil, fmt.Errorf("cluster.password: %w", err)
 	}
-	s.racClient = cluster.New(cluster.Options{Rac: exe, RAS: c.RAS, Cluster: c.Name, User: c.User, Password: pw})
-	return s.racClient, nil
+	s.clusterClient = cluster.New(cluster.Options{Agent: c.Agent, Cluster: c.Name, User: c.User, Password: pw})
+	return s.clusterClient, nil
 }
 
 func fileBase(b *Base) error {
@@ -68,12 +52,12 @@ func (s *Server) account(b *Base) (cluster.Auth, error) {
 	return cluster.Auth{User: acc.User, Password: pw}, nil
 }
 
-// infobase is the cluster and the id of b in it.
+// infobase is the cluster and the name of b in it.
 func (s *Server) infobase(ctx context.Context, b *Base) (*cluster.Client, string, error) {
 	if b.File != "" {
 		return nil, "", fileBase(b)
 	}
-	c, err := s.rac()
+	c, err := s.cluster()
 	if err != nil {
 		return nil, "", err
 	}
@@ -81,7 +65,7 @@ func (s *Server) infobase(ctx context.Context, b *Base) (*cluster.Client, string
 	return c, id, err
 }
 
-// clusterBases are the bases a request is about, by their ids in the
+// clusterBases are the bases a request is about, by their names in the
 // cluster: the one named, or every server base the key sees.
 func (s *Server) clusterBases(ctx context.Context, u *User, name string) (*cluster.Client, map[string]string, error) {
 	if name != "" {
@@ -104,7 +88,7 @@ func (s *Server) clusterBases(ctx context.Context, u *User, name string) (*clust
 	if len(refs) == 0 {
 		return nil, map[string]string{}, nil
 	}
-	c, err := s.rac()
+	c, err := s.cluster()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -121,8 +105,8 @@ func (s *Server) clusterBases(ctx context.Context, u *User, name string) (*clust
 	return c, out, nil
 }
 
-// one is the only key of m, "" when there are more: rac then lists the
-// whole cluster and the agent picks.
+// one is the only key of m, "" when there are more: the whole cluster is
+// then listed and the agent picks.
 func one(m map[string]string) string {
 	if len(m) != 1 {
 		return ""
@@ -248,7 +232,7 @@ func (s *Server) clusterConnections(w http.ResponseWriter, r *http.Request, u *U
 }
 
 func (s *Server) clusterProcesses(w http.ResponseWriter, r *http.Request, _ *User) error {
-	c, err := s.rac()
+	c, err := s.cluster()
 	if err != nil {
 		return err
 	}

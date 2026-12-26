@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/assanoff/one/platform"
 )
 
 // ExportOptions are the switches of Export.
@@ -76,14 +79,19 @@ func (p *Project) Export(ctx context.Context, o ExportOptions) error {
 	return nil
 }
 
-// DumpCfg saves the main configuration into a .cf file.
-func (p *Project) DumpCfg(ctx context.Context, file string) error {
+// DumpCfg saves the main configuration into a .cf file, or with db the one
+// the database works by.
+func (p *Project) DumpCfg(ctx context.Context, file string, db bool) error {
 	if !p.Preview {
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
 		}
 	}
-	if _, err := p.Runner.Designer(ctx, p.Conn, "dump-cf", "/DumpCfg", file); err != nil {
+	key := "/DumpCfg"
+	if db {
+		key = "/DumpDBCfg"
+	}
+	if _, err := p.Runner.Designer(ctx, p.Conn, "dump-cf", key, file); err != nil {
 		return fmt.Errorf("конфигурация в .cf не выгружена: %w", err)
 	}
 	p.Done("Конфигурация выгружена в %s", file)
@@ -114,4 +122,41 @@ func (p *Project) LoadCfg(ctx context.Context, file string, updateDB bool) error
 	}
 	p.Done("%s загружен в %s", filepath.Base(file), p.Base.Name)
 	return nil
+}
+
+// Rollback makes the main configuration the database's again: the changes
+// nobody has accepted go. What goes is told first, and the main
+// configuration is saved into backup. Same in the answer means there was
+// nothing to go, and nothing was done.
+func (p *Project) Rollback(ctx context.Context, backup string) (*platform.Comparison, error) {
+	if err := p.Base.Writable(false); err != nil {
+		return nil, err
+	}
+	p.Say("Что будет потеряно: конфигурация базы данных против основной")
+	lost, err := p.Runner.Compare(ctx, p.Conn, "rollback-check", platform.DBCfg, platform.MainCfg, false)
+	if err != nil {
+		return nil, fmt.Errorf("конфигурации базы не сравнены, база не тронута: %w", err)
+	}
+	if lost.Same {
+		p.Say("Непринятых правок нет: возвращать нечего")
+		return lost, nil
+	}
+	for l := range strings.SplitSeq(lost.Report, "\n") {
+		if l != "" {
+			p.Line("%s", l)
+		}
+	}
+	if err := p.DumpCfg(ctx, backup, false); err != nil {
+		return nil, err
+	}
+	if _, err := p.Runner.Designer(ctx, p.Conn, "rollback", "/RollbackCfg"); err != nil {
+		return nil, fmt.Errorf("возврат не выполнен: %w", err)
+	}
+	if p.Root != "" {
+		if err := p.ForgetState(); err != nil {
+			return nil, err
+		}
+	}
+	p.Done("Основная конфигурация %s = конфигурация базы данных", p.Base.Name)
+	return lost, nil
 }

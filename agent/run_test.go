@@ -19,9 +19,11 @@ import (
 )
 
 // TestEnterpriseRunRights: a processor is uploaded and run with the rights
-// of enterprise.run; on prod it takes prod-act and allow-prod-writes.
+// of enterprise.run; on prod never, whatever the key may and the agent
+// allows.
 func TestEnterpriseRunRights(t *testing.T) {
 	ta := newTestAgent(t)
+	ta.s.cfg.AllowProdWrites = true
 	key, err := ta.s.users.Add(t.Context(), "root", []string{ScopeRead, ScopeAct, ScopeProdAct}, []string{"*"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -42,8 +44,8 @@ func TestEnterpriseRunRights(t *testing.T) {
 		{"admin", "shop-one-run-1.txt", 400},
 		{"admin", "shop-one-run-1.epf", 201},
 		{"admin", "shop-one-run-2.ERF", 201},
-		{"admin", "shop-prod-run-1.epf", 403}, // prod-act
-		{"root", "shop-prod-run-1.epf", 403},  // allow-prod-writes
+		{"admin", "shop-prod-run-1.epf", 403},
+		{"root", "shop-prod-run-1.epf", 403},
 	} {
 		if status, body := put(tc.user, tc.name); status != tc.status {
 			t.Errorf("PUT %s by %s = %d, want %d: %s", tc.name, tc.user, status, tc.status, body)

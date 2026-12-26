@@ -5,7 +5,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -120,6 +119,9 @@ func TestLoadConfig(t *testing.T) {
 	if l := cfg.Limits; l.Rows != 1000 || l.Timeout != time.Minute || l.IdleClose != 5*time.Minute {
 		t.Errorf("limits = %+v", l)
 	}
+	if cfg.Cluster.Agent != "localhost:1540" {
+		t.Errorf("cluster.agent = %q", cfg.Cluster.Agent)
+	}
 	for _, tc := range []struct{ yaml, want string }{
 		{"listen: :1\n", "allow-from"},
 		{"allow-from: [10.0.0.0/8]\nbases: {x: {ref: a, file: b}}\n", "file и ref"},
@@ -128,6 +130,10 @@ func TestLoadConfig(t *testing.T) {
 		{"allow-from: [10.0.0.0/8]\nlimits: {connections: 2}\n", "connections"},
 		{"allow-from: [nonsense]\n", "allow-from"},
 		{"allow-from: [10.0.0.0/8]\nbogus: 1\n", "bogus"},
+		{"allow-from: [10.0.0.0/8]\ncluster: {ras: \"localhost:1545\"}\n", "cluster.ras больше нет"},
+		{"allow-from: [10.0.0.0/8]\ncluster: {name: a, rac: rac.exe}\n", "cluster.rac больше нет"},
+		{"allow-from: [10.0.0.0/8]\ncluster: {bogus: 1}\n", "bogus"},
+		{"allow-from: [10.0.0.0/8]\ncluster: {agent: srv}\n", "host:port"},
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(tc.yaml), 0o600); err != nil {
@@ -260,7 +266,7 @@ func TestAuth(t *testing.T) {
 		{"reader", "GET", "/v1/bases/nope", 404, "NOT_FOUND"},
 		{"reader", "GET", "/v1/data/shop-prod/info", 403, "FORBIDDEN"},
 		{"reader", "GET", "/v1/data/shop-one/metadata", 400, "USAGE"},
-		{"reader", "GET", "/v1/cluster/sessions", 200, ""}, // no server base of its own: no rac at all
+		{"reader", "GET", "/v1/cluster/sessions", 200, ""}, // no server base of its own: the cluster is not asked
 		{"reader", "POST", "/mcp/shop-prod", 403, "FORBIDDEN"},
 		{"reader", "GET", "/v1/audit?since=yesterday", 400, "USAGE"},
 		{"reader", "GET", "/v1/openapi.json", 200, ""},
@@ -678,109 +684,77 @@ func TestCancelRights(t *testing.T) {
 	}
 }
 
-// fakeRac stands for rac over a cluster with the base shop: sessions 1 and
-// 2 (2 waits for 1's lock), the console 4, and session 3 of another base.
-// Terminated sessions leave the list; the lock is what update set.
-type fakeRac struct {
-	mu    sync.Mutex
-	calls [][]string
-	gone  map[string]bool
-	deny  string
+// fakeCluster stands for the administration of a cluster with the base
+// Shop: sessions 1 and 2 (2 waits for 1's lock), the console 4, and session
+// 3 of another base. Terminated sessions leave the list.
+type fakeCluster struct {
+	mu       sync.Mutex
+	gone     map[int]bool
+	messages []string // what the users of the terminated ones saw
+	auth     cluster.Auth
+	shop     cluster.Infobase
 }
 
-const racSessions = `session    : s-1
-session-id : 1
-infobase   : ib-shop
-user-name  : "Иванов И.И."
-app-id     : 1CV8C
-host       : PC1
-started-at : 2026-12-19T09:00:00
-blocked-by-dbms : 0
-blocked-by-ls   : 0
-
-session    : s-2
-session-id : 2
-infobase   : ib-shop
-user-name  : Обмен
-app-id     : BackgroundJob
-host       : srv
-started-at : 2026-12-19T09:30:00
-blocked-by-dbms : 0
-blocked-by-ls   : 1
-
-session    : s-3
-session-id : 3
-infobase   : ib-other
-user-name  : Чужой
-app-id     : 1CV8C
-host       : PC9
-started-at : 2026-12-19T08:00:00
-
-session    : s-4
-session-id : 4
-infobase   : ib-shop
-user-name  :
-app-id     : SrvrConsole
-host       : srv
-started-at : 2026-12-19T07:00:00
-`
-
-func (f *fakeRac) run(_ context.Context, args []string) ([]byte, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, args)
-	var words []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "--") {
-			break
-		}
-		words = append(words, a)
-	}
-	opt := func(name string) string {
-		for _, a := range args {
-			if v, ok := strings.CutPrefix(a, "--"+name+"="); ok {
-				return v
-			}
-		}
-		return ""
-	}
-	switch strings.Join(words, " ") {
-	case "cluster list":
-		return []byte("cluster : c-1\nname    : \"Локальный кластер\"\n"), nil
-	case "infobase summary list":
-		return []byte("infobase : ib-shop\nname     : Shop\n\ninfobase : ib-other\nname     : other\n"), nil
-	case "session list":
-		var out []string
-		for rec := range strings.SplitSeq(racSessions, "\n\n") {
-			id := strings.TrimSpace(strings.TrimPrefix(strings.SplitN(rec, "\n", 2)[0], "session    :"))
-			if !f.gone[id] && (opt("infobase") == "" || strings.Contains(rec, opt("infobase")+"\n")) {
-				out = append(out, rec)
-			}
-		}
-		return []byte(strings.Join(out, "\n\n")), nil
-	case "session terminate":
-		f.gone[opt("session")] = true
-		return nil, nil
-	case "process list":
-		return []byte("process : p-1\nhost    : srv\nport    : 1560\npid     : 4120\nrunning : yes\n"), nil
-	case "infobase update":
-		f.deny = opt("sessions-deny")
-		return nil, nil
-	case "infobase info":
-		return []byte("infobase : ib-shop\nname : shop\nsessions-deny : " + cmp.Or(f.deny, "off") +
-			"\nscheduled-jobs-deny : off\npermission-code : c1\n"), nil
-	}
-	return nil, fmt.Errorf("rac %s: неизвестная команда", strings.Join(args, " "))
+func (f *fakeCluster) dial(cluster.Options) (cluster.Admin, error) {
+	f.mu.Lock() // until Close
+	return f, nil
 }
 
-func (f *fakeRac) last(words string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, c := range slices.Backward(f.calls) {
-		if strings.HasPrefix(strings.Join(c, " "), words+" ") {
-			return c
+func (f *fakeCluster) Close() { f.mu.Unlock() }
+
+func (f *fakeCluster) Infobases() ([]string, error) {
+	return []string{"Shop", "other"}, nil
+}
+
+func (f *fakeCluster) Sessions(ib string) ([]cluster.Session, error) {
+	at := time.Date(2026, 12, 19, 9, 0, 0, 0, time.Local)
+	all := []cluster.Session{
+		{Number: 1, Infobase: "Shop", User: "Иванов И.И.", App: "1CV8C", Host: "PC1"},
+		{Number: 2, Infobase: "Shop", User: "Обмен", App: "BackgroundJob", Host: "srv", BlockedByLS: 1},
+		{Number: 3, Infobase: "other", User: "Чужой", App: "1CV8C", Host: "PC9"},
+		{Number: 4, Infobase: "Shop", App: "SrvrConsole", Host: "srv"},
+	}
+	var out []cluster.Session
+	for _, s := range all {
+		s.ID, s.Started = fmt.Sprintf("%s:%d", s.Infobase, s.Number), at
+		if !f.gone[s.Number] && (ib == "" || ib == s.Infobase) {
+			out = append(out, s)
 		}
 	}
+	return out, nil
+}
+
+func (f *fakeCluster) Connections(string) ([]cluster.Connection, error) {
+	return nil, nil
+}
+
+func (f *fakeCluster) Processes() ([]cluster.Process, error) {
+	return []cluster.Process{{ID: "srv:1560", Host: "srv", Port: 1560, PID: 4120, Running: true}}, nil
+}
+
+func (f *fakeCluster) End(s cluster.Session, message string) error {
+	f.gone[s.Number] = true
+	f.messages = append(f.messages, message)
+	return nil
+}
+
+func (f *fakeCluster) Info(ib string, a cluster.Auth) (*cluster.Infobase, error) {
+	if ib != "Shop" {
+		return nil, config.NotFound("в кластере нет базы %s", ib)
+	}
+	f.auth = a
+	i := f.shop
+	i.CodeSet = i.Code != ""
+	return &i, nil
+}
+
+func (f *fakeCluster) Change(ib string, a cluster.Auth, set func(*cluster.Infobase)) error {
+	i, err := f.Info(ib, a)
+	if err != nil {
+		return err
+	}
+	set(i)
+	f.shop = *i
 	return nil
 }
 
@@ -815,8 +789,8 @@ func TestCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	ta.keys["root"] = key
-	f := &fakeRac{gone: map[string]bool{}}
-	ta.s.racClient = cluster.New(cluster.Options{Rac: "rac", Run: f.run, Pause: time.Millisecond})
+	f := &fakeCluster{gone: map[int]bool{}}
+	ta.s.clusterClient = cluster.New(cluster.Options{Dial: f.dial, Pause: time.Millisecond})
 
 	numbers := func(w *httptest.ResponseRecorder) (n []int) {
 		var out struct{ Sessions []cluster.Session }
@@ -887,20 +861,20 @@ func TestCluster(t *testing.T) {
 		}
 		return n
 	}
-	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod", "preview": true}`); op.State != StateDone || f.gone["s-1"] {
+	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod", "preview": true}`); op.State != StateDone || f.gone[1] {
 		t.Errorf("preview = %s, terminated: %v", op.State, f.gone)
 	}
-	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod", "args": {"sessions": [3]}}`); op.State != StateFailed || f.gone["s-3"] {
+	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod", "args": {"sessions": [3]}}`); op.State != StateFailed || f.gone[3] {
 		t.Errorf("a session of another base: %s, %v", op.State, f.gone)
 	}
 	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod", "args": {"sessions": "2", "message": "Обновление"}}`); op.State != StateDone || !slices.Equal(ended(op), []int{2}) {
 		t.Errorf("terminate 2: %s %v", op.State, ended(op))
 	}
-	if c := f.last("session terminate"); !slices.Contains(c, "--error-message=Обновление") {
-		t.Errorf("terminate args = %q", c)
+	if !slices.Equal(f.messages, []string{"Обновление"}) {
+		t.Errorf("the messages of terminated sessions = %q", f.messages)
 	}
-	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod"}`); op.State != StateDone || !slices.Equal(ended(op), []int{1}) || f.gone["s-4"] {
-		t.Errorf("terminate all: %s %v, the console gone: %v", op.State, ended(op), f.gone["s-4"])
+	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod"}`); op.State != StateDone || !slices.Equal(ended(op), []int{1}) || f.gone[4] {
+		t.Errorf("terminate all: %s %v, the console gone: %v", op.State, ended(op), f.gone[4])
 	}
 
 	op := run(`{"op": "cluster.lock", "base": "shop-prod", "args": {"message": "Обновление", "code": "c1", "jobs": true, "from": "2026-12-19T22:00"}}`)
@@ -908,15 +882,12 @@ func TestCluster(t *testing.T) {
 	if err := op.Decode(&l); err != nil || op.State != StateDone || !l.SessionsDeny || !l.CodeSet {
 		t.Errorf("lock: %s %+v %v", op.State, l, err)
 	}
-	c := f.last("infobase update")
-	for _, want := range []string{
-		"--infobase=ib-shop", "--infobase-user=Админ", "--infobase-pwd=pw",
-		"--sessions-deny=on", "--denied-message=Обновление", "--permission-code=c1",
-		"--denied-from=2026-12-19T22:00:00", "--scheduled-jobs-deny=on",
-	} {
-		if !slices.Contains(c, want) {
-			t.Errorf("lock args %q lack %s", c, want)
-		}
+	want := cluster.Infobase{
+		SessionsDeny: true, JobsDeny: true, Message: "Обновление", Code: "c1",
+		From: time.Date(2026, 12, 19, 22, 0, 0, 0, time.Local),
+	}
+	if f.shop != want || f.auth != (cluster.Auth{User: "Админ", Password: "pw"}) {
+		t.Errorf("the lock = %+v as %+v, want %+v", f.shop, f.auth, want)
 	}
 	recs, err := ta.s.audit.Read(AuditFilter{User: "root"})
 	if err != nil {
@@ -939,8 +910,8 @@ func TestCluster(t *testing.T) {
 	if op := run(`{"op": "cluster.unlock", "base": "shop-prod", "args": {"jobs": true}}`); op.State != StateDone {
 		t.Errorf("unlock: %s", op.State)
 	}
-	if c := f.last("infobase update"); !slices.Contains(c, "--sessions-deny=off") || !slices.Contains(c, "--scheduled-jobs-deny=off") {
-		t.Errorf("unlock args = %q", c)
+	if f.shop.SessionsDeny || f.shop.JobsDeny {
+		t.Errorf("unlocked = %+v", f.shop)
 	}
 }
 
@@ -1003,8 +974,13 @@ func TestActions(t *testing.T) {
 		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "mode": "merge"}}`, 400, "USAGE"},
 		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "objects": ["Catalog.A"]}}`, 400, "USAGE"},
 		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "mode": "merge", "objects": ["Каталог"]}}`, 400, "USAGE"},
-		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "wait": "soon"}}`, 400, "USAGE"},
-		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "backup": "maybe"}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "overwrite": "maybe"}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "backup": false}}`, 400, "USAGE"},
+		{"admin", `{"op": "cfg.load", "base": "shop-one", "args": {"file": "` + cf + `", "update_db": true}}`, 400, "USAGE"},
+		{"admin", `{"op": "cfg.dump", "base": "shop-one", "args": {"which": "old"}}`, 400, "USAGE"},
+		{"reader", `{"op": "cfg.rollback", "base": "shop-one"}`, 403, "FORBIDDEN"},
+		{"admin", `{"op": "cfg.rollback", "base": "shop-prod"}`, 403, "FORBIDDEN"}, // no prod-act
+		{"root", `{"op": "cfg.rollback", "base": "shop-prod"}`, 403, "FORBIDDEN"},  // allow-prod-writes: false
 		{"admin", `{"op": "cfg.load", "base": "shop-one", "args": {"file": "` + cf + `", "force": true}}`, 400, "USAGE"},
 		{"admin", `{"op": "base.dump", "base": "shop-one", "args": {"to": "x"}}`, 400, "USAGE"},
 		{"admin", `{"op": "push", "base": "shop-prod", "args": {"file": "shop-prod-push-x.cf"}}`, 403, "FORBIDDEN"}, // no prod-act
@@ -1018,13 +994,12 @@ func TestActions(t *testing.T) {
 	}
 	// A preview needs no file uploaded yet: it shows the plan.
 	p, err := parsePush(ta.s, OpRequest{Base: "shop-one", Preview: true, Args: map[string]any{
-		"file": "shop-one-later.cf", "mode": "merge", "objects": "Catalog.A, Document.B", "wait": json.Number("90"),
+		"file": "shop-one-later.cf", "mode": "merge", "objects": "Catalog.A, Document.B", "overwrite": true,
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := p.(pushArgs); !a.backup || a.wait != 90*time.Second || !slices.Equal(a.objects, []string{"Catalog.A", "Document.B"}) ||
-		a.message != defaultMessage {
+	if a := p.(pushArgs); !a.overwrite || !slices.Equal(a.objects, []string{"Catalog.A", "Document.B"}) {
 		t.Errorf("parsePush = %+v", a)
 	}
 	// An operation on a file base that is not there fails, and the base is
@@ -1083,59 +1058,6 @@ func TestHold(t *testing.T) {
 	release()
 	if st := ta.s.pool.state("shop-one"); st.Held != "" {
 		t.Errorf("state after release = %+v", st)
-	}
-}
-
-func TestClearBase(t *testing.T) {
-	ta := newTestAgent(t)
-	if err := os.MkdirAll(filepath.Join(ta.s.cfg.Dir, "secrets"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(ta.s.cfg.Dir, "secrets", "admin.txt"), []byte("pw"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeRac{gone: map[string]bool{}}
-	ta.s.racClient = cluster.New(cluster.Options{Rac: "rac", Run: f.run, Pause: time.Millisecond})
-	ta.s.poll = time.Millisecond
-	b := ta.s.cfg.Bases["shop-prod"]
-	conn, err := ta.s.designerConn(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	op := &Op{ID: "op_P", Op: "push", Base: b.Name, log: newOpLog()}
-	res := &PushResult{}
-	restore, err := ta.s.clearBase(t.Context(), op, b, pushArgs{wait: 5 * time.Millisecond, message: "Обновление"}, res, &conn)
-	if err != nil || restore == nil {
-		t.Fatalf("clearBase = %v", err)
-	}
-	if !strings.HasPrefix(conn.UC, "push") {
-		t.Errorf("the Designer has no permission code: %q", conn.UC)
-	}
-	lock := f.last("infobase update")
-	for _, want := range []string{
-		"--sessions-deny=on", "--scheduled-jobs-deny=on", "--denied-message=Обновление",
-		"--permission-code=" + conn.UC, "--infobase-user=Админ",
-	} {
-		if !slices.Contains(lock, want) {
-			t.Errorf("lock args %q lack %s", lock, want)
-		}
-	}
-	var ended []int
-	for _, s := range res.Terminated.Ended {
-		ended = append(ended, s.Number)
-	}
-	if !slices.Equal(ended, []int{1, 2}) || f.gone["s-4"] {
-		t.Errorf("ended %v; the console gone: %v", ended, f.gone["s-4"])
-	}
-	restore()
-	if c := f.last("infobase update"); !slices.Contains(c, "--sessions-deny=off") || !slices.Contains(c, "--scheduled-jobs-deny=off") {
-		t.Errorf("restore args = %q: the base was open before", c)
-	}
-	text, _, _ := op.log.from(0)
-	for _, want := range []string{"запрет входа", "жду до", "время вышло", "завершён: 1", "вход снова разрешён"} {
-		if !strings.Contains(string(text), want) {
-			t.Errorf("the log lacks %q:\n%s", want, text)
-		}
 	}
 }
 

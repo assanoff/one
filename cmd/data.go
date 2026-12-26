@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/assanoff/one/agent"
+	"github.com/assanoff/one/com"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
 	"github.com/assanoff/one/ib"
@@ -151,9 +152,9 @@ func (a *app) withConn(c *cobra.Command, b *config.Base, f func(*data.Conn) erro
 // execProcessor is the processor exec runs code with, built by the
 // Designer of the registered connector's platform the first time.
 func (a *app) execProcessor(c *cobra.Command) (string, error) {
-	dll := platform.Connector(data.ProgID)
+	dll := platform.Connector(com.ProgID)
 	if dll == "" {
-		return "", config.NotFound("COM-коннектор %s не зарегистрирован: one platform com", data.ProgID)
+		return "", config.NotFound("COM-коннектор %s не зарегистрирован: one platform com", com.ProgID)
 	}
 	ver := platform.ConnectorVersion(dll)
 	p, err := platform.FindDesigner(ver)

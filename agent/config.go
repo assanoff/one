@@ -13,15 +13,18 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
 )
@@ -60,12 +63,11 @@ type Config struct {
 	order []string       `yaml:"-"` // base names, sorted
 }
 
-// Cluster is how the agent reaches the cluster: rac and the
-// administration server (ras) it talks to.
+// Cluster is how the agent reaches the cluster: the server's own agent
+// (ragent), through the COM connector.
 type Cluster struct {
-	RAS      string `yaml:"ras,omitempty"`      // host:port of ras, localhost:1545
-	Rac      string `yaml:"rac,omitempty"`      // rac.exe; "" = next to the platform's 1cv8.exe
-	Name     string `yaml:"name,omitempty"`     // the cluster's name or id, when ras knows several
+	Agent    string `yaml:"agent,omitempty"`    // host:port of ragent, localhost:1540
+	Name     string `yaml:"name,omitempty"`     // the cluster's name, when the server has several
 	User     string `yaml:"user,omitempty"`     // the cluster's administrator, if it has one
 	Password string `yaml:"password,omitempty"` // file:PATH or env:NAME
 }
@@ -77,6 +79,37 @@ type Limits struct {
 	QueueWait   time.Duration `yaml:"queue-wait"`  // how long a call waits for the base
 	Rows        int           `yaml:"rows"`        // the most rows a query returns
 	Timeout     time.Duration `yaml:"timeout"`     // the longest a call may run
+	KeepFiles   Age           `yaml:"keep-files"`  // files\ older than this are deleted; 0 keeps them
+}
+
+// Age is how long a file is kept: 30d, 720h; 0 – for good.
+type Age time.Duration
+
+// maxDays is as good as for good, and fits a time.Duration.
+const maxDays = 100 * 365
+
+// UnmarshalYAML reads the days too, which time.ParseDuration does not know,
+// and a bare 0.
+func (a *Age) UnmarshalYAML(n *yaml.Node) error {
+	d, err := time.ParseDuration(n.Value)
+	if days, ok := strings.CutSuffix(n.Value, "d"); ok {
+		var k int
+		k, err = strconv.Atoi(days)
+		d = time.Duration(min(k, maxDays)) * 24 * time.Hour
+	}
+	if err != nil || d < 0 {
+		return fmt.Errorf("line %d: keep-files: нужен срок – 30d, 720h или 0 (не удалять), а дано %q", n.Line, n.Value)
+	}
+	*a = Age(d)
+	return nil
+}
+
+func (a Age) String() string {
+	d := time.Duration(a)
+	if day := 24 * time.Hour; d >= day && d%day == 0 {
+		return fmt.Sprintf("%dd", d/day)
+	}
+	return d.String()
 }
 
 // Base is a base the agent serves: only those listed.
@@ -116,6 +149,11 @@ func LoadConfig(dir string) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil {
+		if key := oldKey(data); key != "" {
+			return nil, fmt.Errorf("%s: ключа cluster.%s больше нет: сеансы и запрет входа агент берёт через "+
+				"COM-коннектор, ras и rac.exe не нужны. Вместо cluster.ras и cluster.rac – cluster.agent, "+
+				"адрес агента сервера 1С (ragent), по умолчанию %s", path, key, cluster.DefaultAgent)
+		}
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	c.Dir = dir
@@ -123,6 +161,21 @@ func LoadConfig(dir string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
+}
+
+// oldKey is the key of the cluster in data that the agent read when it went
+// through rac, "" when there is none.
+func oldKey(data []byte) string {
+	var c struct {
+		Cluster map[string]any `yaml:"cluster"`
+	}
+	_ = yaml.Unmarshal(data, &c) // the error is told by the strict reading
+	for _, k := range []string{"ras", "rac"} {
+		if _, ok := c.Cluster[k]; ok {
+			return k
+		}
+	}
+	return ""
 }
 
 func (c *Config) fill() error {
@@ -140,6 +193,10 @@ func (c *Config) fill() error {
 			p = netip.PrefixFrom(addr, addr.BitLen())
 		}
 		c.nets = append(c.nets, p.Masked())
+	}
+	c.Cluster.Agent = cmp.Or(c.Cluster.Agent, cluster.DefaultAgent)
+	if _, _, err := net.SplitHostPort(c.Cluster.Agent); err != nil {
+		return fmt.Errorf("cluster.agent %q: нужен адрес host:port, например %s", c.Cluster.Agent, cluster.DefaultAgent)
 	}
 	if p := c.Cluster.Password; p != "" && !config.IsSecretRef(p) {
 		return errors.New("cluster.password: только ссылка file:ПУТЬ или env:ИМЯ")
@@ -243,10 +300,11 @@ listen: %s
 allow-from: [127.0.0.1/32, "::1/128"]
 # platform: 8.3.25.1336            # по умолчанию самая новая с Конфигуратором
 allow-prod-writes: false           # изменения прод-баз выключены
-# Кластер: rac (рядом с 1cv8.exe) говорит с ras; ras должен работать службой.
-cluster: {ras: "localhost:1545"}
-# cluster: {ras: "localhost:1545", name: "Локальный кластер", user: admin, password: file:secrets\cluster.txt}
-limits: {connections: 1, idle-close: 5m, queue-wait: 30s, rows: 1000, timeout: 60s}
+# Сеансы и запрет входа – через COM-коннектор: его версия равна версии сервера (one platform com).
+cluster: {agent: "localhost:1540"} # агент сервера 1С (ragent)
+# cluster: {agent: "localhost:1540", name: "Локальный кластер", user: admin, password: file:secrets\cluster.txt}
+# keep-files – сколько хранить .cf и .dt в files\: 30d, 720h; 0 – не удалять.
+limits: {connections: 1, idle-close: 5m, queue-wait: 30s, rows: 1000, timeout: 60s, keep-files: 0}
 bases: {}
 # bases:                           # агент обслуживает только перечисленные базы
 #   shop-prod:

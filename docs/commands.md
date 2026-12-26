@@ -27,7 +27,7 @@
 | `one deploy` | файлы → база проекта, проверка модулей | `--update-db`, `--merge`, `--full`, `--overwrite`, `--extended`, `--no-check`, `-b` |
 | `one release [ФАЙЛ\|КАТАЛОГ]` | `.cf` из коммита, сверенный с git | `--no-check`, `-b` |
 | `one pull [ПРОЕКТ…]` | сверка с `.cf` рабочей базы | `--apply`, `--all`, `--prod-dir` |
-| `one push [БАЗА]` | доставка через агента; без базы – рабочая | `--allow-prod`, `--cf`, `--merge`, `--wait`, `--message`, `--no-backup`, `-b` |
+| `one push [БАЗА]` | доставка в основную конфигурацию через агента, F7 – за вами; без базы – рабочая | `--allow-prod`, `--cf`, `--merge`, `--overwrite`, `-b` |
 
 ## Конфигурация базы: `one cfg`
 
@@ -37,8 +37,10 @@
 |---|---|---|
 | `one cfg export` | база → файлы проекта | `--full`, `--overwrite`, `-b` |
 | `one cfg check` | проверка модулей | `--extended`, `--modes`, `--baseline`, `-b` |
-| `one cfg dump ФАЙЛ.cf` | конфигурация → `.cf` | `-b` |
-| `one cfg load ФАЙЛ.cf` | `.cf` → конфигурация базы | `--update-db`, `-b` |
+| `one cfg dump ФАЙЛ.cf` | конфигурация → `.cf`: основная или, с `--db`, базы данных | `--db`, `-b` |
+| `one cfg load ФАЙЛ.cf` | `.cf` → конфигурация базы | `--update-db` (не через агента), `-b` |
+| `one cfg compare` | чем отличаются конфигурации: что изменит F7; с `--with` – база данных или файл `.cf` | `--with main\|db\|ФАЙЛ.cf`, `--full`, `-b` |
+| `one cfg rollback` | убрать непринятое: основная конфигурация = конфигурация базы данных | `-b`, `--allow-prod` |
 | `one cfg changes` | что изменено в базе с прошлой выгрузки | `-b` |
 | `one cfg roles` | права ролей базы и git | `-b` |
 
@@ -65,7 +67,7 @@
 | `one describe ОБЪЕКТ` | реквизиты и табличные части | `-b` |
 | `one exec ФАЙЛ.bsl\|-` | выполнить код | `--rollback`, `-p`, `-b` |
 | `one call МОДУЛЬ.ФУНКЦИЯ [АРГУМЕНТ…]` | вызвать экспортную функцию | `-b` |
-| `one run` | пакетный запуск клиента | `--command`, `--execute`, `--thick`, `--jobs`, `--allow-prod`, `-b` |
+| `one run` | пакетный запуск клиента | `--command`, `--execute`, `--thick`, `--jobs`, `-b` |
 | `one mcp serve` | MCP-сервер для ИИ-агента | `--write`, `--limit`, `--idle-close`, `-b` |
 
 ## Расширения и обработки
@@ -89,8 +91,8 @@
 |---|---|---|---|
 | `one agent init` | сервер | настройки и сертификат | `--host`, `--listen` |
 | `one agent install`, `uninstall` | сервер | служба Windows | `--account` у `install` |
-| `one agent serve` | сервер | запустить в этом окне | `--listen` |
-| `one agent status` | сервер | отвечает ли, базы, операции | |
+| `one agent serve` | сервер | запустить в этом окне: строка на вызов, Ctrl+C – остановить | `--listen` |
+| `one agent status` | сервер | отвечает ли, базы, место под файлы, операции | |
 | `one agent user add ИМЯ` | сервер | новый ключ | `--scope`, `--bases`, `--expires` |
 | `one agent user list`, `rotate`, `revoke` | сервер | ключи | |
 | `one agent trust ИМЯ АДРЕС` | ваша машина | подключить агента | `--fingerprint`, `--key`, `-y` |

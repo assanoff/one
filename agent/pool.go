@@ -166,8 +166,8 @@ func (p *pool) state(name string) ConnState {
 // onBase runs f on the base's connection: it waits its turn up to
 // queue-wait (then errBusy) and runs up to timeout (then errTimeout). COM
 // cannot stop a call that runs: past the timeout the caller gets its
-// answer and the call goes on to its end, its result dropped; ending its
-// session through the cluster comes with the cluster (yagni until RAS).
+// answer and the call goes on to its end, its result dropped. Its session
+// could be ended through the cluster (yagni).
 func onBase[T any](ctx context.Context, p *pool, name string, f func(context.Context, *data.Conn) (T, error)) (T, error) {
 	var zero T
 	bc, err := p.get(name)

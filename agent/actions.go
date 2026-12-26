@@ -5,9 +5,7 @@
 package agent
 
 import (
-	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -17,16 +15,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/fileflow"
 
-	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/ib"
 	"github.com/assanoff/one/platform"
+	"github.com/assanoff/one/project"
 )
 
 // maxUpload is the largest .cf the agent takes.
@@ -47,27 +44,36 @@ func (s *Server) designerConn(b *Base) (platform.Conn, error) {
 }
 
 // dump has the Designer make a file of the agent's files with flag
-// (/DumpCfg, /DumpIB): it writes a part file, which gets its name only when
+// (/DumpCfg, /DumpDBCfg, /DumpIB): it writes a part file, which gets its name only when
 // whole, so a file broken halfway never looks done.
 func (s *Server) dump(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn, step, flag, name string) error {
+	_, err := s.dumpRun(ctx, op, r, conn, step, flag, name)
+	return err
+}
+
+// dumpRun is dump with what the Designer said; nil, if it did not run.
+func (s *Server) dumpRun(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn,
+	step, flag, name string,
+) (*platform.Result, error) {
 	dir := s.cfg.Path(FilesDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	tmp := filepath.Join(dir, "."+name+".part")
-	if _, err := r.Designer(ctx, conn, step, flag, tmp); err != nil {
+	res, err := r.Designer(ctx, conn, step, flag, tmp)
+	if err != nil {
 		removePart(tmp)
-		return err
+		return res, err
 	}
 	if op.Preview {
-		return nil
+		return res, nil
 	}
 	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
-		return err
+		return nil, err
 	}
 	s.ops.set(op, func(o *Op) { o.Files = append(o.Files, name) })
 	_, _ = fmt.Fprintf(op.log, "файл: %s\n", name)
-	return nil
+	return res, nil
 }
 
 // removePart removes a part file and what 1cv8 stopped halfway leaves
@@ -83,10 +89,11 @@ func removePart(tmp string) {
 	}
 }
 
-// takeBase gives an operation its base whole, and how the Designer
-// reaches it: the agent's own connection closed and calls refused until
-// release. A file base must not be open by anyone else: the Designer
-// cannot have it exclusively then.
+// takeBase gives an operation its base whole, for a .dt, and how the
+// Designer reaches it: the agent's own connection closed and calls refused
+// until release. A file base must not be open by anyone else: the Designer
+// cannot have it exclusively then. Work on the main configuration does not
+// need it: people and exchanges go on.
 func (s *Server) takeBase(ctx context.Context, op *Op) (platform.Conn, func(), error) {
 	b := s.cfg.Bases[op.Base]
 	conn, err := s.designerConn(b)
@@ -114,17 +121,6 @@ func (s *Server) takeBase(ctx context.Context, op *Op) (platform.Conn, func(), e
 	return conn, release, nil
 }
 
-// baseDump saves the base, configuration and data, into a .dt of the
-// agent's files.
-func baseDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
-	conn, release, err := s.takeBase(ctx, op)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return s.dump(ctx, op, r, conn, "base-dump", "/DumpIB", fmt.Sprintf("%s-%s.dt", op.Base, stamp()))
-}
-
 // baseOfFile is the base a file of the agent belongs to: the longest base
 // name its name starts with, and a dash.
 func (s *Server) baseOfFile(name string) string {
@@ -148,7 +144,7 @@ func checkFileName(name string) error {
 	return nil
 }
 
-// upload is the path of the .cf an operation loads: one of the agent's
+// upload is the path of the file an operation takes: one of the agent's
 // files, of the operation's base. It must be there unless the operation
 // only shows its plan.
 func (s *Server) upload(req OpRequest, name string) (string, error) {
@@ -162,8 +158,12 @@ func (s *Server) upload(req OpRequest, name string) (string, error) {
 	if err := checkFileName(name); err != nil {
 		return "", err
 	}
-	if op := uploadOp(name); op == "" || (op == "enterprise.run") != (req.Op == "enterprise.run") {
+	kind := uploadOp(name)
+	switch {
+	case kind == "", (kind == "enterprise.run") != (req.Op == "enterprise.run"):
 		return "", errUsage("file %s: нужен %s", name, want)
+	case kind == "cfg.compare" && req.Op != kind:
+		return "", errUsage("файл %s загружен только для сравнения (cfg.compare)", name)
 	}
 	if s.baseOfFile(name) != req.Base {
 		return "", errUsage("файл %s не базы %s: его имя должно начинаться с «%s-»", name, req.Base, req.Base)
@@ -175,7 +175,8 @@ func (s *Server) upload(req OpRequest, name string) (string, error) {
 	return path, nil
 }
 
-// putFile takes a .cf for cfg.load and push: into a part file, renamed when
+// putFile takes a .cf for push, cfg.load and cfg.compare, or a processor for
+// enterprise.run: into a part file, renamed when
 // whole and its SHA-256 matches X-Content-SHA256, if given. A client that
 // sends Expect: 100-continue sends the body only once the name and the
 // rights are checked.
@@ -186,7 +187,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 	}
 	op := uploadOp(name)
 	if op == "" {
-		return errUsage("загрузить можно .cf (cfg.load, push) и .epf, .erf (enterprise.run), а дано %s", name)
+		return errUsage("загрузить можно .cf (push, cfg.load, cfg.compare) и .epf, .erf (enterprise.run), а дано %s", name)
 	}
 	base := s.baseOfFile(name)
 	if base == "" {
@@ -248,11 +249,14 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 }
 
 // uploadOp is the operation a file of that name is uploaded for: a .cf is
-// push's (and cfg.load's, which takes less), a processor or report
-// enterprise.run's; "" – none.
+// push's (and cfg.load's, which takes less), or cfg.compare's when named so;
+// a processor or report enterprise.run's; "" – none.
 func uploadOp(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".cf":
+		if strings.HasSuffix(name, CompareSuffix) {
+			return "cfg.compare"
+		}
 		return "push"
 	case ".epf", ".erf":
 		return "enterprise.run"
@@ -266,15 +270,12 @@ type Upload struct {
 	SHA256 string `json:"sha256"`
 }
 
-// loadArgs are cfg.load's: the .cf and whether to update the database.
-type loadArgs struct {
-	name, path string
-	updateDB   bool
-}
+// loadArgs are cfg.load's: the .cf.
+type loadArgs struct{ name, path string }
 
 func parseLoad(s *Server, req OpRequest) (any, error) {
 	a := args(req.Args)
-	if err := a.only("file", "update_db"); err != nil {
+	if err := a.only("file"); err != nil {
 		return nil, err
 	}
 	var l loadArgs
@@ -282,58 +283,42 @@ func parseLoad(s *Server, req OpRequest) (any, error) {
 	if l.name, err = a.str("file"); err != nil {
 		return nil, err
 	}
-	if l.path, err = s.upload(req, l.name); err != nil {
-		return nil, err
-	}
-	if l.updateDB, err = a.boolean("update_db"); err != nil {
-		return nil, err
-	}
-	return l, nil
+	l.path, err = s.upload(req, l.name)
+	return l, err
 }
 
-// cfgLoad loads a .cf into the base's configuration, and with update_db
-// updates its database.
+// cfgLoad loads a .cf into the main configuration of the base. The database
+// goes on by its old one until someone presses F7 in the Designer.
 func cfgLoad(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	a := op.args.(loadArgs)
-	conn, release, err := s.takeBase(ctx, op)
+	conn, err := s.designerConn(s.cfg.Bases[op.Base])
 	if err != nil {
 		return err
 	}
-	defer release()
 	say(op, "загрузка %s в %s", a.name, op.Base)
 	if _, err := r.Designer(ctx, conn, "cfg-load", "/LoadCfg", a.path); err != nil {
 		return fmt.Errorf("конфигурация не загружена: %w", err)
 	}
-	if !a.updateDB {
-		say(op, "база данных не обновлялась: для этого update_db")
-		return nil
-	}
-	say(op, "обновление конфигурации базы данных")
-	if _, err := r.Designer(ctx, conn, "update-db", "/UpdateDBCfg"); err != nil {
-		return fmt.Errorf("конфигурация базы данных не обновлена: %w", err)
+	if !op.Preview {
+		say(op, "загружено в основную конфигурацию; база данных работает по прежней, примет новую F7 в Конфигураторе")
 	}
 	return nil
 }
 
-// pushArgs are push's: the .cf, in full or the objects of it, the backup,
-// how long the users have to leave and what they are told.
+// pushArgs are push's: the .cf, in full or the objects of it, and whether
+// it may go over changes in the base nobody has accepted.
 type pushArgs struct {
 	name, path, mode string
 	objects          []string
-	backup           bool
-	wait             time.Duration
-	message          string
+	overwrite        bool
 }
-
-// defaultMessage is what users see of a push when nobody said otherwise.
-const defaultMessage = "Обновление конфигурации: вход временно закрыт"
 
 func parsePush(s *Server, req OpRequest) (any, error) {
 	a := args(req.Args)
-	if err := a.only("file", "mode", "objects", "backup", "wait", "message"); err != nil {
+	if err := a.only("file", "mode", "objects", "overwrite"); err != nil {
 		return nil, err
 	}
-	p := pushArgs{backup: true}
+	var p pushArgs
 	var err error
 	if p.name, err = a.str("file"); err != nil {
 		return nil, err
@@ -365,66 +350,72 @@ func parsePush(s *Server, req OpRequest) (any, error) {
 	default:
 		return nil, errUsage("mode: load или merge, а дано %q", p.mode)
 	}
-	if _, ok := a["backup"]; ok {
-		if p.backup, err = a.boolean("backup"); err != nil {
-			return nil, err
-		}
-	}
-	if p.wait, err = a.duration("wait", 5*time.Minute); err != nil {
+	if p.overwrite, err = a.boolean("overwrite"); err != nil {
 		return nil, err
 	}
-	if p.message, err = a.str("message"); err != nil {
-		return nil, err
-	}
-	p.message = cmp.Or(p.message, defaultMessage)
 	return p, nil
 }
 
-// PushResult is what a push leaves: the backup and the configuration
-// after, for the check against git, and the sessions it ended.
+// PushResult is what a push leaves: the main configuration before and
+// after, the second for the check against git, and what F7 will change.
 type PushResult struct {
-	Backup     string              `json:"backup,omitempty"`
-	CF         string              `json:"cf,omitempty"`
-	Terminated *cluster.Terminated `json:"terminated,omitempty"`
+	Backup  string               `json:"backup,omitempty"`
+	CF      string               `json:"cf,omitempty"`
+	Pending *platform.Comparison `json:"pending,omitempty"`
 }
 
-// push delivers a .cf to the base. On a server base: sessions denied with
-// the message, the users given wait to leave, the rest ended; then the
-// backup (.dt), the load in full or of the objects, the update of the
-// database, and the configuration after into a .cf; the lock goes back to
-// what it was, whatever happened. A file base must just not be open.
+// push delivers a .cf into the main configuration of the base while people
+// work: the database goes on by its own configuration until someone accepts
+// the new one, F7 in the Designer. Changes in the main configuration nobody
+// has accepted are someone's work, and push does not go over them unless
+// told to. What the main configuration was before and is after stays in
+// the agent's files.
 func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	a := op.args.(pushArgs)
-	b := s.cfg.Bases[op.Base]
-	conn, release, err := s.takeBase(ctx, op)
+	conn, err := s.designerConn(s.cfg.Bases[op.Base])
 	if err != nil {
 		return err
 	}
-	defer release()
 	res := &PushResult{}
 	defer s.ops.set(op, func(o *Op) { o.Result = res })
 	at := stamp()
-	if b.Ref != "" {
-		restore, err := s.clearBase(ctx, op, b, a, res, &conn)
-		if restore != nil {
-			defer restore()
+	before := fmt.Sprintf("%s-%s-before-push.cf", op.Base, at)
+	say(op, "есть ли в %s непринятые правки: конфигурация базы данных против основной", op.Base)
+	was, err := r.Compare(ctx, conn, "push-check", platform.DBCfg, platform.MainCfg, false)
+	switch {
+	case err != nil:
+		return fmt.Errorf("конфигурации базы не сравнены, база не тронута: %w", err)
+	case op.Preview, was.Same:
+	case !a.overwrite:
+		return config.Refused("в основной конфигурации %s непринятые правки, база не тронута:\n%s\n"+
+			"примите их (Конфигуратор, F7), верните (one cfg rollback -b %s%s) или доставьте поверх: --overwrite",
+			op.Base, brief(was), op.Base, allowProd(s.cfg.Bases[op.Base]))
+	default:
+		what := "они будут заменены"
+		if a.mode == "merge" {
+			what = "в названных объектах они будут заменены, остальные останутся и примутся вместе с доставленным"
 		}
-		if err != nil {
-			return err
+		say(op, "непринятые правки (--overwrite): %s; прежняя конфигурация – в %s", what, before)
+		writeReport(op, was)
+	}
+	settings := ""
+	if a.mode == "merge" {
+		work := s.cfg.Path("work/" + op.ID)
+		defer os.RemoveAll(work) //nolint:errcheck // a scratch folder
+		if settings, err = mergeSettings(ctx, op, r, a, work); err != nil {
+			return fmt.Errorf("%w; база не тронута", err)
 		}
 	}
-	if a.backup {
-		name := fmt.Sprintf("%s-%s-before-push.dt", op.Base, at)
-		say(op, "бэкап базы: %s", name)
-		if err := s.dump(ctx, op, r, conn, "push-backup", "/DumpIB", name); err != nil {
-			return fmt.Errorf("бэкап не сделан, база не тронута: %w", err)
-		}
-		res.Backup = name
-	} else {
-		say(op, "без бэкапа")
+	say(op, "основная конфигурация до доставки: %s", before)
+	if err := s.dump(ctx, op, r, conn, "push-before", "/DumpCfg", before); err != nil {
+		return fmt.Errorf("прежняя конфигурация не выгружена, база не тронута: %w", err)
+	}
+	back := s.wayBack(op, was, before)
+	if !op.Preview {
+		res.Backup = before
 	}
 	if a.mode == "merge" {
-		err = s.mergeObjects(ctx, op, r, conn, a)
+		err = mergeObjects(ctx, op, r, conn, a, settings)
 	} else {
 		say(op, "загрузка %s целиком", a.name)
 		if _, err = r.Designer(ctx, conn, "push-load", "/LoadCfg", a.path); err != nil {
@@ -432,27 +423,62 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		}
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%w\nбаза данных работает по прежней конфигурации; изменилась ли основная, покажет "+
+			"one cfg compare -b %s, вернуть её: %s", err, op.Base, back)
 	}
-	say(op, "обновление конфигурации базы данных")
-	if _, err := r.Designer(ctx, conn, "push-update", "/UpdateDBCfg"); err != nil {
-		return fmt.Errorf("конфигурация базы данных не обновлена (бэкап – %s): %w", res.Backup, err)
+	// From here on the new configuration is in the base, whatever fails.
+	loaded := func(err error) error {
+		return fmt.Errorf("%w\nновая конфигурация уже в основной конфигурации %s, база данных работает по прежней. "+
+			"Принять: Конфигуратор, F7; вернуть: %s", err, op.Base, back)
 	}
-	name := fmt.Sprintf("%s-%s-after-push.cf", op.Base, at)
-	say(op, "конфигурация после доставки, для сверки с git: %s", name)
-	if err := s.dump(ctx, op, r, conn, "push-dump", "/DumpCfg", name); err != nil {
-		return err
+	say(op, "что изменит F7: конфигурация базы данных против основной")
+	now, err := r.Compare(ctx, conn, "push-pending", platform.DBCfg, platform.MainCfg, false)
+	if err != nil {
+		return loaded(fmt.Errorf("отчёт о том, что изменит F7, не сделан: %w", err))
+	}
+	if !op.Preview {
+		res.Pending = now
+		writeReport(op, now)
+	}
+	after := fmt.Sprintf("%s-%s-after-push.cf", op.Base, at)
+	say(op, "основная конфигурация после доставки, для сверки с git: %s", after)
+	if err := s.dump(ctx, op, r, conn, "push-after", "/DumpCfg", after); err != nil {
+		return loaded(fmt.Errorf("конфигурация после доставки не выгружена: %w", err))
 	}
 	if op.Preview {
 		say(op, "это план: база не менялась")
 		return nil
 	}
-	res.CF = name
-	say(op, "доставлено")
+	res.CF = after
+	say(op, "доставлено в основную конфигурацию; база данных работает по прежней")
 	return nil
 }
 
-// allowProd is the flag one cluster needs for b.
+// wayBack is how to have the main configuration back as it was before a
+// push: /RollbackCfg makes it the database's, which it was unless there
+// were changes nobody had accepted.
+func (s *Server) wayBack(op *Op, was *platform.Comparison, before string) string {
+	back := "one cfg rollback -b " + op.Base + allowProd(s.cfg.Bases[op.Base])
+	if !was.Same && !op.Preview {
+		back += " (к конфигурации базы данных; непринятые правки – в " + before + ")"
+	}
+	return back
+}
+
+// mergeObjects replaces the objects named with their versions from the .cf,
+// new ones added, and changes no other. An object goes whole, ours over the
+// base's. When one refers to an object the base does not have, 1cv8 merges
+// nothing and says which.
+func mergeObjects(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn, a pushArgs, settings string) error {
+	say(op, "объединение: из %s – %s; остальные объекты – какие есть в базе", a.name, strings.Join(a.objects, ", "))
+	if _, err := r.Designer(ctx, conn, "push-merge", "/MergeCfg", a.path, "-Settings", settings); err != nil {
+		return fmt.Errorf("объекты не объединены: %w. Если объект ссылается на другой, которого в базе ещё нет, "+
+			"назовите и его", err)
+	}
+	return nil
+}
+
+// allowProd is the flag one needs for b.
 func allowProd(b *Base) string {
 	if b.Role == config.RoleProd {
 		return " --allow-prod"
@@ -460,147 +486,37 @@ func allowProd(b *Base) string {
 	return ""
 }
 
-// clearBase empties a server base for a push: sessions denied with a
-// permission code the Designer then uses, the users given a.wait to leave,
-// the rest ended in rounds. restore, when not nil, puts the lock back as it
-// was; it runs even if the push is cancelled.
-func (s *Server) clearBase(ctx context.Context, op *Op, b *Base, a pushArgs, res *PushResult,
-	conn *platform.Conn,
-) (restore func(), err error) {
-	c, ib, err := s.infobase(ctx, b)
-	if err != nil {
-		return nil, err
+// mergeSettings writes into work the settings of a merge that takes the
+// objects of a and leaves all others alone; an object the .cf does not have
+// is an error. The list of its objects is read in a scratch base.
+func mergeSettings(ctx context.Context, op *Op, r *platform.Runner, a pushArgs, work string) (string, error) {
+	src, root := platform.Conn{File: filepath.Join(work, "src")}, filepath.Join(work, "root")
+	settings, list := filepath.Join(work, "settings.xml"), filepath.Join(work, "list.txt")
+	say(op, "объекты %s: во временную базу, за их списком", a.name)
+	if err := ib.Create(ctx, r, src.File, ""); err != nil {
+		return "", err
 	}
-	auth := cluster.Auth{User: conn.User, Password: conn.Password}
-	was, err := c.Info(ctx, ib, auth)
-	if err != nil {
-		return nil, err
+	if !op.Preview {
+		if err := writeList(list, []string{"Configuration"}); err != nil {
+			return "", err
+		}
 	}
-	code := "push" + rand.Text()[:8]
-	say(op, "запрет входа и регламентных заданий: «%s»", a.message)
+	for _, opts := range [][]string{
+		{"/LoadCfg", a.path},
+		{"/DumpConfigToFiles", root, "-Format", "Hierarchical", "-listFile", list},
+	} {
+		if _, err := r.Designer(ctx, src, "merge-list", opts...); err != nil {
+			return "", fmt.Errorf("список объектов %s не прочитан: %w", a.name, err)
+		}
+	}
 	if op.Preview {
-		say(op, "жду, пока пользователи выйдут: до %s; оставшихся завершаю", a.wait)
-		return nil, nil
+		return settings, nil
 	}
-	if err := c.Lock(ctx, ib, auth, cluster.Lock{Message: a.message, Code: code, Jobs: true}); err != nil {
-		return nil, err
-	}
-	conn.UC = code
-	restore = func() {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer cancel()
-		if err := c.Restore(rctx, ib, auth, was); err != nil {
-			say(op, "запрет входа не снят: %v – снимите: one cluster unlock -b %s --jobs%s", err, b.Name, allowProd(b))
-			return
-		}
-		if was.SessionsDeny {
-			say(op, "запрет входа – как был до доставки")
-		} else {
-			say(op, "вход снова разрешён")
-		}
-	}
-	if err := s.waitLeave(ctx, op, c, ib, a.wait); err != nil {
-		return restore, err
-	}
-	t, err := c.Terminate(ctx, ib, cluster.Pick(nil, nil), a.message)
+	data, err := project.MergeSettings(root, a.objects)
 	if err != nil {
-		return restore, err
+		return "", err
 	}
-	res.Terminated = t
-	for _, x := range t.Ended {
-		_, _ = fmt.Fprintf(op.log, "завершён: %s\n", sessionLine(x))
-	}
-	if len(t.Left) > 0 {
-		for _, x := range t.Left {
-			_, _ = fmt.Fprintf(op.log, "остался: %s\n", sessionLine(x))
-		}
-		return restore, config.Refused("сеансов осталось %d – доставка не начата, база не тронута", len(t.Left))
-	}
-	return restore, nil
-}
-
-// waitLeave gives the users up to wait to leave the base on their own.
-func (s *Server) waitLeave(ctx context.Context, op *Op, c *cluster.Client, ib string, wait time.Duration) error {
-	end := time.Now().Add(wait)
-	for said := 0; ; {
-		ss, err := c.Sessions(ctx, ib)
-		if err != nil {
-			return err
-		}
-		ss = slices.DeleteFunc(ss, func(x cluster.Session) bool {
-			return cluster.Service(x.App)
-		})
-		left := time.Until(end)
-		switch {
-		case len(ss) == 0:
-			say(op, "пользователей в базе нет")
-			return nil
-		case left <= 0:
-			say(op, "сеансов: %d – время вышло, завершаю", len(ss))
-			return nil
-		case said != len(ss):
-			say(op, "сеансов: %d, жду до %s", len(ss), end.Format("15:04:05"))
-			said = len(ss)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(min(left, s.poll)):
-		}
-	}
-}
-
-// mergeObjects replaces the objects named with their versions from the
-// .cf: it is unpacked into a scratch file base, the objects are dumped to
-// files and loaded into the base partially. An object goes whole, ours
-// over prod's; one the base does not have yet cannot come this way.
-func (s *Server) mergeObjects(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn, a pushArgs) error {
-	work := s.cfg.Path("work/" + op.ID)
-	defer os.RemoveAll(work) //nolint:errcheck // a scratch folder
-	src, dump := filepath.Join(work, "src"), filepath.Join(work, "files")
-	say(op, "объекты из %s: %s", a.name, strings.Join(a.objects, ", "))
-	if r.Preview {
-		say(op, "%s – во временную базу, объекты из неё – в файлы, файлы – в базу частичной загрузкой", a.name)
-		return nil
-	}
-	if err := ib.Create(ctx, r, src, a.path); err != nil {
-		return err
-	}
-	list := filepath.Join(work, "objects.txt")
-	if err := writeList(list, a.objects); err != nil {
-		return err
-	}
-	if _, err := r.Designer(ctx, platform.Conn{File: src}, "merge-dump",
-		"/DumpConfigToFiles", dump, "-Format", "Hierarchical", "-listFile", list); err != nil {
-		return fmt.Errorf("объекты не выгружены из %s: %w", a.name, err)
-	}
-	var files []string
-	err := filepath.WalkDir(dump, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		if rel, _ := filepath.Rel(dump, p); rel != "Configuration.xml" && rel != "ConfigDumpInfo.xml" {
-			files = append(files, p)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return fmt.Errorf("в %s нет объектов %s", a.name, strings.Join(a.objects, ", "))
-	}
-	fileList := filepath.Join(work, "files.txt")
-	if err := writeList(fileList, files); err != nil {
-		return err
-	}
-	say(op, "частичная загрузка: файлов %d", len(files))
-	if _, err := r.Designer(ctx, conn, "merge-load",
-		"/LoadConfigFromFiles", dump, "-Format", "Hierarchical", "-listFile", fileList, "-partial"); err != nil {
-		return fmt.Errorf("объекты не загружены: %w. Объект, которого в базе ещё нет, так не загрузить: "+
-			"нужна загрузка целиком (mode: load)", err)
-	}
-	return nil
+	return settings, os.WriteFile(settings, data, 0o600)
 }
 
 // writeList writes a -listFile for the Designer: UTF-8 with a BOM, CRLF.

@@ -5,6 +5,8 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +73,13 @@ func TestAgentExitCodes(t *testing.T) {
 	code, out, errOut := run(t, "agent", "init", "--agent-dir", dir)
 	if code != ExitOK || len(strings.TrimSpace(out)) != 95 {
 		t.Fatalf("init = %d, %q, %s", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "one agent serve") || strings.Contains(errOut, "install") {
+		t.Errorf("what to do after init: %s", errOut)
+	}
+	if code, out, errOut := run(t, "agent", "status", "--agent-dir", dir); code != ExitOK ||
+		!strings.Contains(out, "0, 0 Б, не удаляются (limits.keep-files)") {
+		t.Errorf("status = %d, %s\n%s", code, errOut, out)
 	}
 	for _, tc := range []struct {
 		args []string
@@ -141,5 +150,68 @@ func TestDirIsGlobal(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h, "srv", agent.ConfigFile)); err != nil {
 		t.Errorf("--agent-dir is not taken from the folder of -C: %v", err)
+	}
+}
+
+func TestWindowAddr(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Skip(err)
+	}
+	for in, want := range map[string]string{
+		"127.0.0.1:3230": "https://127.0.0.1:3230",
+		"[::]:3230":      "https://" + host + ":3230 (на всех адресах сервера)",
+		"0.0.0.0:3230":   "https://" + host + ":3230 (на всех адресах сервера)",
+	} {
+		if got := windowAddr(in); got != want {
+			t.Errorf("windowAddr(%s) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestEventLine(t *testing.T) {
+	at := time.Date(2026, 12, 19, 15, 4, 5, 0, time.Local)
+	for _, tc := range []struct {
+		e    agent.Event
+		want string
+	}{
+		{
+			agent.Event{Time: at, User: "alice", What: "push", Base: "shop-prod", Outcome: "выполнена", Took: 65432 * time.Millisecond},
+			"15:04:05 alice push shop-prod выполнена 1m5.4s",
+		},
+		{agent.Event{Time: at, What: "info", Outcome: "отказ 401: нужен ключ", Took: 1234567}, "15:04:05 - info - отказ 401: нужен ключ 1ms"},
+		{agent.Event{Time: at, User: "alice", What: "push", Base: "shop", Outcome: "начата op_1"}, "15:04:05 alice push shop начата op_1"},
+	} {
+		line := eventLine(tc.e)
+		if got := strings.Join(strings.Fields(line), " "); got != tc.want || strings.Count(line, "\n") != 1 {
+			t.Errorf("eventLine = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// TestStopping: an operation is waited for after Ctrl+C, not when the
+// window is closed; what was cut by the stop is remembered.
+func TestStopping(t *testing.T) {
+	under := []agent.Op{{Op: "push", Base: "shop-prod"}}
+	for cause, waits := range map[string]bool{"interrupt signal received": true, "terminated signal received": false} {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cancel(errors.New(cause))
+		var out strings.Builder
+		w := &window{out: &out}
+		w.heard(agent.Event{What: "cfg.dump", Base: "shop-prod", State: agent.StateCanceled}) // by its client
+		now := w.stopping(ctx, under)
+		cut := false
+		select {
+		case <-now:
+			cut = true
+		default:
+		}
+		if cut == waits || !strings.Contains(out.String(), "push shop-prod") {
+			t.Errorf("%s: cut %v: %s", cause, cut, out.String())
+		}
+		w.heard(agent.Event{What: "push", Base: "shop-prod", State: agent.StateCanceled})
+		if strings.Join(w.cut, ",") != "push shop-prod" {
+			t.Errorf("%s: cut short %q", cause, w.cut)
+		}
 	}
 }

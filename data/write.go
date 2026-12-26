@@ -12,6 +12,8 @@ import (
 	"slices"
 
 	ole "github.com/go-ole/go-ole"
+
+	"github.com/assanoff/one/com"
 )
 
 // WriteRequest changes or creates one object. What the object may become is
@@ -82,7 +84,7 @@ func (s *session) write(in WriteRequest) (*WriteResult, error) {
 			return nil, err
 		}
 		own.add(dx)
-		if err := put(dx, "Load", true); err != nil {
+		if err := com.Put(dx, "Load", true); err != nil {
 			return nil, err
 		}
 	}
@@ -188,7 +190,7 @@ func (s *session) setAll(obj *ole.IDispatch, values map[string]any, own *owned) 
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		if err := put(obj, name, p); err != nil {
+		if err := com.Put(obj, name, p); err != nil {
 			return err
 		}
 	}

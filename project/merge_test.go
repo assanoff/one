@@ -159,6 +159,33 @@ func TestMergeSettings(t *testing.T) {
 	}
 }
 
+// TestMergeSettingsOf: of a .cf only the objects named are taken; one it
+// does not have is an error, not a merge of the rest.
+func TestMergeSettingsOf(t *testing.T) {
+	root := t.TempDir()
+	xml := "\ufeff<MetaDataObject><Configuration><Properties><Name>Магазин</Name></Properties><ChildObjects>" +
+		"<Role>Товары</Role><Catalog>Товары</Catalog></ChildObjects></Configuration></MetaDataObject>"
+	if err := os.WriteFile(filepath.Join(root, "Configuration.xml"), []byte(xml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := MergeSettings(root, []string{"Catalog.Товары"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for object, rule := range map[string]string{
+		"Configuration.Магазин": "DoNotMerge", "Role.Товары": "DoNotMerge", "Catalog.Товары": "GetFromSecondConfiguration",
+	} {
+		if !strings.Contains(string(data), `"`+object+"\">\n\t\t\t<MergeRule>"+rule+"<") {
+			t.Errorf("%s is not %s:\n%s", object, rule, data)
+		}
+	}
+	for _, o := range []string{"Catalog.Нет", "Configuration.Магазин", "Catalog.Товары.Attribute.Артикул"} {
+		if _, err := MergeSettings(root, []string{"Catalog.Товары", o}); !errors.Is(err, config.ErrNotFound) {
+			t.Errorf("%s = %v, want NotFound", o, err)
+		}
+	}
+}
+
 func TestNoObjects(t *testing.T) {
 	root := t.TempDir()
 	for _, tc := range []struct {

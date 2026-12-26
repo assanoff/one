@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/assanoff/one/com"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
 	"github.com/assanoff/one/platform"
@@ -140,9 +141,9 @@ func (s *Server) withAdmin(ctx context.Context, op *Op, f func(*data.Conn) (*dat
 // time, in the agent's exec\<version>, by the Designer of the platform of the
 // registered COM connector, as one exec builds it.
 func (s *Server) execProcessor(ctx context.Context, log io.Writer) (string, error) {
-	dll := platform.Connector(data.ProgID)
+	dll := platform.Connector(com.ProgID)
 	if dll == "" {
-		return "", config.NotFound("COM-коннектор %s на сервере агента не зарегистрирован", data.ProgID)
+		return "", config.NotFound("COM-коннектор %s на сервере агента не зарегистрирован", com.ProgID)
 	}
 	ver := platform.ConnectorVersion(dll)
 	p, err := platform.FindDesigner(ver)
@@ -150,10 +151,7 @@ func (s *Server) execProcessor(ctx context.Context, log io.Writer) (string, erro
 		return "", config.NotFound("обработку для data.exec собирает Конфигуратор версии COM-коннектора (%s): %v",
 			ver, err)
 	}
-	r := &platform.Runner{
-		Exe: p.Designer(), LogDir: s.cfg.Path("logs"), Timeout: 10 * time.Minute, Out: log, LogFileHint: true,
-	}
-	epf, err := data.ExecProcessor(ctx, r, s.cfg.Path("exec/"+ver))
+	epf, err := data.ExecProcessor(ctx, s.runner(p.Designer(), 10*time.Minute, log), s.cfg.Path("exec/"+ver))
 	if err != nil {
 		return "", fmt.Errorf("обработка one_exec не собрана: %w", err)
 	}

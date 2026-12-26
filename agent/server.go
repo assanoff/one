@@ -36,6 +36,15 @@ type Server struct {
 	// address it listens on.
 	Ready func(addr string)
 
+	// Heard, if set, is called with every call answered and with every
+	// operation begun and ended, from many goroutines at once.
+	Heard func(Event)
+
+	// Stopping, if set, is called when the agent is told to stop with
+	// operations under way: the agent waits for them until the channel it
+	// gives closes. Not set, they are cancelled at once.
+	Stopping func(ctx context.Context, under []Op) (now <-chan struct{})
+
 	cfg     *Config
 	users   *Users
 	audit   *Audit
@@ -53,11 +62,12 @@ type Server struct {
 	mcpMu   sync.Mutex
 	mcpBase map[string]*mcp.Server
 
-	racMu     sync.Mutex
-	racClient *cluster.Client // made at the first call of the cluster
+	clusterMu     sync.Mutex
+	clusterClient *cluster.Client // made at the first call of the cluster
 
-	running sync.WaitGroup // the operations under way
-	poll    time.Duration  // how often push looks whether the users have left
+	running   sync.WaitGroup // the operations under way
+	leaveWait time.Duration  // how long base.dump waits for connections to close
+	linger    time.Duration  // how long it serves on after the last operation
 
 	cert func() (fp, pin string) // of the certificate, read once
 }
@@ -71,16 +81,17 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 		cfg: cfg, users: OpenUsers(cfg.Path(UsersFile)), audit: OpenAudit(cfg.Path(AuditFile)),
 		pool: newPool(cfg, log), ops: &ops{}, log: log, version: version, started: time.Now(),
 		ctx: context.Background(), sessions: newSessions(), limiter: newLimiter(), metrics: newMetrics(),
-		mcpBase: map[string]*mcp.Server{},
-		poll:    10 * time.Second,
+		mcpBase:   map[string]*mcp.Server{},
+		leaveWait: leaveWait, linger: linger,
 		cert: sync.OnceValues(func() (string, string) {
 			return certPins(cfg.Path(CertFile))
 		}),
 	}
 }
 
-// Run serves until ctx ends, then stops taking requests, lets those under
-// way finish, cancels the operations and closes the COM connections.
+// Run serves until ctx ends, then stops taking operations, cancels those
+// under way or waits for them (see Stopping), lets the requests finish and
+// closes the COM connections.
 func (s *Server) Run(ctx context.Context) error {
 	cert, err := tls.LoadX509KeyPair(s.cfg.Path(CertFile), s.cfg.Path(KeyFile))
 	if err != nil {
@@ -90,9 +101,9 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", s.cfg.Listen, err)
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	opsCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	s.ctx = ctx
+	s.ctx = opsCtx
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
@@ -105,6 +116,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.log.Info("agent started", "listen", ln.Addr().String(), "bases", len(s.cfg.Bases), "version", s.version)
 	s.saveState()
+	s.sweep(time.Now())
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ServeTLS(ln, "", "") }()
 	if s.Ready != nil {
@@ -112,18 +124,26 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
+	hour := time.NewTicker(time.Hour)
+	defer hour.Stop()
 	for {
 		select {
 		case err := <-errc:
 			return errors.Join(err, s.pool.close())
 		case <-tick.C:
 			s.saveState()
+		case <-hour.C:
+			s.sweep(time.Now())
 		case <-ctx.Done():
 			s.log.Info("agent stopping")
+			s.finish(ctx)
+			cancel() // the operations: their platform processes are killed
 			sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer scancel()
 			err := srv.Shutdown(sctx)
-			cancel() // the operations: their platform processes are killed
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = errors.New("запросы не закончились за 15 с, их ответы оборваны")
+			}
 			s.running.Wait()
 			err = errors.Join(err, s.pool.close())
 			_ = os.Remove(s.cfg.Path(StateFile))
@@ -162,7 +182,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/v1/ops/{id}", "", "отменить идущую операцию", s.cancelOp},
 		{"GET", "/v1/files", ScopeRead, "файлы результатов: .cf, .dt", s.listFiles},
 		{"GET", "/v1/files/{name}", ScopeRead, "скачать файл (с докачкой)", s.getFile},
-		{"PUT", "/v1/files/{name}", ScopeAct, "загрузить .cf (cfg.load, push) или .epf (enterprise.run): <база>-…", s.putFile},
+		{"PUT", "/v1/files/{name}", "", "загрузить .cf (push, cfg.load, cfg.compare) или .epf (enterprise.run): <база>-…", s.putFile},
 		{"DELETE", "/v1/files/{name}", ScopeAct, "удалить файл", s.deleteFile},
 		{"GET", "/v1/audit", ScopeRead, "журнал вызовов: ?since=&user=&base=&limit=", s.getAudit},
 		{"GET", "/metrics", ScopeMetrics, "метрики агента для Prometheus", s.getMetrics},
@@ -305,6 +325,7 @@ func (s *Server) endpoint(rt route) http.Handler {
 		if aerr := s.audit.Add(rec); aerr != nil {
 			s.log.Error("audit", "err", aerr)
 		}
+		s.answered(rt, r, rec, time.Since(start))
 	})
 }
 

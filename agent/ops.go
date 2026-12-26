@@ -6,6 +6,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
@@ -73,14 +74,16 @@ type opKind struct {
 
 // opKinds are the operations of the agent.
 var opKinds = map[string]opKind{
-	"cfg.dump":                  {scope: ScopeRead, run: cfgDump}, // the .cf into the agent's files
+	"cfg.dump":                  {scope: ScopeRead, parse: parseDump, run: cfgDump}, // the .cf into the agent's files
+	"cfg.compare":               {scope: ScopeRead, parse: parseCompare, run: cfgCompare},
 	"base.dump":                 {scope: ScopeAct, run: baseDump}, // the .dt into the agent's files
 	"cluster.session.terminate": {scope: ScopeAct, server: true, parse: parseTerminate, run: terminateOp},
 	"cluster.lock":              {scope: ScopeAct, server: true, parse: parseLock, run: lockOp},
 	"cluster.unlock":            {scope: ScopeAct, server: true, parse: parseUnlock, run: unlockOp},
 	"cfg.load":                  {scope: ScopeAct, writes: true, parse: parseLoad, run: cfgLoad},
+	"cfg.rollback":              {scope: ScopeAct, writes: true, run: cfgRollback},
 	"push":                      {scope: ScopeAct, writes: true, parse: parsePush, run: push},
-	"enterprise.run":            {scope: ScopeAct, writes: true, parse: parseRun, run: enterpriseRun},
+	"enterprise.run":            {scope: ScopeAct, never: true, parse: parseRun, run: enterpriseRun},
 	"data.exec":                 {scope: ScopeAct, never: true, parse: parseExec, run: dataExec},
 	"data.call":                 {scope: ScopeAct, never: true, parse: parseCall, run: dataCall},
 }
@@ -88,20 +91,56 @@ var opKinds = map[string]opKind{
 // ops keeps the operations of this run of the agent; their files stay in
 // files\ after it.
 type ops struct {
-	mu   sync.Mutex
-	list []*Op
+	mu     sync.Mutex
+	list   []*Op
+	closed bool // the agent stops: no new ones
 }
 
 func (o *ops) add(op *Op) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.closed {
+		return config.Refused("агент останавливается: новые операции он не начинает")
+	}
 	for _, x := range o.list {
-		if x.Base == op.Base && (x.State == StateQueued || x.State == StateRunning) {
+		if x.Base == op.Base && x.under() {
 			return config.Refused("на базе %s уже идёт операция %s (%s): дождитесь её или отмените", x.Base, x.ID, x.Op)
 		}
 	}
 	o.list = append(o.list, op)
 	return nil
+}
+
+// under reports whether the operation has not ended yet.
+func (op *Op) under() bool {
+	return op.State == StateQueued || op.State == StateRunning
+}
+
+// under counts the operations that have not ended.
+func (o *ops) under() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n := 0
+	for _, x := range o.list {
+		if x.under() {
+			n++
+		}
+	}
+	return n
+}
+
+// close refuses new operations from now on and gives those under way.
+func (o *ops) close() []Op {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.closed = true
+	var out []Op
+	for _, x := range o.list {
+		if x.under() {
+			out = append(out, x.copy())
+		}
+	}
+	return out
 }
 
 func (o *ops) get(id string) *Op {
@@ -235,6 +274,7 @@ func (s *Server) start(u *User, req OpRequest) (*Op, error) {
 		cancel()
 		return nil, err
 	}
+	s.opEvent(op, StateRunning, nil, 0)
 	s.running.Go(func() {
 		s.run(ctx, op, kind)
 	})
@@ -260,6 +300,7 @@ func (s *Server) mayRun(u *User, kind opKind, req OpRequest, b *Base) error {
 func (s *Server) run(ctx context.Context, op *Op, kind opKind) {
 	defer op.cancel()
 	defer op.log.close()
+	start := time.Now()
 	s.ops.set(op, func(o *Op) { o.State = StateRunning })
 	s.saveState()
 	err := s.runOp(ctx, op, kind)
@@ -278,6 +319,7 @@ func (s *Server) run(ctx context.Context, op *Op, kind opKind) {
 		_, _ = fmt.Fprintf(op.log, "ошибка: %v\n", err)
 	}
 	s.log.Info("operation", "id", op.ID, "op", op.Op, "base", op.Base, "user", op.User, "state", op.State)
+	s.opEvent(op, op.State, err, time.Since(start))
 	s.saveState()
 }
 
@@ -289,21 +331,41 @@ func (s *Server) runOp(ctx context.Context, op *Op, kind opKind) error {
 	if err != nil {
 		return err
 	}
-	r := &platform.Runner{
-		Exe: p.Designer(), LogDir: s.cfg.Path("logs"), Preview: op.Preview,
-		Timeout: 2 * time.Hour, Out: op.log, LogFileHint: true,
-	}
+	r := s.runner(p.Designer(), 2*time.Hour, op.log)
+	r.Preview = op.Preview
 	if err := os.MkdirAll(r.LogDir, 0o700); err != nil {
 		return err
 	}
 	return kind.run(ctx, s, op, r)
 }
 
-// cfgDump saves the base's configuration into the agent's files.
+// parseDump reads cfg.dump's which: main, the main configuration (it is
+// the default), or db, the one the database works by.
+func parseDump(_ *Server, req OpRequest) (any, error) {
+	a := args(req.Args)
+	if err := a.only("which"); err != nil {
+		return nil, err
+	}
+	which, err := a.str("which")
+	if err != nil {
+		return nil, err
+	}
+	which = cmp.Or(which, platform.MainCfg)
+	if which != platform.MainCfg && which != platform.DBCfg {
+		return nil, errUsage("which: main (основная конфигурация) или db (конфигурация базы данных), а дано %q", which)
+	}
+	return which, nil
+}
+
+// cfgDump saves a configuration of the base into the agent's files.
 func cfgDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	conn, err := s.designerConn(s.cfg.Bases[op.Base])
 	if err != nil {
 		return err
 	}
-	return s.dump(ctx, op, r, conn, "cfg-dump", "/DumpCfg", fmt.Sprintf("%s-%s.cf", op.Base, stamp()))
+	key, name := "/DumpCfg", fmt.Sprintf("%s-%s.cf", op.Base, stamp())
+	if op.args == platform.DBCfg {
+		key, name = "/DumpDBCfg", fmt.Sprintf("%s-%s-db.cf", op.Base, stamp())
+	}
+	return s.dump(ctx, op, r, conn, "cfg-dump", key, name)
 }

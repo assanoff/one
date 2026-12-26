@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/fileflow"
 
+	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/ib"
 )
@@ -388,7 +389,7 @@ func (a *app) dump(c *cobra.Command, b *config.Base, viaAgent bool, file string)
 		if err != nil {
 			return err
 		}
-		return a.agentFetch(c, b, cl, "base.dump", file)
+		return a.agentFetch(c, b, cl, agent.OpRequest{Op: "base.dump"}, file)
 	}
 	r, cn, err := a.runnerConn(c, b, "")
 	if err != nil {

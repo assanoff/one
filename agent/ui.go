@@ -254,7 +254,7 @@ func (s *Server) uiCluster(w http.ResponseWriter, r *http.Request, u *User, p pa
 	if v.Lock, err = s.lockState(ctx, u, v.Base); err != nil {
 		v.LockErr = asAPI(err).msg
 	}
-	if c, err := s.rac(); err == nil {
+	if c, err := s.cluster(); err == nil {
 		v.Processes, _ = c.Processes(ctx)
 	}
 	s.render(w, "cluster", p)

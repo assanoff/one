@@ -15,6 +15,7 @@ import (
 
 	ole "github.com/go-ole/go-ole"
 
+	"github.com/assanoff/one/com"
 	"github.com/assanoff/one/config"
 )
 
@@ -125,7 +126,7 @@ func (s *session) setParams(d *ole.IDispatch, method string, params map[string]a
 // result calls d.method(args), then collects the messages and converts
 // what it returned.
 func (s *session) result(out *ExecResult, d *ole.IDispatch, method string, args ...any) error {
-	v, err := call(d, method, args...)
+	v, err := com.Call(d, method, args...)
 	msgs, merr := s.messages()
 	out.Messages = append(out.Messages, msgs...)
 	if err != nil {
@@ -168,7 +169,7 @@ func (s *session) processor(epf string, own *owned) (*ole.IDispatch, error) {
 	args := []any{epf, false}
 	if prot, err := s.newObject("UnsafeOperationProtectionDescription"); err == nil {
 		own.add(prot)
-		if err := put(prot, "UnsafeOperationWarnings", false); err != nil {
+		if err := com.Put(prot, "UnsafeOperationWarnings", false); err != nil {
 			return nil, err
 		}
 		args = append(args, prot)
@@ -221,7 +222,7 @@ func (s *session) call(out *ExecResult, parts []string, args []any) error {
 	obj := s.conn
 	for i, p := range parts[:len(parts)-1] {
 		o, err := getObj(obj, p)
-		if unknownName(err) {
+		if com.UnknownName(err) {
 			return config.NotFound("%s: нет во внешнем соединении – у общего модуля должен стоять флаг "+
 				"«Внешнее соединение»", strings.Join(parts[:i+1], "."))
 		}
@@ -242,16 +243,8 @@ func (s *session) call(out *ExecResult, parts []string, args []any) error {
 		return err
 	}
 	err := s.result(out, obj, parts[len(parts)-1], params...)
-	if unknownName(err) {
+	if com.UnknownName(err) {
 		return config.NotFound("%s: нет такой экспортной функции или процедуры", strings.Join(parts, "."))
 	}
 	return err
-}
-
-// unknownName reports whether a call failed because the object has no such
-// property or method: DISP_E_UNKNOWNNAME, not an exception inside 1C.
-func unknownName(err error) bool {
-	const dispEUnknownName = 0x80020006
-	oe, ok := errors.AsType[*ole.OleError](err)
-	return ok && uint32(oe.Code()) == dispEUnknownName
 }

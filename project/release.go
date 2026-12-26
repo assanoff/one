@@ -68,7 +68,7 @@ func (p *Project) Release(ctx context.Context, o ReleaseOptions) (string, error)
 		if err := p.VerifyRoles(ctx); err != nil {
 			return "", err
 		}
-		if err := p.DumpCfg(ctx, stage); err != nil {
+		if err := p.DumpCfg(ctx, stage, false); err != nil {
 			return "", err
 		}
 		if o.Verify == nil || p.Preview {

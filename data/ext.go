@@ -8,6 +8,8 @@ import (
 	"context"
 
 	ole "github.com/go-ole/go-ole"
+
+	"github.com/assanoff/one/com"
 )
 
 // Extension is a configuration extension installed in a base.
@@ -71,7 +73,7 @@ func (s *session) extension(d *ole.IDispatch) (Extension, error) {
 	if e.SafeMode, err = s.presentation(d, "SafeMode"); err != nil {
 		return e, err
 	}
-	active, err := get(d, "Active")
+	active, err := com.Get(d, "Active")
 	if err != nil {
 		return e, err
 	}
@@ -82,7 +84,7 @@ func (s *session) extension(d *ole.IDispatch) (Extension, error) {
 // presentation is a property of d as 1C's String() shows it: an enum value
 // by its name, a boolean as Да or Нет.
 func (s *session) presentation(d *ole.IDispatch, name string) (string, error) {
-	v, err := get(d, name)
+	v, err := com.Get(d, name)
 	if err != nil {
 		return "", err
 	}

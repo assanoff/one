@@ -17,10 +17,9 @@ import (
 
 	ole "github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
-)
 
-// ProgID is the connector one talks to.
-const ProgID = "V83.COMConnector"
+	"github.com/assanoff/one/com"
+)
 
 // closeWait is how long Close waits for a call still running in 1C: COM
 // cannot interrupt one, and the session ends with the process anyway.
@@ -76,7 +75,7 @@ func New(o Options) *Conn {
 func (c *Conn) loop() {
 	runtime.LockOSThread()
 	defer close(c.done)
-	c.initErr = coInitialize()
+	c.initErr = com.Init()
 	if c.initErr == nil {
 		defer ole.CoUninitialize()
 	}
@@ -97,17 +96,6 @@ func (c *Conn) loop() {
 			return
 		}
 	}
-}
-
-// coInitialize enters a single-threaded apartment. S_FALSE – COM was
-// already initialized on this thread – is no error, and still wants its
-// CoUninitialize.
-func coInitialize() error {
-	err := ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED)
-	if oe, ok := errors.AsType[*ole.OleError](err); ok && oe.Code() == 1 {
-		return nil
-	}
-	return err
 }
 
 // Close drops the connection and ends its thread. A call still running in
@@ -172,19 +160,14 @@ func (c *Conn) run(f func(*session) error) (err error) {
 func (c *Conn) connect() error {
 	base := maskPassword(c.opts.Connection)
 	c.log.Debug("подключение", "база", base)
-	unk, err := oleutil.CreateObject(ProgID)
+	connector, err := com.Connector()
 	if err != nil {
-		return fmt.Errorf("%s: %w – COM-коннектор не зарегистрирован? (one platform com)", ProgID, err)
+		return err
 	}
-	defer unk.Release()
-	connector, err := unk.QueryInterface(ole.IID_IDispatch)
-	if err != nil {
-		return fmt.Errorf("%s: %w", ProgID, err)
-	}
-	v, err := oleutil.CallMethod(connector, "Connect", c.opts.Connection)
+	v, err := com.Call(connector, "Connect", c.opts.Connection)
 	if err != nil {
 		connector.Release()
-		return fmt.Errorf("подключение к %s: %w", base, &comError{"Connect", err})
+		return fmt.Errorf("подключение к %s: %w", base, err)
 	}
 	c.connector = connector
 	c.conn = v.ToIDispatch()

@@ -13,6 +13,7 @@ import (
 
 	ole "github.com/go-ole/go-ole"
 
+	"github.com/assanoff/one/com"
 	"github.com/assanoff/one/config"
 )
 
@@ -416,7 +417,7 @@ func (s *session) info() (*Info, error) {
 	str(&out.Configuration, md, "Name")
 	str(&out.Synonym, md, "Synonym")
 	str(&out.Version, md, "Version")
-	if mode, err := get(md, "CompatibilityMode"); err == nil {
+	if mode, err := com.Get(md, "CompatibilityMode"); err == nil {
 		if mode.VT == ole.VT_DISPATCH {
 			out.Compatibility, err = callStr(s.conn, "String", mode.ToIDispatch())
 			errs = append(errs, err)

@@ -24,7 +24,7 @@ func newClusterCmd(a *app) *cobra.Command {
 		Use:     "cluster",
 		Short:   "Сеансы и запрет входа в базу – через агента на сервере 1С",
 		GroupID: "srv",
-		Long: `Кластер читает и меняет one agent на сервере 1С (через rac и ras), поэтому
+		Long: `Кластер читает и меняет one agent на сервере 1С (через COM-коннектор), поэтому
 база должна быть описана с агентом: bases.<имя>.agent в config.yaml.
 session list без -b показывает рабочую базу проекта (X-prod). Завершение
 сеансов и запрет входа меняют базу, поэтому её всегда называют (-b), а
@@ -101,10 +101,10 @@ func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req ag
 	return done, done.Failure(fmt.Sprintf("агент %s: %s %s", b.Agent.Name, req.Op, b.Name))
 }
 
-// agentFetch runs op on the base's agent and downloads the file it made as
+// agentFetch runs req on the base's agent and downloads the file it made as
 // file; with -n there is only the operation's plan.
-func (a *app) agentFetch(c *cobra.Command, b *config.Base, cl *agent.Client, op, file string) error {
-	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: op})
+func (a *app) agentFetch(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest, file string) error {
+	done, err := a.agentOp(c, b, cl, req)
 	if err != nil || a.preview {
 		return err
 	}
@@ -230,7 +230,7 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 		Short: "Завершает сеансы базы: по номерам, по приложениям или все, кроме служебных",
 		Long: `Сеансы завершает агент: перечитывает список, завершает каждый, и так до трёх
 раундов; кто остался – в отчёте, и тогда код 1. Без номеров и --app – все
-сеансы базы, кроме служебных (консоль кластера, ras, планировщик, отладчик);
+сеансы базы, кроме служебных (консоль кластера, планировщик, отладчик);
 для этого нужно подтверждение или --yes. Номер – из session list. На рабочей
 базе – только с --allow-prod.`,
 		Example: `  one cluster session kill -b shop-test 12 15

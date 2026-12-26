@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,10 +14,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -29,7 +34,7 @@ import (
 func newAgentCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "agent",
-		Short: "Служба на сервере 1С: данные, .cf и .dt, код, кластер – по HTTPS",
+		Short: "Агент на сервере 1С: данные, .cf и .dt, код, кластер – по HTTPS",
 		Long: `one agent работает на сервере 1С и делает там по запросу то, что one с вашей
 машины не может: читает данные серверных баз по COM, выгружает .cf и .dt,
 загружает и доставляет .cf (one cfg load, one push), выполняет код и запускает
@@ -40,7 +45,7 @@ HTTPS с ключом; ключи выдаются только на серве�
 для вашей машины.`,
 		Example: `  one agent init                          настройки и сертификат в C:\ProgramData\one
   one agent user add alice --scope read --bases '*'
-  one agent install                       служба Windows
+  one agent serve                         запустить в этом окне
   one agent trust srv1 https://1c.example.com:3230   на своей машине`,
 	}
 	c.AddCommand(newAgentInitCmd(a), newAgentServeCmd(a), newAgentInstallCmd(a), newAgentUninstallCmd(a),
@@ -111,7 +116,7 @@ one agent trust на своей машине.`,
 				return printJSON(c, map[string]string{"dir": dir, "fingerprint": fp})
 			}
 			say(a, c, "агент настроен: %s", filepath.Join(dir, agent.ConfigFile))
-			say(a, c, "дальше: базы в agent.yaml, one agent user add, one agent install")
+			say(a, c, "дальше: базы в agent.yaml, one agent user add, one agent serve")
 			_, err = fmt.Fprintln(c.OutOrStdout(), fp)
 			return err
 		},
@@ -127,10 +132,20 @@ func newAgentServeCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "serve",
 		Short: "Запустить агента в этом окне (служба запускает так же)",
-		Long: `serve слушает HTTPS и отвечает, пока его не остановят (Ctrl-C или служба).
-Лог – в стандартный поток ошибок; у службы – в agent.log каталога агента, а
-запуск, остановка и ошибки – ещё и в журнал Windows (Приложение, источник
-one-agent): его видно, даже если agent.log не открылся.`,
+		Long: `serve слушает HTTPS и отвечает, пока его не остановят. В окне – адрес,
+отпечаток сертификата, каталог агента и базы, затем по строке на вызов: время,
+пользователь, операция, база, итог, длительность. У операции строк две: начата
+и чем кончилась. Подробный лог – в agent.log каталога агента, с -v – и в окне.
+
+Ctrl+C останавливает агента. Идёт операция – он ждёт её конца и новых не
+берёт; второй Ctrl+C прерывает её. Закрытое окно прерывает операцию сразу.
+
+Файлы files\ старше limits.keep-files (agent.yaml, например 30d) удаляются при
+запуске и раз в час; без этого ключа агент их не удаляет.
+
+Служба пишет туда же, в agent.log, а запуск, остановку и ошибки – ещё и в
+журнал Windows (Приложение, источник one-agent): его видно, даже если agent.log
+не открылся.`,
 		Example: `  one agent serve
   one agent serve --agent-dir D:\one-agent --listen 127.0.0.1:3230`,
 		Args: args(0, 0),
@@ -162,12 +177,149 @@ one-agent): его видно, даже если agent.log не открылся
 			if service {
 				return err
 			}
-			return serve(c.Context(), a.logger(c, true), nil)
+			return a.serveWindow(c, dir, listen)
 		},
 	}
 	agentDir(c, &dir)
 	c.Flags().StringVar(&listen, "listen", "", "адрес и порт вместо listen из agent.yaml")
 	return c
+}
+
+// serveWindow runs the agent in a terminal: where it answers and for which
+// bases, then a line for every call. Its log goes to agent.log, as the
+// service's does; the window has the errors of it, with -v all.
+func (a *app) serveWindow(c *cobra.Command, dir, listen string) error {
+	cfg, err := agent.LoadConfig(dir)
+	if err != nil {
+		return err
+	}
+	cfg.Listen = cmp.Or(listen, cfg.Listen)
+	f, err := os.OpenFile(cfg.Path("agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close() //nolint:errcheck // a log
+	level := slog.LevelError
+	if a.verbose {
+		level = slog.LevelDebug
+	}
+	w := &window{out: a.progress(c)}
+	srv := agent.New(cfg, version(), slog.New(slog.NewMultiHandler(
+		slog.NewTextHandler(f, nil), slog.NewTextHandler(w, &slog.HandlerOptions{Level: level}))))
+	srv.Ready = func(addr string) { w.ready(cfg, addr) }
+	srv.Heard = w.heard
+	srv.Stopping = w.stopping
+	if err := srv.Run(c.Context()); err != nil {
+		return err
+	}
+	if len(w.cut) > 0 {
+		return fmt.Errorf("агент остановлен, прервано: %s: %w", strings.Join(w.cut, ", "), context.Canceled)
+	}
+	say(a, c, "агент остановлен")
+	return nil
+}
+
+// window is the terminal one agent serve runs in; lines come from many
+// goroutines.
+type window struct {
+	out io.Writer
+
+	mu   sync.Mutex
+	stop bool     // the agent stops
+	cut  []string // the operations it cut short by that
+}
+
+func (w *window) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.out.Write(p)
+}
+
+func (w *window) heard(e agent.Event) {
+	w.mu.Lock()
+	if w.stop && e.State == agent.StateCanceled {
+		w.cut = append(w.cut, e.What+" "+e.Base)
+	}
+	w.mu.Unlock()
+	_, _ = io.WriteString(w, eventLine(e))
+}
+
+func (w *window) ready(cfg *agent.Config, addr string) {
+	fp, err := agent.CertFingerprint(cfg.Path(agent.CertFile))
+	if err != nil {
+		fp = err.Error()
+	}
+	bases := make([]string, 0, len(cfg.Bases))
+	for _, n := range cfg.Names() {
+		if cfg.Bases[n].Role == config.RoleProd {
+			n += " (рабочая)"
+		}
+		bases = append(bases, n)
+	}
+	if len(bases) == 0 {
+		bases = []string{"нет – опишите их в " + agent.ConfigFile}
+	}
+	_, _ = fmt.Fprintf(w, "one agent %s\nадрес      %s\nотпечаток  %s\nкаталог    %s\nбазы       %s\n"+
+		"Ctrl+C – остановить\n\n", version(), windowAddr(addr), fp, cfg.Dir, strings.Join(bases, ", "))
+}
+
+// windowAddr is the address of the agent for those who call it; one that
+// listens on every address of the machine is called by the machine's name.
+func windowAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if ip, err := netip.ParseAddr(host); err != nil || !ip.IsUnspecified() {
+		return "https://" + addr
+	}
+	if host, err = os.Hostname(); err != nil {
+		host = "localhost"
+	}
+	return "https://" + net.JoinHostPort(host, port) + " (на всех адресах сервера)"
+}
+
+// eventLine is a call as the window shows it.
+func eventLine(e agent.Event) string {
+	took := ""
+	if e.Took > 0 {
+		unit := time.Millisecond
+		if e.Took > time.Second {
+			unit = 100 * time.Millisecond
+		}
+		took = "  " + e.Took.Round(unit).String()
+	}
+	return fmt.Sprintf("%s  %-10s  %-26s  %-12s  %s%s\n", e.Time.Format(time.TimeOnly),
+		cmp.Or(e.User, "-"), e.What, cmp.Or(e.Base, "-"), e.Outcome, took)
+}
+
+// stopping says what the agent waits for, and stops waiting at the second
+// Ctrl+C. A window closed is not waited in: Windows ends the program in
+// seconds, and the operation has to be cut by then.
+func (w *window) stopping(ctx context.Context, under []agent.Op) <-chan struct{} {
+	w.mu.Lock()
+	w.stop = true
+	w.mu.Unlock()
+	names := make([]string, len(under))
+	for i, op := range under {
+		names[i] = op.Op + " " + op.Base
+	}
+	list := strings.Join(names, ", ")
+	now := make(chan struct{})
+	if !strings.HasPrefix(context.Cause(ctx).Error(), os.Interrupt.String()) {
+		_, _ = fmt.Fprintf(w, "останавливаюсь, прерываю: %s\n", list)
+		close(now)
+		return now
+	}
+	_, _ = fmt.Fprintf(w, "останавливаюсь, жду конца: %s. Ctrl+C ещё раз – прервать\n", list)
+	again := make(chan os.Signal, 1)
+	signal.Notify(again, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-again
+		_, _ = io.WriteString(w, "больше не жду\n")
+		close(now)
+	}()
+	return now
 }
 
 func newAgentInstallCmd(a *app) *cobra.Command {
@@ -238,6 +390,8 @@ type agentStatus struct {
 	Fingerprint string            `json:"fingerprint"`
 	Bases       []string          `json:"bases"`
 	Users       int               `json:"users"`
+	Files       agent.Files       `json:"files"`      // what files\ takes
+	KeepFiles   string            `json:"keep_files"` // limits.keep-files; 0s: for good
 	Service     string            `json:"service"`
 	Answers     string            `json:"answers"` // what /healthz said
 	Running     bool              `json:"running"`
@@ -249,7 +403,7 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "status",
-		Short: "Слушает ли агент, отпечаток сертификата, базы, соединения, последние операции",
+		Short: "Слушает ли агент, отпечаток сертификата, базы, место под файлы, последние операции",
 		Example: `  one agent status
   one agent status --agent-dir D:\one-agent --json`,
 		Args: args(0, 0),
@@ -260,7 +414,8 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 			}
 			st := agentStatus{
 				Dir: dir, Listen: cfg.Listen, Bases: cfg.Names(), Service: agent.ServiceState(),
-				Errors: map[string]string{},
+				KeepFiles: cfg.Limits.KeepFiles.String(),
+				Errors:    map[string]string{},
 			}
 			if st.Fingerprint, err = agent.CertFingerprint(cfg.Path(agent.CertFile)); err != nil {
 				st.Errors["fingerprint"] = err.Error()
@@ -273,6 +428,9 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 				if u.Active(time.Now()) {
 					st.Users++
 				}
+			}
+			if st.Files, err = agent.FilesUsage(cfg); err != nil {
+				st.Errors["files"] = err.Error()
 			}
 			st.Answers, st.Running = probe(c.Context(), cfg.Listen, st.Fingerprint)
 			if s, err := agent.ReadState(cfg); err == nil {
@@ -335,6 +493,11 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 	row("отпечаток", st.Fingerprint)
 	row("базы", strconv.Itoa(len(st.Bases))+": "+strings.Join(st.Bases, ", "))
 	row("пользователи", strconv.Itoa(st.Users)+" с действующим ключом")
+	keep := "не удаляются (limits.keep-files)"
+	if st.KeepFiles != "0s" {
+		keep = "старше " + st.KeepFiles + " удаляются"
+	}
+	row("файлы", fmt.Sprintf("%d, %s, %s", st.Files.Count, st.Files.Text, keep))
 	if s := st.State; s != nil && !st.Running {
 		row("процесс", fmt.Sprintf("не работает; последний – %d, состояние от %s", s.PID,
 			s.Updated.Local().Format("02.01 15:04:05")))

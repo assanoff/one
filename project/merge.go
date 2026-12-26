@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/fileflow"
 
+	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/git"
 	"github.com/assanoff/one/platform"
 )
@@ -263,11 +264,9 @@ func (p *Project) objectOf(key string) (mdObject, error) {
 	return mdObject{Kind: doc.Object.XMLName.Local, Name: name}, nil
 }
 
-// mergeSettings is the file of /MergeCfg -Settings for the plan. It names
-// every object of the working tree: what a merge is not told about it
-// takes from the second configuration, and that one has the roles widened.
-// The configuration itself is taken when Configuration.xml changed or
-// something is to be deleted, which is a change of it.
+// mergeSettings is the file of /MergeCfg -Settings for the plan. The
+// configuration itself is taken when Configuration.xml changed or something
+// is to be deleted, which is a change of it.
 func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
 	name, objects, err := readConfiguration(p.Root)
 	if err != nil {
@@ -288,6 +287,40 @@ func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
 		}
 		take[o] = true
 	}
+	return settingsXML(name, objects, take, len(pl.Deleted) > 0), nil
+}
+
+// MergeSettings is the file of /MergeCfg -Settings that takes from a .cf the
+// objects named, Catalog.Товары, whole: what the base has in them and the
+// .cf does not goes. Objects new to the base come, all the others and the
+// properties of the configuration stay the base's. root holds the dump of
+// the .cf; its Configuration.xml is enough.
+func MergeSettings(root string, names []string) ([]byte, error) {
+	name, objects, err := readConfiguration(root)
+	if err != nil {
+		return nil, err
+	}
+	take := map[mdObject]bool{}
+	var missing []string
+	for _, n := range names {
+		kind, obj, _ := strings.Cut(n, ".")
+		o := mdObject{Kind: kind, Name: obj}
+		if !slices.Contains(objects, o) {
+			missing = append(missing, n)
+		}
+		take[o] = true
+	}
+	if len(missing) > 0 {
+		return nil, config.NotFound("в .cf нет объектов: %s", strings.Join(missing, ", "))
+	}
+	return settingsXML(name, objects, take, true), nil
+}
+
+// settingsXML names every object of the second configuration: what a merge is
+// not told about it takes from there, and that one may have the roles
+// widened. deletion lets it delete what the second one does not have, in
+// the objects taken.
+func settingsXML(name string, objects []mdObject, take map[mdObject]bool, deletion bool) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<?xml version="1.0" encoding="UTF-8"?>
 <Settings xmlns="http://v8.1c.ru/8.3/config/merge/settings" version="1.2" platformVersion="8.3.11">
@@ -296,7 +329,7 @@ func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
 		<AllowMainConfigurationObjectDeletion>%t</AllowMainConfigurationObjectDeletion>
 	</Parameters>
 	<Objects>
-`, len(pl.Deleted) > 0)
+`, deletion)
 	for _, o := range append([]mdObject{{"Configuration", name}}, objects...) {
 		rule := "DoNotMerge"
 		if take[o] {
@@ -306,5 +339,5 @@ func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
 			"\t\t\t<MergeRule>%s</MergeRule>\n\t\t</Object>\n", o.Kind, o.Name, rule)
 	}
 	b.WriteString("\t</Objects>\n</Settings>\n")
-	return []byte(b.String()), nil
+	return []byte(b.String())
 }

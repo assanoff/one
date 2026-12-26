@@ -65,9 +65,9 @@ func TestRenderHidesPassword(t *testing.T) {
 	}
 }
 
-func TestConnUC(t *testing.T) {
-	args := Conn{Server: "srv", Ref: "shop", UC: "push1", User: "admin", Password: "s3cret"}.args()
-	want := []string{"/S", `srv\shop`, "/UCpush1", "/N", "admin", "/P", "s3cret"}
+func TestConnServer(t *testing.T) {
+	args := Conn{Server: "srv", Ref: "shop", User: "admin", Password: "s3cret"}.args()
+	want := []string{"/S", `srv\shop`, "/N", "admin", "/P", "s3cret"}
 	if !slices.Equal(args, want) {
 		t.Errorf("args = %q, want %q: the password last, for Render to hide", args, want)
 	}

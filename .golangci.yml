@@ -13,8 +13,8 @@ linters:
   settings:
     misspell:
       ignore-rules:
-        # The spelling of a key in the output of the 1C cluster administration
-        # utility, parsed as it is.
+        # The spelling of a property of a working process in the COM
+        # connector: AvailablePerfomance.
         - perfomance
     nolintlint:
       require-explanation: true

@@ -14,8 +14,8 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/assanoff/one/com"
 	"github.com/assanoff/one/config"
-	"github.com/assanoff/one/data"
 	"github.com/assanoff/one/platform"
 )
 
@@ -163,16 +163,17 @@ func newPlatformCOMCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "com",
 		Short: "Какой COM-коннектор зарегистрирован; как зарегистрировать другой",
-		Long: `Команды с данными (query, exec, mcp serve…) работают через COM-коннектор –
-comcntr.dll платформы. Windows знает его, только когда он зарегистрирован, и
-всегда один: побеждает последний regsvr32. Регистрировать – коннектор той
-версии, которой открывается база, из PowerShell от имени администратора.
+		Long: `Команды с данными (query, exec, mcp serve…) и агент – с данными и с сеансами
+кластера – работают через COM-коннектор: comcntr.dll платформы. Windows знает
+его, только когда он зарегистрирован, и всегда один: побеждает последний
+regsvr32. Регистрировать – коннектор той версии, которой открывается база, а у
+серверной – версии сервера, из PowerShell от имени администратора.
 Команда печатает готовые строки regsvr32 для всех установленных версий.`,
 		Example: `  one platform com
   one platform com --json`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			s := comStatus{ProgID: data.ProgID, Registered: platform.Connector(data.ProgID), Installed: []string{}}
+			s := comStatus{ProgID: com.ProgID, Registered: platform.Connector(com.ProgID), Installed: []string{}}
 			if s.Registered != "" {
 				s.Version = platform.ConnectorVersion(s.Registered)
 			}

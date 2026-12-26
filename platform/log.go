@@ -12,14 +12,22 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/charmap"
+	utf16 "golang.org/x/text/encoding/unicode"
 )
 
 // utf8BOM starts the logs of newer platforms.
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
-// DecodeLog turns a Designer log into text: newer platforms write UTF-8 with
-// a BOM, older ones Windows-1251.
+// utf16BOM starts the reports of /CompareCfg.
+var utf16BOM = []byte{0xFF, 0xFE}
+
+// DecodeLog turns a Designer log or report into text: newer platforms write
+// logs in UTF-8 with a BOM, older ones in Windows-1251, and reports are
+// UTF-16.
 func DecodeLog(b []byte) string {
+	if bytes.HasPrefix(b, utf16BOM) {
+		b, _ = utf16.UTF16(utf16.LittleEndian, utf16.ExpectBOM).NewDecoder().Bytes(b)
+	}
 	b = bytes.TrimPrefix(b, utf8BOM)
 	if !utf8.Valid(b) { // the platform has no other 8-bit encoding for its logs
 		b, _ = charmap.Windows1251.NewDecoder().Bytes(b)

@@ -7,6 +7,8 @@ package data
 import (
 	"context"
 	"fmt"
+
+	"github.com/assanoff/one/com"
 )
 
 // QueryRequest is one query: its text, its parameters by name and the most
@@ -47,7 +49,7 @@ func (s *session) query(in QueryRequest) (*QueryResult, error) {
 		return nil, err
 	}
 	own.add(q)
-	if err := put(q, "Text", in.Text); err != nil {
+	if err := com.Put(q, "Text", in.Text); err != nil {
 		return nil, err
 	}
 	if err := s.setParams(q, "SetParameter", in.Params, &own); err != nil {

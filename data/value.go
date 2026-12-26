@@ -19,6 +19,8 @@ import (
 	"unsafe"
 
 	ole "github.com/go-ole/go-ole"
+
+	"github.com/assanoff/one/com"
 )
 
 // bom is the UTF-8 byte order mark, spelled out because Go source may not
@@ -169,7 +171,7 @@ func (s *session) array(d *ole.IDispatch, depth int) ([]any, error) {
 
 // get converts what d.Get(args) returns.
 func (s *session) get(d *ole.IDispatch, depth int, args ...any) (any, error) {
-	v, err := call(d, "Get", args...)
+	v, err := com.Call(d, "Get", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +210,7 @@ func (s *session) pairs(d *ole.IDispatch, depth int) (map[string]any, error) {
 }
 
 func (s *session) prop(d *ole.IDispatch, name string, depth int) (any, error) {
-	v, err := get(d, name)
+	v, err := com.Get(d, name)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +429,7 @@ func (s *session) param(v any, own *owned) (any, error) {
 			return nil, err
 		}
 		own.add(t)
-		val, err := call(s.conn, "XMLValue", t, id)
+		val, err := com.Call(s.conn, "XMLValue", t, id)
 		if err != nil {
 			return nil, err
 		}

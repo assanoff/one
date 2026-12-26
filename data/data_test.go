@@ -10,8 +10,6 @@ import (
 	"errors"
 	"testing"
 
-	ole "github.com/go-ole/go-ole"
-
 	"github.com/assanoff/one/config"
 )
 
@@ -224,25 +222,6 @@ func TestFolder(t *testing.T) {
 		if got := Folder(in); got != want {
 			t.Errorf("Folder(%s) = %s, want %s", in, got, want)
 		}
-	}
-}
-
-func TestUnknownName(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"no such member", &comError{"Ф", ole.NewError(0x80020006)}, true},
-		{"exception in 1C", &comError{"Ф", ole.NewError(0x80020009)}, false},
-		{"not COM", errors.New("бум"), false},
-		{"nil", nil, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := unknownName(tt.err); got != tt.want {
-				t.Errorf("unknownName(%v) = %v, want %v", tt.err, got, tt.want)
-			}
-		})
 	}
 }
 

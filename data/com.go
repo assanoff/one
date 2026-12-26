@@ -5,16 +5,16 @@
 package data
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 
 	ole "github.com/go-ole/go-ole"
-	"github.com/go-ole/go-ole/oleutil"
+
+	"github.com/assanoff/one/com"
 )
 
-// Thin wrappers over oleutil. Every VARIANT a call returns holds a reference
+// Thin wrappers over com. Every VARIANT a call returns holds a reference
 // for the caller: a value is freed with Clear, an object with Release, and
 // these helpers do the one or hand over the other.
 
@@ -23,71 +23,20 @@ type session struct {
 	conn *ole.IDispatch
 }
 
-// comError is a failed COM call with 1C's own message: the platform puts
-// the text of its exception into the description, and "Exception occurred"
-// says nothing.
-type comError struct {
-	name string
-	err  error
-}
-
-func (e *comError) Error() string {
-	if oe, ok := errors.AsType[*ole.OleError](e.err); ok && oe.Description() != "" {
-		return e.name + ": " + oe.Description()
-	}
-	return e.name + ": " + e.err.Error()
-}
-
-func (e *comError) Unwrap() error { return e.err }
-
-func call(d *ole.IDispatch, name string, args ...any) (*ole.VARIANT, error) {
-	v, err := oleutil.CallMethod(d, name, args...)
-	if err != nil {
-		return nil, &comError{name, err}
-	}
-	return v, nil
-}
-
-func get(d *ole.IDispatch, name string) (*ole.VARIANT, error) {
-	v, err := oleutil.GetProperty(d, name)
-	if err != nil {
-		return nil, &comError{name, err}
-	}
-	return v, nil
-}
-
-func put(d *ole.IDispatch, name string, value any) error {
-	v, err := oleutil.PutProperty(d, name, value)
-	if err != nil {
-		return &comError{name, err}
-	}
-	return v.Clear()
-}
-
-// object takes the object out of v, which must hold one. The caller
-// releases it.
-func object(v *ole.VARIANT, name string) (*ole.IDispatch, error) {
-	if v.VT != ole.VT_DISPATCH {
-		v.Clear() //nolint:errcheck // releasing a reference
-		return nil, fmt.Errorf("%s: получено %v, а не объект", name, v.VT)
-	}
-	return v.ToIDispatch(), nil
-}
-
 func callObj(d *ole.IDispatch, name string, args ...any) (*ole.IDispatch, error) {
-	v, err := call(d, name, args...)
+	v, err := com.Call(d, name, args...)
 	if err != nil {
 		return nil, err
 	}
-	return object(v, name)
+	return com.Object(v, name)
 }
 
 func getObj(d *ole.IDispatch, name string) (*ole.IDispatch, error) {
-	v, err := get(d, name)
+	v, err := com.Get(d, name)
 	if err != nil {
 		return nil, err
 	}
-	return object(v, name)
+	return com.Object(v, name)
 }
 
 // text returns what v holds as a string and clears it.
@@ -104,7 +53,7 @@ func text(v *ole.VARIANT) string {
 }
 
 func callStr(d *ole.IDispatch, name string, args ...any) (string, error) {
-	v, err := call(d, name, args...)
+	v, err := com.Call(d, name, args...)
 	if err != nil {
 		return "", err
 	}
@@ -112,7 +61,7 @@ func callStr(d *ole.IDispatch, name string, args ...any) (string, error) {
 }
 
 func getStr(d *ole.IDispatch, name string) (string, error) {
-	v, err := get(d, name)
+	v, err := com.Get(d, name)
 	if err != nil {
 		return "", err
 	}
@@ -121,7 +70,7 @@ func getStr(d *ole.IDispatch, name string) (string, error) {
 
 // optObj calls d.name(args), which may give no object: then nil.
 func optObj(d *ole.IDispatch, name string, args ...any) (*ole.IDispatch, error) {
-	v, err := call(d, name, args...)
+	v, err := com.Call(d, name, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +83,7 @@ func optObj(d *ole.IDispatch, name string, args ...any) (*ole.IDispatch, error) 
 
 // count is the number of objects in a 1C collection.
 func count(coll *ole.IDispatch) (int, error) {
-	v, err := call(coll, "Count")
+	v, err := com.Call(coll, "Count")
 	if err != nil {
 		return 0, err
 	}
@@ -163,7 +112,7 @@ func eachObject(coll *ole.IDispatch, f func(*ole.IDispatch) error) error {
 }
 
 func getInt(d *ole.IDispatch, name string) (int, error) {
-	v, err := get(d, name)
+	v, err := com.Get(d, name)
 	if err != nil {
 		return 0, err
 	}
@@ -192,7 +141,7 @@ func integer(v *ole.VARIANT, name string) (int, error) {
 }
 
 func callBool(d *ole.IDispatch, name string, args ...any) (bool, error) {
-	v, err := call(d, name, args...)
+	v, err := com.Call(d, name, args...)
 	if err != nil {
 		return false, err
 	}
@@ -236,12 +185,12 @@ func (s *session) newObject(name string, args ...any) (*ole.IDispatch, error) {
 func each(d *ole.IDispatch, name string, f func(*ole.VARIANT) error) error {
 	v, err := d.Invoke(ole.DISPID_NEWENUM, ole.DISPATCH_METHOD|ole.DISPATCH_PROPERTYGET)
 	if err != nil {
-		return &comError{name, err}
+		return &com.Error{Name: name, Err: err}
 	}
 	defer v.Clear() //nolint:errcheck // releasing a reference
 	enum, err := v.ToIUnknown().IEnumVARIANT(ole.IID_IEnumVariant)
 	if err != nil {
-		return &comError{name, err}
+		return &com.Error{Name: name, Err: err}
 	}
 	defer enum.Release()
 	for {
@@ -251,7 +200,7 @@ func each(d *ole.IDispatch, name string, f func(*ole.VARIANT) error) error {
 			return nil
 		}
 		if err != nil {
-			return &comError{name, err}
+			return &com.Error{Name: name, Err: err}
 		}
 		err = f(&item)
 		item.Clear() //nolint:errcheck // releasing a reference

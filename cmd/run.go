@@ -23,7 +23,6 @@ import (
 type runOpts struct {
 	command, execute string
 	jobs, thick      bool
-	allowProd        bool
 }
 
 // args are the options of 1cv8 ENTERPRISE for o; epf is the processor's
@@ -73,8 +72,7 @@ func newRunCmd(a *app) *cobra.Command {
 
 База через агента (agent: в настройках): клиента запускает агент на сервере
 (операция enterprise.run, ключу нужно право act), обработка --execute уходит на
-агента. Рабочую базу – только с --allow-prod, а агенту нужны prod-act и
-allow-prod-writes.`,
+агента. Рабочую базу агент так не трогает никогда.`,
 		Example: `  # обработчики обновления после one deploy --update-db (конфигурации на БСП)
   one run -b shop --command "ЗапуститьОбновлениеИнформационнойБазы;ЗавершитьРаботуСистемы"
 
@@ -104,9 +102,6 @@ allow-prod-writes.`,
 				a.standsIn(c, b)
 				return a.agentRun(c, b, o)
 			}
-			if o.allowProd {
-				return usageError{errors.New("--allow-prod – только для базы через агента")}
-			}
 			if err := a.dataCheck(b, true); err != nil {
 				return err
 			}
@@ -129,7 +124,6 @@ allow-prod-writes.`,
 	f.StringVar(&o.execute, "execute", "", "внешняя обработка или отчёт (/Execute)")
 	f.BoolVar(&o.jobs, "jobs", false, "разрешить клиенту выполнять регламентные задания")
 	f.BoolVar(&o.thick, "thick", false, "толстый клиент, обычное приложение; на пустой базе --execute выполняется только с ним")
-	f.BoolVar(&o.allowProd, "allow-prod", false, "базе через агента – и рабочей (нужны prod-act и allow-prod-writes)")
 	exclusive(c, "command", "execute")
 	return c
 }
@@ -156,8 +150,8 @@ func (a *app) printRun(c *cobra.Command, out *platform.RunResult, err error) err
 // agentRun runs the client on the agent: the processor goes there first,
 // and is removed after the run.
 func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
-	if b.Role == config.RoleProd && !o.allowProd {
-		return config.Refused("%s – рабочая база: клиента на ней агент запускает только с --allow-prod", b.Name)
+	if b.Role == config.RoleProd {
+		return config.Refused("%s – рабочая база (role: prod): клиента на ней агент не запускает никогда", b.Name)
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {

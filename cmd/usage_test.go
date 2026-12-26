@@ -31,7 +31,7 @@ func TestWrongCall(t *testing.T) {
 		{"deploy -full", "нет флага -f (в -full)\n"},
 		{"push -z", "нет флага -z\n"},
 		{"deploy -b", "флагу --base нужно значение\n"},
-		{"push --wait soon", "--wait soon: нужен срок"},
+		{"run --timeout soon", "--timeout soon: нужен срок"},
 		{"query --limit x a", "--limit x: нужно целое число"},
 		{"deploy --full=x", "--full x: нужно true или false"},
 		{"deploy --=x", "так флаг не пишется: --=x"},
@@ -81,7 +81,7 @@ func TestWrongCallJSON(t *testing.T) {
 	emptyHome(t)
 	for _, call := range []string{
 		"deploy --bogus --json", "--json deploy --bogus", "deploy --json=true --bogus", "deploy --bogus --json=true",
-		"push --wait soon --json", "stauts --json", "query --json", "cfg chek --json", "ext rm --json",
+		"run --timeout soon --json", "stauts --json", "query --json", "cfg chek --json", "ext rm --json",
 	} {
 		_, out, stderr := run(t, strings.Fields(call)...)
 		var e struct {

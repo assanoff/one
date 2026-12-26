@@ -24,7 +24,6 @@ type Conn struct {
 	Ref      string // and a base in it
 	User     string
 	Password string
-	UC       string // the permission code that lets in past a lock of sessions
 }
 
 // args are the connection options of 1cv8; the password, if any, is the
@@ -35,9 +34,6 @@ func (c Conn) args() []string {
 		a = append(a, "/F", c.File)
 	} else {
 		a = append(a, "/S", c.Server+`\`+c.Ref)
-	}
-	if c.UC != "" {
-		a = append(a, "/UC"+c.UC)
 	}
 	if c.User != "" {
 		a = append(a, "/N", c.User)
@@ -65,6 +61,12 @@ type Runner struct {
 	// NoLog prints no log, a failed run's either: the caller prints what
 	// it wants of the Result.
 	NoLog bool
+
+	// Check, when set, is asked before every start, a plan's too, what of
+	// the platform is started on what base with what options; its error is
+	// the run's, and nothing starts. An agent keeps its list of what it may
+	// run here. mode is DESIGNER, ENTERPRISE or CREATEINFOBASE.
+	Check func(mode string, conn Conn, opts []string) error
 
 	// Exec runs the program, nil: as a process. A test puts a fake here.
 	Exec func(ctx context.Context, exe string, args []string) error
@@ -97,9 +99,19 @@ func (r *Runner) Enterprise(ctx context.Context, conn Conn, step string, opts ..
 // batch runs 1cv8 in mode on the base without its startup dialogs and
 // messages.
 func (r *Runner) batch(ctx context.Context, mode string, conn Conn, step string, opts []string) (*Result, error) {
+	if err := r.check(mode, conn, opts); err != nil {
+		return nil, err
+	}
 	args := append([]string{mode}, conn.args()...)
 	args = append(args, "/DisableStartupDialogs", "/DisableStartupMessages")
 	return r.run(ctx, step, args, opts, conn.Password)
+}
+
+func (r *Runner) check(mode string, conn Conn, opts []string) error {
+	if r.Check == nil {
+		return nil
+	}
+	return r.Check(mode, conn, opts)
 }
 
 // RunResult is what a run of the client said: the lines of its log.
@@ -145,6 +157,9 @@ func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Res
 	if template != "" {
 		opts = []string{"/UseTemplate", template}
 	}
+	if err := r.check("CREATEINFOBASE", Conn{File: dir}, opts); err != nil {
+		return nil, err
+	}
 	return r.run(ctx, "create", []string{"CREATEINFOBASE", "File=" + dir}, opts, "")
 }
 
@@ -159,6 +174,9 @@ func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int,
 		if _, err := os.Stat(exe); err != nil {
 			return 0, fmt.Errorf("нет тонкого клиента %s", exe)
 		}
+	}
+	if err := r.check(mode, conn, opts); err != nil {
+		return 0, err
 	}
 	args := append(append([]string{mode}, conn.args()...), opts...)
 	if r.show(exe, args, conn.Password) {
