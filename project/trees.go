@@ -5,10 +5,14 @@
 package project
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/assanoff/one/git"
@@ -43,21 +47,49 @@ func LsTree(ctx context.Context, s *git.Repo, rev string) (map[string]string, er
 	return m, nil
 }
 
-// OrderOnly reports whether two blobs have the same lines in another order
-// or with other indentation: the platform writes a .cf so, it is not an edit.
-func OrderOnly(ctx context.Context, s *git.Repo, a, b string) bool {
-	if a == "" || b == "" {
+// Noise reports whether two blobs of the file f say the same in other
+// words, which is not an edit: in XML only, for in a module the order of
+// lines is the code. The platform writes the lines of a .cf in another
+// order and with other indentation, and what it once read from XML in
+// other words than what was made in the Designer (plainXML).
+func Noise(ctx context.Context, s *git.Repo, f, a, b string) bool {
+	if a == "" || b == "" || !strings.HasSuffix(f, ".xml") {
 		return false
 	}
 	da, errA := s.Bytes(ctx, "cat-file", "blob", a)
 	db, errB := s.Bytes(ctx, "cat-file", "blob", b)
-	return errA == nil && errB == nil && slices.Equal(sortedLines(da), sortedLines(db))
+	return errA == nil && errB == nil &&
+		slices.Equal(sortedLines(plainXML(da)), sortedLines(plainXML(db)))
 }
 
-// noise reports whether two blobs of the file f differ only in how the
-// platform writes XML. In a module the order of lines is the code.
-func noise(ctx context.Context, s *git.Repo, f, a, b string) bool {
-	return strings.HasSuffix(f, ".xml") && OrderOnly(ctx, s, a, b)
+// silent are the lines 8.3.27 writes or leaves out for the same thing: no
+// types of extra dimensions of a predefined account, the default font of a
+// title, and the reference of a dynamic list named twice, ~List.Ссылка
+// beside List.Ref.
+var silent = regexp.MustCompile(`(?m)^[ \t]*(?:<ExtDimensionTypes/>|<TitleFont kind="AutoFont"/>|` +
+	`<Field>~[^.<]+\.Ссылка</Field>)\r?\n`)
+
+// sameRows are equal rows of a spreadsheet written as one: from index to
+// indexTo.
+var sameRows = regexp.MustCompile(`(<rowsItem>\s*<index>)(\d+)(</index>\s*)<indexTo>(\d+)</indexTo>\s*((?s:.*?)</rowsItem>)`)
+
+// plainXML is the text without the silent lines and with every row of a
+// spreadsheet on its own.
+func plainXML(data []byte) []byte {
+	data = silent.ReplaceAll(data, nil)
+	return sameRows.ReplaceAllFunc(data, func(item []byte) []byte {
+		m := sameRows.FindSubmatch(item)
+		from, errA := strconv.Atoi(string(m[2]))
+		to, errB := strconv.Atoi(string(m[4]))
+		if errA != nil || errB != nil || to-from > 1<<16 {
+			return item
+		}
+		var rows [][]byte
+		for n := from; n <= to; n++ {
+			rows = append(rows, fmt.Appendf(nil, "%s%d%s%s", m[1], n, m[3], m[5]))
+		}
+		return bytes.Join(rows, []byte("\n"))
+	})
 }
 
 // OlderVersion is the commit of HEAD's history whose version of path is

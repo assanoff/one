@@ -186,7 +186,8 @@ func newPullCmd(a *app) *cobra.Command {
                              правка на проде пропала, .cf надо выпустить заново;
   конфликт                   правили и у нас, и на проде;
   у нас, ещё не на проде     коммиты после выпущенного;
-  порядок строк и отступы    так платформа пишет .cf, это не правка.
+  запись XML                 порядок строк, отступы, пустые теги: так платформа
+                             пишет .cf, это не правка.
 
 Патч правок прода – .one\prod\prod.diff. Если .cf не менялся с прошлой
 сверки, сверка идёт по прошлой выгрузке. С -n отчёт есть только тогда: он
@@ -268,7 +269,7 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 	}
 	if r.Same() {
 		if len(r.Noise) > 0 {
-			_, _ = fmt.Fprintf(w, "    отличий нет (кроме порядка строк и отступов, файлов: %d)\n", len(r.Noise))
+			_, _ = fmt.Fprintf(w, "    отличий нет (кроме порядка строк, отступов и пустых тегов, файлов: %d)\n", len(r.Noise))
 		} else {
 			_, _ = fmt.Fprintln(w, "    отличий нет")
 		}
@@ -283,7 +284,7 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 	}
 	printObjects(w, "конфликт: правили и у нас, и "+s.In, r.Conflicts)
 	printObjects(w, "у нас, ещё нет "+s.In, r.Ours)
-	printObjects(w, "только порядок строк и отступы", r.Noise)
+	printObjects(w, "только порядок строк, отступы и пустые теги", r.Noise)
 	if r.Diff != "" {
 		_, _ = fmt.Fprintf(w, "    патч отличий %s от git: %s\n", s.Of, r.Diff)
 	}

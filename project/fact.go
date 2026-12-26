@@ -101,7 +101,7 @@ func (p *Project) classify(ctx context.Context, s *git.Repo, base, work string, 
 	for _, f := range paths {
 		b, w := bb[f], wb[f]
 		switch {
-		case noise(ctx, s, f, b, w):
+		case Noise(ctx, s, f, b, w):
 		case w == "":
 			if _, found := slices.BinarySearch(saved, f); found && d.gone == "" {
 				d.gone = f

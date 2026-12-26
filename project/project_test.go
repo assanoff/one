@@ -169,6 +169,34 @@ func TestSortedLines(t *testing.T) {
 	}
 }
 
+// TestPlainXML: what the platform writes in other words is the same, an
+// edit next to it is not.
+func TestPlainXML(t *testing.T) {
+	row := func(index string) string {
+		return "\t<rowsItem>\r\n\t\t" + index + "\r\n\t\t<row>\r\n\t\t\t<empty>true</empty>\r\n\t\t</row>\r\n\t</rowsItem>\r\n"
+	}
+	for _, tc := range []struct {
+		name, a, b string
+		same       bool
+	}{
+		{"no extra dimensions", "<Item>\r\n\t<ExtDimensionTypes/>\r\n</Item>\r\n", "<Item>\r\n</Item>\r\n", true},
+		{"extra dimensions", "<ExtDimensionTypes>\n<Type/>\n</ExtDimensionTypes>\n", "", false},
+		{"the default font", "<a/>\n\t<TitleFont kind=\"AutoFont\"/>\n", "<a/>\n", true},
+		{"another font", "<TitleFont ref=\"sys:DefaultGUIFont\" kind=\"WindowsFont\"/>\n", "", false},
+		{"the reference twice", "<Field>~Список.Ссылка</Field>\n<Field>Список.Ref</Field>\n", "<Field>Список.Ref</Field>\n", true},
+		{"another field", "<Field>~Список.Владелец</Field>\n", "", false},
+		{
+			"equal rows", row("<index>1</index>") + row("<index>2</index>") + row("<index>3</index>"),
+			row("<index>1</index>") + row("<index>2</index>\r\n\t\t<indexTo>3</indexTo>"), true,
+		},
+		{"a row more", row("<index>2</index>") + row("<index>3</index>"), row("<index>2</index>\r\n\t\t<indexTo>4</indexTo>"), false},
+	} {
+		if same := slices.Equal(sortedLines(plainXML([]byte(tc.a))), sortedLines(plainXML([]byte(tc.b)))); same != tc.same {
+			t.Errorf("%s: %t\n%s", tc.name, same, plainXML([]byte(tc.b)))
+		}
+	}
+}
+
 func TestReleaseFile(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 12, 18, 17, 23, 35, 0, time.Local)

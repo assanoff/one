@@ -203,7 +203,7 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 	}
 	for _, path := range prodDiff {
 		if !slices.Contains(ours, path) {
-			if project.OrderOnly(ctx, s, blobs[base][path], blobs[tree][path]) {
+			if project.Noise(ctx, s, path, blobs[base][path], blobs[tree][path]) {
 				r.Noise = append(r.Noise, path)
 				continue
 			}
