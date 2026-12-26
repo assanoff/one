@@ -25,9 +25,11 @@ func newClusterCmd(a *app) *cobra.Command {
 		Short:   "Сеансы и запрет входа в базу – через агента на сервере 1С",
 		GroupID: "srv",
 		Long: `Кластер читает и меняет one agent на сервере 1С (через rac и ras), поэтому
-база должна быть описана с агентом: bases.<имя>.agent в config.yaml. Без -b –
-рабочая база проекта (X-prod). Завершение сеансов и запрет входа – операции
-агента с правом act (на проде – prod-act); -n показывает, что будет сделано.`,
+база должна быть описана с агентом: bases.<имя>.agent в config.yaml.
+session list без -b показывает рабочую базу проекта (X-prod). Завершение
+сеансов и запрет входа меняют базу, поэтому её всегда называют (-b), а
+рабочую – ещё и с --allow-prod. Это операции агента с правом act (на проде –
+prod-act и allow-prod-writes); -n показывает, что будет сделано.`,
 	}
 	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список, завершение"}
 	session.AddCommand(newClusterSessionListCmd(a), newClusterSessionKillCmd(a))
@@ -52,6 +54,27 @@ func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) 
 		return nil, nil, err
 	}
 	return b, cl, nil
+}
+
+// clusterBase is agentBase for a command that throws people out or keeps
+// them out: the base is always named, and prod takes --allow-prod, with -n
+// too.
+func (a *app) clusterBase(c *cobra.Command, name, what string, allowProd bool) (*config.Base, *agent.Client, error) {
+	if name == "" {
+		return nil, nil, wrongCall(c, "не названа база: нужен -b <база>")
+	}
+	b, cl, err := a.agentBase(name, what)
+	if err != nil {
+		return nil, nil, err
+	}
+	if b.Role == config.RoleProd && !allowProd {
+		return nil, nil, config.Refused("%s – рабочая база (role: prod): %s – только с --allow-prod", b.Name, what)
+	}
+	return b, cl, nil
+}
+
+func allowProdFlag(c *cobra.Command, p *bool) {
+	c.Flags().BoolVar(p, "allow-prod", false, "и на рабочей базе (role: prod)")
 }
 
 // agentOp runs an operation on the agent: its log goes to stderr as it
@@ -200,22 +223,23 @@ func lockLine(base string, l *cluster.Infobase) string {
 
 func newClusterSessionKillCmd(a *app) *cobra.Command {
 	var base, app, message string
-	var yes bool
+	var yes, allowProd bool
 	c := &cobra.Command{
-		Use:   "kill [номер|id]...",
+		Use:   "kill -b <база> [номер|id]...",
 		Short: "Завершает сеансы базы: по номерам, по приложениям или все, кроме служебных",
 		Long: `Сеансы завершает агент: перечитывает список, завершает каждый, и так до трёх
 раундов; кто остался – в отчёте, и тогда код 1. Без номеров и --app – все
 сеансы базы, кроме служебных (консоль кластера, ras, планировщик, отладчик);
-для этого нужно подтверждение или --yes. Номер – из session list.`,
-		Example: `  one cluster session kill -b shop-prod 12 15
-  one cluster session kill -b shop-prod --app BackgroundJob
-  one cluster session kill -b shop-prod --message "Обновление до 23:00" --yes`,
+для этого нужно подтверждение или --yes. Номер – из session list. На рабочей
+базе – только с --allow-prod.`,
+		Example: `  one cluster session kill -b shop-test 12 15
+  one cluster session kill -b shop-prod --allow-prod --app BackgroundJob
+  one cluster session kill -b shop-prod --allow-prod --message "Обновление до 23:00" --yes`,
 		RunE: func(c *cobra.Command, ids []string) error {
 			if len(ids) > 0 && app != "" {
 				return usageError{fmt.Errorf("номера сеансов и --app вместе: либо одно, либо другое")}
 			}
-			b, cl, err := a.agentBase(base, "завершение сеансов")
+			b, cl, err := a.clusterBase(c, base, "завершение сеансов", allowProd)
 			if err != nil {
 				return err
 			}
@@ -259,23 +283,26 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 	c.Flags().StringVar(&app, "app", "", "сеансы этих приложений: 1CV8C, Designer, BackgroundJob, …")
 	c.Flags().StringVar(&message, "message", "", "что увидят пользователи")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "не спрашивать, завершая все сеансы")
+	allowProdFlag(c, &allowProd)
 	return c
 }
 
 func newClusterLockCmd(a *app) *cobra.Command {
 	var base, message, code, from, to string
-	var jobs bool
+	var jobs, allowProd bool
 	c := &cobra.Command{
-		Use:   "lock",
+		Use:   "lock -b <база>",
 		Short: "Запрещает новые сеансы базы (и регламентные задания с --jobs)",
 		Long: `Открытые сеансы остаются: завершить их – one cluster session kill. С кодом
 разрешения войти можно, указав его (/UC<код> в строке запуска); без кода не
-войдёт никто, снять запрет – one cluster unlock. Время – 2026-12-19T22:00.`,
-		Example: `  one cluster lock -b shop-prod --message "Обновление до 23:00" --code upd --jobs
-  one cluster lock -b shop-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00`,
+войдёт никто, снять запрет – one cluster unlock. Время – 2026-12-19T22:00.
+На рабочей базе – только с --allow-prod.`,
+		Example: `  one cluster lock -b shop-test --message "Обновление до 23:00" --code upd --jobs
+  one cluster lock -b shop-prod --allow-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00
+  one cluster lock -b shop-prod --allow-prod -n   что будет сделано`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			b, cl, err := a.agentBase(base, "запрет входа")
+			b, cl, err := a.clusterBase(c, base, "запрет входа", allowProd)
 			if err != nil {
 				return err
 			}
@@ -295,19 +322,21 @@ func newClusterLockCmd(a *app) *cobra.Command {
 	f.BoolVar(&jobs, "jobs", false, "и регламентные задания")
 	f.StringVar(&from, "from", "", "с этого времени (по умолчанию – сейчас)")
 	f.StringVar(&to, "to", "", "до этого времени (по умолчанию – до unlock)")
+	allowProdFlag(c, &allowProd)
 	return c
 }
 
 func newClusterUnlockCmd(a *app) *cobra.Command {
 	var base string
-	var jobs bool
+	var jobs, allowProd bool
 	c := &cobra.Command{
-		Use:     "unlock",
+		Use:     "unlock -b <база>",
 		Short:   "Снова разрешает вход в базу (и регламентные задания с --jobs)",
-		Example: `  one cluster unlock -b shop-prod --jobs`,
+		Long:    `Снимает запрет, который поставил one cluster lock. На рабочей базе – только с --allow-prod.`,
+		Example: `  one cluster unlock -b shop-prod --allow-prod --jobs`,
 		Args:    args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			b, cl, err := a.agentBase(base, "снятие запрета")
+			b, cl, err := a.clusterBase(c, base, "снятие запрета", allowProd)
 			if err != nil {
 				return err
 			}
@@ -316,6 +345,7 @@ func newClusterUnlockCmd(a *app) *cobra.Command {
 	}
 	baseFlag(c, &base)
 	c.Flags().BoolVar(&jobs, "jobs", false, "и регламентные задания")
+	allowProdFlag(c, &allowProd)
 	return c
 }
 

@@ -452,6 +452,14 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	return nil
 }
 
+// allowProd is the flag one cluster needs for b.
+func allowProd(b *Base) string {
+	if b.Role == config.RoleProd {
+		return " --allow-prod"
+	}
+	return ""
+}
+
 // clearBase empties a server base for a push: sessions denied with a
 // permission code the Designer then uses, the users given a.wait to leave,
 // the rest ended in rounds. restore, when not nil, puts the lock back as it
@@ -482,7 +490,7 @@ func (s *Server) clearBase(ctx context.Context, op *Op, b *Base, a pushArgs, res
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		if err := c.Restore(rctx, ib, auth, was); err != nil {
-			say(op, "запрет входа не снят: %v – снимите: one cluster unlock -b %s --jobs", err, b.Name)
+			say(op, "запрет входа не снят: %v – снимите: one cluster unlock -b %s --jobs%s", err, b.Name, allowProd(b))
 			return
 		}
 		if was.SessionsDeny {

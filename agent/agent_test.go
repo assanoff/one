@@ -441,6 +441,9 @@ func TestUISession(t *testing.T) {
 			t.Errorf("GET %s = %d", p, w.Code)
 		}
 	}
+	if w := send("GET", "/ui/cluster", ""); !strings.Contains(w.Body.String(), "one cluster lock -b shop-prod --allow-prod ") {
+		t.Errorf("the commands for a prod base lack --allow-prod:\n%s", w.Body)
+	}
 	if w := send("GET", "/ui/ops/list", ""); w.Code != http.StatusOK {
 		t.Errorf("GET /ui/ops/list = %d", w.Code)
 	}

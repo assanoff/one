@@ -99,6 +99,7 @@ type clusterView struct {
 	Err       string
 	LockErr   string
 	CanManage bool // act on this base, and prod-act if it is prod
+	AllowProd string
 }
 
 // opState is the state fragment of an operation's page.
@@ -241,6 +242,7 @@ func (s *Server) uiCluster(w http.ResponseWriter, r *http.Request, u *User, p pa
 		v.Base = v.Bases[0]
 	}
 	b := s.cfg.Bases[v.Base]
+	v.AllowProd = allowProd(b)
 	v.CanManage = s.mayRun(u, opKinds["cluster.lock"], OpRequest{Op: "cluster.lock"}, b) == nil
 	ctx := r.Context()
 	var err error

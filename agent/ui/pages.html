@@ -114,9 +114,9 @@ curl {{.Curl}} -X POST https://{{.Addr}}/v1/ops -d '{"op": "cfg.dump", "base": "
 </table>{{end}}{{end}}
 <details><summary>Как команда</summary>
 <pre>one cluster session list -b {{.Base}}
-one cluster session kill -b {{.Base}} --message "Обновление"
-one cluster lock -b {{.Base}} --message "Обновление" --code КОД --jobs
-one cluster unlock -b {{.Base}} --jobs
+one cluster session kill -b {{.Base}}{{.AllowProd}} --message "Обновление"
+one cluster lock -b {{.Base}}{{.AllowProd}} --message "Обновление" --code КОД --jobs
+one cluster unlock -b {{.Base}}{{.AllowProd}} --jobs
 curl {{$.Curl}} "https://{{$.Addr}}/v1/cluster/sessions?base={{.Base}}"
 curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cluster.lock", "base": "{{.Base}}", "args": {"message": "Обновление", "jobs": true}}'</pre></details>
 {{end}}{{end}}

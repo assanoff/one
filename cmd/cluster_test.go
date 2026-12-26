@@ -1,0 +1,93 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package cmd
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/assanoff/one/agent"
+)
+
+// fakeAgent is an agent that does what it is told at once and finds nothing,
+// with shop-prod and shop-test on it in the configuration of the test. The
+// func it returns gives the operations started since the last call.
+func fakeAgent(t *testing.T) func() []string {
+	t.Helper()
+	h := emptyHome(t)
+	var ops []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/ops", func(w http.ResponseWriter, r *http.Request) {
+		var req agent.OpRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		ops = append(ops, req.Op+" "+req.Base)
+		_, _ = io.WriteString(w, `{"id": "op_1", "state": "running"}`)
+	})
+	mux.HandleFunc("GET /v1/ops/op_1/log", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("GET /v1/ops/op_1", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id": "op_1", "state": "done", "result": {}}`)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{}") })
+	srv := httptest.NewTLSServer(mux)
+	t.Cleanup(srv.Close)
+	file := filepath.Join(h, "one.yaml")
+	if err := os.WriteFile(file, []byte(`agents:
+  loc: {url: "`+srv.URL+`", fingerprint: "`+agent.Fingerprint(srv.Certificate().Raw)+`", key: "env:LOC_KEY"}
+bases:
+  shop-prod: {agent: loc, role: prod}
+  shop-test: {agent: loc, role: data}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ONE_CONFIG", file)
+	t.Setenv("LOC_KEY", "one_x")
+	t.Chdir(filepath.Join(h, "conf", "shop"))
+	return func() []string {
+		was := ops
+		ops = nil
+		return was
+	}
+}
+
+// TestClusterProd: what throws people out of a base or keeps them out names
+// the base, and takes --allow-prod on prod, with -n too; the list of
+// sessions only reads.
+func TestClusterProd(t *testing.T) {
+	ops := fakeAgent(t)
+	for cmd, op := range map[string]string{
+		"cluster lock": "cluster.lock", "cluster unlock": "cluster.unlock",
+		"cluster session kill --yes": "cluster.session.terminate",
+	} {
+		for _, tc := range []struct {
+			flags string
+			code  int
+			ops   []string
+			says  string
+		}{
+			{"", ExitUsage, nil, "не названа база: нужен -b <база>\nвызов: one " + strings.TrimSuffix(cmd, " --yes") + " -b <база>"},
+			{"--allow-prod", ExitUsage, nil, "не названа база"},
+			{"-b shop-prod", ExitRefused, nil, "shop-prod – рабочая база (role: prod): "},
+			{"-b shop-prod -n", ExitRefused, nil, "только с --allow-prod"},
+			{"-b shop-prod --allow-prod", ExitOK, []string{op + " shop-prod"}, ""},
+			{"-b shop-prod --allow-prod -n", ExitOK, []string{op + " shop-prod"}, ""},
+			{"-b shop-test", ExitOK, []string{op + " shop-test"}, ""},
+		} {
+			code, _, stderr := run(t, strings.Fields(cmd+" "+tc.flags)...)
+			if got := ops(); code != tc.code || !slices.Equal(got, tc.ops) || !strings.Contains(stderr, tc.says) {
+				t.Errorf("one %s %s: exit %d, want %d; operations %q, want %q\n%s", cmd, tc.flags, code, tc.code, got, tc.ops, stderr)
+			}
+		}
+	}
+	if code, _, stderr := run(t, "cluster", "session", "list"); code != ExitOK {
+		t.Errorf("the sessions of the project's prod base: exit %d\n%s", code, stderr)
+	}
+}
