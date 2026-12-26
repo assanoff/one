@@ -1,0 +1,21 @@
+version: "2"
+
+# The default set (errcheck, govet, ineffassign, staticcheck, unused) plus a few
+# that catch real mistakes. Formatting is gofumpt, run by make fmt-check.
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - misspell
+    - nolintlint
+    - unconvert
+  settings:
+    misspell:
+      ignore-rules:
+        # The spelling of a key in the output of the 1C cluster administration
+        # utility, parsed as it is.
+        - perfomance
+    nolintlint:
+      require-explanation: true
+      require-specific: true
