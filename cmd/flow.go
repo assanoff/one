@@ -82,7 +82,7 @@ func newReleaseCmd(a *app) *cobra.Command {
 one pull сверяет прод: загрузка верит тому, что one помнит о базе, сверка –
 нет. Чего из git в базе нет (старая версия файла, файла нет) – дозагружается,
 и сверка повторяется; правки базы, которых нет в git, – отказ: нужны – one
-cfg export и коммит, не нужны – one deploy --full. Код 1, если выпуск не
+cfg export и коммит, не нужны – one deploy --overwrite. Код 1, если выпуск не
 равен коммиту; в каталог выпусков попадает только равный.
 
 Куда: аргумент, иначе ONE_CF_PATH из .env проекта, иначе artifacts
@@ -158,7 +158,7 @@ func (a *app) verifyRelease(ctx context.Context, c *cobra.Command, p *project.Pr
 	printReport(a.progress(c), r, prod.Release)
 	if bad := slices.Concat(r.Prod, r.Conflicts); len(bad) > 0 {
 		return nil, fmt.Errorf("в %s правки, которых нет в git (файлов: %d) – .cf не выпущен:\n  %s\n"+
-			"нужны – one cfg export и коммит; не нужны – one deploy --full; потом one release",
+			"нужны – one cfg export и коммит; не нужны – one deploy --overwrite; потом one release",
 			p.Base.Name, len(bad), strings.Join(firstN(bad, 20), "\n  "))
 	}
 	return slices.Concat(r.Ours, r.OldPaths()), nil

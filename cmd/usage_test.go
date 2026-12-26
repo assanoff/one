@@ -6,10 +6,14 @@ package cmd
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // TestWrongCall: a wrong call is answered in Russian, with the right call
@@ -95,6 +99,34 @@ func TestWrongCallJSON(t *testing.T) {
 			t.Errorf("one %s: stderr %q", call, stderr)
 		}
 	}
+}
+
+// TestHelpTexts: the help is in Russian to the last flag, a short text
+// starts with a capital letter, and what runs has an example.
+func TestHelpTexts(t *testing.T) {
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		path := c.CommandPath()
+		if first, _ := utf8.DecodeRuneInString(c.Short); unicode.IsLower(first) {
+			t.Errorf("%s: %q starts with a small letter", path, c.Short)
+		}
+		if !c.HasSubCommands() && c.Name() != "help" && c.Example == "" {
+			t.Errorf("%s has no example", path)
+		}
+		russian := regexp.MustCompile(`[а-я]`)
+		c.LocalFlags().VisitAll(func(f *pflag.Flag) {
+			if !russian.MatchString(f.Usage) {
+				t.Errorf("%s --%s: %q", path, f.Name, f.Usage)
+			}
+		})
+		if c.Name() != "help" && (!russian.MatchString(c.Short) || c.Long != "" && !russian.MatchString(c.Long)) {
+			t.Errorf("%s: %q, %q", path, c.Short, c.Long)
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(NewRootCmd())
 }
 
 // TestArgsChecked: every command that runs checks its arguments itself, so

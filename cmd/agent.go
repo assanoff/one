@@ -29,7 +29,7 @@ import (
 func newAgentCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "agent",
-		Short: "служба на сервере 1С: данные, .cf и .dt, код, кластер – по HTTPS",
+		Short: "Служба на сервере 1С: данные, .cf и .dt, код, кластер – по HTTPS",
 		Long: `one agent работает на сервере 1С и делает там по запросу то, что one с вашей
 машины не может: читает данные серверных баз по COM, выгружает .cf и .dt,
 загружает и доставляет .cf (one cfg load, one push), выполняет код и запускает
@@ -68,7 +68,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 	var hosts []string
 	c := &cobra.Command{
 		Use:   "init",
-		Short: "настройки агента, сертификат HTTPS, каталоги; печатает отпечаток сертификата",
+		Short: "Настройки агента, сертификат HTTPS, каталоги; печатает отпечаток сертификата",
 		Long: `init создаёт каталог агента: agent.yaml с примерами, сертификат HTTPS (свой, на
 10 лет), каталоги files и secrets. Права на каталог – только SYSTEM,
 администраторам и вам. Печатает отпечаток сертификата: его сверяют при
@@ -126,7 +126,7 @@ func newAgentServeCmd(a *app) *cobra.Command {
 	var dir, listen string
 	c := &cobra.Command{
 		Use:   "serve",
-		Short: "запустить агента в этом окне (служба запускает так же)",
+		Short: "Запустить агента в этом окне (служба запускает так же)",
 		Long: `serve слушает HTTPS и отвечает, пока его не остановят (Ctrl-C или служба).
 Лог – в стандартный поток ошибок; у службы – в agent.log каталога агента, а
 запуск, остановка и ошибки – ещё и в журнал Windows (Приложение, источник
@@ -174,7 +174,7 @@ func newAgentInstallCmd(a *app) *cobra.Command {
 	var dir, account string
 	c := &cobra.Command{
 		Use:   "install",
-		Short: "служба Windows one-agent с автозапуском; нужны права администратора",
+		Short: "Служба Windows one-agent с автозапуском; нужны права администратора",
 		Long: `install ставит службу one-agent: one.exe agent serve --agent-dir <каталог>,
 запуск вместе с Windows, перезапуск через минуту после сбоя; регистрирует источник
 one-agent журнала Windows, запускает службу и ждёт до 30 с, пока она не
@@ -213,8 +213,10 @@ one-agent журнала Windows, запускает службу и ждёт д
 func newAgentUninstallCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "uninstall",
-		Short: "остановить и удалить службу и источник журнала; каталог агента остаётся",
-		Args:  args(0, 0),
+		Short: "Остановить и удалить службу и источник журнала; каталог агента остаётся",
+		Example: `  one agent uninstall       PowerShell от имени администратора
+  one agent uninstall -n    что будет сделано`,
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if a.preview {
 				say(a, c, "остановить и удалить службу %s", agent.ServiceName)
@@ -247,8 +249,10 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "status",
-		Short: "слушает ли агент, отпечаток сертификата, базы, соединения, последние операции",
-		Args:  args(0, 0),
+		Short: "Слушает ли агент, отпечаток сертификата, базы, соединения, последние операции",
+		Example: `  one agent status
+  one agent status --agent-dir D:\one-agent --json`,
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			cfg, err := agent.LoadConfig(dir)
 			if err != nil {
@@ -362,11 +366,14 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 func newAgentUserCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "user",
-		Short: "пользователи агента и их ключи – только на сервере",
+		Short: "Пользователи агента и их ключи – только на сервере",
 		Long: `Ключ печатается один раз, при add и rotate: сразу в менеджер паролей. Агент
 хранит отпечаток ключа (SHA-256), не сам ключ; права и базы меняются без
 нового ключа. Права: read – чтение и выгрузка .cf; act – действия на базах не
 прод; prod-act – действия на проде; metrics – /metrics.`,
+		Example: `  one agent user add alice --scope read,act --bases '*'
+  one agent user list
+  one agent user revoke alice`,
 	}
 	c.AddCommand(newAgentUserAddCmd(a), newAgentUserListCmd(a), newAgentUserRevokeCmd(a), newAgentUserRotateCmd(a))
 	return c
@@ -396,7 +403,7 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 	var scopes, bases []string
 	c := &cobra.Command{
 		Use:   "add <имя>",
-		Short: "новый пользователь и его ключ; ключ печатается один раз",
+		Short: "Новый пользователь и его ключ; ключ печатается один раз",
 		Example: `  one agent user add alice --scope read,act --bases '*'
   one agent user add bot --scope read --bases '*-prod' --expires 90d
   one agent user add prometheus --scope metrics`,
@@ -463,8 +470,10 @@ func newAgentUserListCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "list",
-		Short: "пользователи: права, базы, срок, последний вызов",
-		Args:  args(0, 0),
+		Short: "Пользователи: права, базы, срок, последний вызов",
+		Example: `  one agent user list
+  one agent user list --json`,
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			users, err := agentUsers(dir)
 			if err != nil {
@@ -520,8 +529,10 @@ func newAgentUserRevokeCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "revoke <имя>",
-		Short: "отозвать ключ – сразу; новый ключ – user rotate",
-		Args:  args(1, 1),
+		Short: "Отозвать ключ – сразу; новый ключ – user rotate",
+		Example: `  one agent user revoke alice
+  one agent user revoke alice -n   что будет сделано`,
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)
 			if err != nil {
@@ -546,8 +557,10 @@ func newAgentUserRotateCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "rotate <имя>",
-		Short: "новый ключ пользователю; старый перестаёт работать",
-		Args:  args(1, 1),
+		Short: "Новый ключ пользователю; старый перестаёт работать",
+		Example: `  one agent user rotate alice
+  one agent user rotate alice | clip   ключ сразу в буфер обмена`,
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)
 			if err != nil {
