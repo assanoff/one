@@ -33,6 +33,7 @@ func TestWrongCall(t *testing.T) {
 		{"ext rm", "нужен флаг --name\nвызов: one ext rm --name <имя>\nсправка: one ext rm -h\n"},
 		{"ext apply", "нужен флаг --name"},
 		{"base open --thin --thick", "--thin и --thick вместе нельзя"},
+		{"run --command x --execute y.epf", "--command и --execute вместе нельзя: нужен один из них\nвызов: one run (--command <строка> | --execute <файл.epf>)\n"},
 		{"base open --designer --jobs", "--designer и --jobs вместе нельзя"},
 		{"status --all shop", "--all и имена проектов (shop) вместе нельзя: нужно одно из двух\nвызов: one status [--all | <проект>...]\n"},
 		{"pull shop crm --all", "--all и имена проектов (shop, crm) вместе нельзя"},
