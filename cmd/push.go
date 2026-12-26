@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -25,7 +26,7 @@ import (
 )
 
 func newPushCmd(a *app) *cobra.Command {
-	var cf, message string
+	var base, cf, message string
 	var merge []string
 	var wait time.Duration
 	var noBackup, allowProd bool
@@ -33,9 +34,9 @@ func newPushCmd(a *app) *cobra.Command {
 		Use:   "push [база]",
 		Short: "Доставляет .cf из коммита на базу через агента и сверяет базу с git",
 		Long: `Доставка идёт через one agent на сервере базы. .cf – тот, что one release
-выпустил из HEAD (в каталог выпусков), или --cf. Без базы – рабочая база проекта
-(X-prod); рабочая база – только с --allow-prod, а агенту нужны права prod-act и
-allow-prod-writes.
+выпустил из HEAD (в каталог выпусков), или --cf. База – аргументом или -b, что
+одно и то же; без неё – рабочая база проекта (X-prod). На рабочую – только с
+--allow-prod, а агенту нужны права prod-act и allow-prod-writes.
 
 Агент: запрещает вход и регламентные задания с сообщением (серверная база),
 даёт пользователям --wait выйти, завершает оставшихся (до трёх раундов; если
@@ -48,10 +49,17 @@ allow-prod-writes.
 доставленные объекты. Отличия – код 1.`,
 		Example: `  one push --allow-prod                          HEAD → shop-prod
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
+  one push -b shop-test                          то же, что one push shop-test
   one push -n --allow-prod                       план, ничего не меняя`,
 		Args:              args(0, 1),
 		ValidArgsFunction: a.complete(a.agentBaseNames),
 		RunE: func(c *cobra.Command, names []string) error {
+			if len(names) == 1 {
+				if base != "" && !strings.EqualFold(base, names[0]) {
+					return wrongCall(c, "база названа дважды: %s и -b %s", names[0], base)
+				}
+				base = names[0]
+			}
 			for _, o := range merge {
 				if _, err := objectDir(o); err != nil {
 					return usageError{err}
@@ -64,11 +72,7 @@ allow-prod-writes.
 			if cp == nil {
 				return a.notInProject("push")
 			}
-			name := cp.Prod
-			if len(names) == 1 {
-				name = names[0]
-			}
-			b, cl, err := a.agentBase(name, "доставка")
+			b, cl, err := a.agentBase(cmp.Or(base, cp.Prod), "доставка")
 			if err != nil {
 				return err
 			}
@@ -152,6 +156,7 @@ allow-prod-writes.
 		},
 	}
 	f := c.Flags()
+	f.StringVarP(&base, "base", "b", "", "база вместо X-prod проекта, то же, что аргумент")
 	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
 	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары); иначе – загрузка целиком")
 	f.StringVar(&message, "message", "", "что увидят пользователи (по умолчанию – про обновление)")

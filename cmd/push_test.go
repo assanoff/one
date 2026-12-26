@@ -78,9 +78,14 @@ bases:
 		{h, []string{"push"}, ExitNotFound},                      // not in a project
 		{shop, []string{"push"}, ExitRefused},                    // prod without --allow-prod
 		{shop, []string{"push", "shop-test"}, ExitRefused},       // not through an agent
-		{shop, []string{"push", "--merge", "Товары"}, ExitUsage}, // not an object's name
-		{shop, []string{"push", "--wait", "soon"}, ExitUsage},    // not a duration
-		{shop, []string{"push", "a", "b"}, ExitUsage},            // one base
+		{shop, []string{"push", "-b", "shop-prod"}, ExitRefused}, // the same by -b
+		{shop, []string{"push", "-b", "shop-test"}, ExitRefused},
+		{shop, []string{"push", "-b", "nosuch-prod"}, ExitNotFound},
+		{shop, []string{"push", "shop-test", "-b", "shop-prod"}, ExitUsage},   // two bases
+		{shop, []string{"push", "shop-test", "-b", "shop-test"}, ExitRefused}, // one base twice
+		{shop, []string{"push", "--merge", "Товары"}, ExitUsage},              // not an object's name
+		{shop, []string{"push", "--wait", "soon"}, ExitUsage},                 // not a duration
+		{shop, []string{"push", "a", "b"}, ExitUsage},                         // one base
 	} {
 		t.Chdir(tc.dir) // not -C: it would leave the test in the folder
 		if code, _, errOut := run(t, tc.args...); code != tc.code {
