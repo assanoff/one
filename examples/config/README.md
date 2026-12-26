@@ -8,21 +8,16 @@
 | `agent.yaml` | сервер 1С, `C:\ProgramData\one\agent.yaml` | адрес агента, кому он отвечает, его базы |
 | `users.yaml` | там же | пользователи агента; меняет только `one agent user` |
 
-Здесь лежат [config.yaml](config.yaml) и [agent.yaml](agent.yaml) со всеми рабочими ключами. Это
-справочник: в свой файл берите только то, что нужно. Опечатку в имени ключа `config.yaml` one не
-заметит, поэтому сверяйтесь с `config view`; в `agent.yaml` она – ошибка.
+Здесь лежит [config.yaml](config.yaml) со всеми рабочими ключами, `agent.yaml` – в примере
+[agent](../agent/). Это справочники: в свой файл берите только то, что нужно. Опечатку в имени ключа
+`config.yaml` one не заметит, поэтому сверяйтесь с `config view`; в `agent.yaml` она – ошибка.
 
-Проверить их (из этого каталога):
+Проверить (из этого каталога):
 
 ```sh
 one --config config.yaml config view            # что прочитано
 one --config config.yaml base list              # базы и откуда они взяты
-mkdir -p C:/1C/agent-try && cp agent.yaml C:/1C/agent-try/
-one agent status --agent-dir C:/1C/agent-try    # адрес и базы
 ```
-
-В ответе `agent status` будут «не отвечает» и ошибка fingerprint: агент здесь не запущен, и сертификата
-у него нет. Базы при этом перечислены – файл прочитан.
 
 Все ключи, в том числе `.env` проекта, описаны в [docs/settings.md](../../docs/settings.md), остальные
 файлы one – в [docs/files.md](../../docs/files.md).

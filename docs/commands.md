@@ -52,7 +52,7 @@
 | `one base create ИМЯ\|КАТАЛОГ` | новая файловая база | `--from ФАЙЛ.cf\|.dt` | аргумент |
 | `one base copy ИЗ В` | копия файловой базы | | аргументы |
 | `one base rm ИМЯ\|КАТАЛОГ` | удалить базу разработки или служебную | `-y` | аргумент |
-| `one base dump` | база → `.dt` | `-o`, `-b` | данные |
+| `one base dump` | база → `.dt`; с `--keep` файл остаётся на сервере агента | `-o`, `--keep`, `-b` | данные |
 | `one base restore ФАЙЛ.dt` | `.dt` → база, заменяет её целиком | `-y`, `-b` | данные |
 | `one base open` | клиент или Конфигуратор | `--thin`, `--thick`, `--designer`, `--jobs`, `-b` | данные; с `--designer` – проект |
 
@@ -97,8 +97,8 @@
 | `one agent user list`, `rotate`, `revoke` | сервер | ключи | |
 | `one agent trust ИМЯ АДРЕС` | ваша машина | подключить агента | `--fingerprint`, `--key`, `-y` |
 | `one cluster session list` | ваша машина | сеансы; база – рабочая | `--app`, `--blocking`, `-b` |
-| `one cluster session kill [НОМЕР…]` | ваша машина | завершить сеансы | `-b`, `--allow-prod`, `--app`, `--message`, `-y` |
-| `one cluster lock` | ваша машина | запретить вход | `-b`, `--allow-prod`, `--message`, `--code`, `--from`, `--to`, `--jobs` |
+| `one cluster session kill [НОМЕР…]` | ваша машина | завершить сеансы, без номеров – все | `-b`, `--allow-prod`, `--app`, `--message`, `-y` |
+| `one cluster lock` | ваша машина | запретить вход; с `--code` можно войти по коду | `-b`, `--allow-prod`, `--message`, `--code`, `--from`, `--to`, `--jobs` |
 | `one cluster unlock` | ваша машина | разрешить вход | `-b`, `--allow-prod`, `--jobs` |
 
 Другой каталог агента на сервере – `--agent-dir`.

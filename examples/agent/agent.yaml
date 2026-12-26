@@ -1,17 +1,17 @@
 # Настройки агента: C:\ProgramData\one\agent.yaml на сервере 1С. Заготовку пишет one agent init.
+# Здесь все ключи; обязательны только allow-from и bases. Опечатка в ключе – ошибка при запуске.
 # Пароли – только ссылками: file:ПУТЬ (от каталога агента) или env:ИМЯ.
 
 listen: :3230                            # адрес и порт HTTPS
-allow-from:                              # откуда принимать запросы; пустым быть не может
+allow-from:                              # откуда принимать запросы: сеть или один адрес
   - 127.0.0.1/32
-  - 192.0.2.0/24                         # сеть или один адрес
+  - 192.0.2.0/24
 platform: 8.3.27.2342                    # по умолчанию самая новая с Конфигуратором
-allow-prod-writes: false                 # true – разрешить one push и one run на рабочих базах
+allow-prod-writes: false                 # true – разрешить push и cfg rollback на рабочих базах
 
-cluster:                                 # для сеансов и запрета входа: rac через ras
-  ras: localhost:1545
-  rac: C:\Program Files\1cv8\8.3.27.2342\bin\rac.exe   # по умолчанию рядом с 1cv8.exe
-  name: Локальный кластер                # если ras знает несколько
+cluster:                                 # сеансы и запрет входа, через COM-коннектор
+  agent: localhost:1540                  # агент сервера 1С (ragent)
+  name: Локальный кластер                # если кластеров на сервере несколько
   user: admin                            # администратор кластера, если он есть
   password: file:secrets\cluster.txt
 
@@ -21,19 +21,25 @@ limits:
   queue-wait: 30s                        # сколько вызов ждёт свободную базу
   rows: 1000                             # строк в ответе не больше
   timeout: 60s                           # предел одного вызова
+  keep-files: 30d                        # сколько хранить .cf и .dt; 0 – не удалять
 
 bases:                                   # агент обслуживает только перечисленные базы
   shop-prod:                             # серверная база
     ref: shop                            # имя в кластере
-    server: localhost                    # кластер; localhost по умолчанию
+    server: localhost                    # сервер 1С; localhost по умолчанию
     role: prod                           # роль не указана – считается prod
-    data:                                # кем читать данные; пользователь по умолчанию ro
+    data:                                # кем читать данные; по умолчанию ro
       user: ro
       password: file:secrets\ro.txt
     admin:                               # кем запускать Конфигуратор и запрещать вход
       user: admin
       password: file:secrets\shop-admin.txt
 
-  shop-test:                             # файловая база
-    file: C:\1C\bases\shop-test
+  shop-test:                             # серверная база без пользователей 1С
+    ref: shop_test
+    role: dev
+    data: {user: ""}                     # "" – входить без пользователя
+
+  shop-copy:                             # файловая база
+    file: C:\1C\bases\shop-copy
     role: data
