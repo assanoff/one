@@ -125,8 +125,16 @@ type Base struct {
 
 // Account is a 1C user and a reference to the password.
 type Account struct {
-	User     string `yaml:"user,omitempty"`
-	Password string `yaml:"password,omitempty"` // file:PATH (from the agent's folder) or env:NAME
+	User     *string `yaml:"user,omitempty"`     // nil: not said; "": the base has no users
+	Password string  `yaml:"password,omitempty"` // file:PATH (from the agent's folder) or env:NAME
+}
+
+// name is the user's name, "" for none.
+func (a Account) name() string {
+	if a.User == nil {
+		return ""
+	}
+	return *a.User
 }
 
 // ServeArgs is what one.exe is called with to run the agent in dir: the
@@ -236,7 +244,9 @@ func (b *Base) fill(name string) error {
 	}
 	if b.Ref != "" {
 		b.Server = cmp.Or(b.Server, "localhost")
-		b.Data.User = cmp.Or(b.Data.User, "ro") // a file base may have no users at all
+		if b.Data.User == nil { // a file base may have no users at all
+			b.Data.User = new("ro")
+		}
 	}
 	b.Role = cmp.Or(b.Role, config.RoleProd) // unknown means it may be prod
 	for _, p := range []string{b.Data.Password, b.Admin.Password} {
@@ -276,7 +286,7 @@ func (c *Config) connection(b *Base) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("база %s: %w", b.Name, err)
 	}
-	return data.ConnString(b.File, b.Server, b.Ref, b.Data.User, pw)
+	return data.ConnString(b.File, b.Server, b.Ref, b.Data.name(), pw)
 }
 
 // Path is a file of the agent's folder.

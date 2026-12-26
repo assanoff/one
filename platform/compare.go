@@ -5,6 +5,7 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -54,9 +55,46 @@ func (c *Comparison) Objects() []string {
 	return names
 }
 
-// marks are what a report puts before a name: changed, only in the first,
-// only in the second, in another place.
-var marks = []string{"***", "-->", "<--", "^"}
+// What a report puts before a name.
+const (
+	Changed    = "***"
+	FirstOnly  = "-->"
+	SecondOnly = "<--"
+	Moved      = "^" // in another place
+)
+
+var marks = []string{Changed, FirstOnly, SecondOnly, Moved}
+
+// Row is a line of the differences taken apart.
+type Row struct {
+	Depth int    // under the configuration, which is at 0
+	Mark  string // Changed and the like, "" for none
+	Text  string
+}
+
+// Rows are the differences line by line, for a page: the tabs and the marks
+// of a report are hard to read. A line of a module's text has a mark too,
+// by the side it is on.
+func (c *Comparison) Rows() []Row {
+	var rows []Row
+	for _, l := range c.Lines() {
+		text := strings.TrimLeft(l, "\t")
+		r := Row{Depth: max(len(l)-len(text)-1, 0), Text: strings.TrimPrefix(text, "- ")}
+		for _, m := range marks {
+			if rest, ok := strings.CutPrefix(r.Text, m); ok {
+				r.Mark, r.Text = m, rest
+				break
+			}
+		}
+		for sign, m := range map[string]string{`< "`: FirstOnly, `> "`: SecondOnly} {
+			if strings.HasPrefix(text, sign) {
+				r.Mark, r.Text = m, text[2:]
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
 
 // Compare compares two configurations of the base, or one with a .cf, with
 // /CompareCfg: the objects that differ, or with full each value too. It
@@ -64,10 +102,10 @@ var marks = []string{"***", "-->", "<--", "^"}
 // no report, and the Comparison is not Same.
 func (r *Runner) Compare(ctx context.Context, conn Conn, step, first, second string, full bool) (*Comparison, error) {
 	c := &Comparison{First: sideName(first), Second: sideName(second)}
-	dir := filepath.Join(os.TempDir(), "one-compare")
+	dir := filepath.Join(cmp.Or(r.TempDir, os.TempDir()), "one-compare")
 	if !r.Preview {
 		var err error
-		if dir, err = os.MkdirTemp("", "one-compare-"); err != nil {
+		if dir, err = os.MkdirTemp(r.TempDir, "one-compare-"); err != nil {
 			return nil, err
 		}
 		defer os.RemoveAll(dir) //nolint:errcheck // a temporary folder

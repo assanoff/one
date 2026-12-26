@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/config"
@@ -42,14 +43,14 @@ func fileBase(b *Base) error {
 // cluster: its admin, else its data user (a file base may have no users).
 func (s *Server) account(b *Base) (cluster.Auth, error) {
 	acc := b.Admin
-	if acc.User == "" {
+	if acc.User == nil {
 		acc = b.Data
 	}
 	pw, err := s.cfg.Secret(acc.Password)
 	if err != nil {
-		return cluster.Auth{}, fmt.Errorf("база %s, пользователь %s: %w", b.Name, acc.User, err)
+		return cluster.Auth{}, fmt.Errorf("база %s, пользователь %s: %w", b.Name, acc.name(), err)
 	}
-	return cluster.Auth{User: acc.User, Password: pw}, nil
+	return cluster.Auth{User: acc.name(), Password: pw}, nil
 }
 
 // infobase is the cluster and the name of b in it.
@@ -63,6 +64,57 @@ func (s *Server) infobase(ctx context.Context, b *Base) (*cluster.Client, string
 	}
 	id, err := c.Infobase(ctx, b.Ref)
 	return c, id, err
+}
+
+// lockWait is how long the Designer's start waits for the cluster to tell
+// of a lock.
+const lockWait = 10 * time.Second
+
+// permission is the code that lets the Designer into the base of op past a
+// lock of its sessions, "" when there is none. A lock without a code keeps
+// everyone out, the agent too. A cluster that does not answer is no refusal:
+// the Designer may get in all the same.
+func (s *Server) permission(ctx context.Context, op *Op, a cluster.Auth) (string, error) {
+	b := s.cfg.Bases[op.Base]
+	if b.File != "" {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
+	c, id, err := s.infobase(ctx, b)
+	var l *cluster.Infobase
+	if err == nil {
+		l, err = c.Info(ctx, id, a)
+	}
+	switch {
+	case err != nil:
+		say(op, "закрыт ли вход в %s, кластер не сказал, Конфигуратор идёт без кода разрешения: %s",
+			b.Name, firstLine(err.Error()))
+	case l.SessionsDeny && l.Code != "": // before its hours too: they may begin while op runs
+		return l.Code, nil
+	case l.Denies(time.Now()):
+		return "", config.Refused("вход в %s закрыт без кода разрешения: one cluster unlock -b %s%s или "+
+			"one cluster lock с --code", b.Name, b.Name, allowProd(b))
+	}
+	return "", nil
+}
+
+// leave closes the agent's own connections to the infobase of op: they
+// would stand in the way of F7 until limits.idle-close.
+func (s *Server) leave(ctx context.Context, op *Op) {
+	b := s.cfg.Bases[op.Base]
+	for _, n := range s.cfg.Names() {
+		x, st := s.cfg.Bases[n], s.pool.state(n)
+		same := strings.EqualFold(x.Ref, b.Ref) && strings.EqualFold(x.Server, b.Server)
+		if !same || !st.Open && !st.Busy { // one that opens now is Busy
+			continue
+		}
+		if err := s.pool.drop(ctx, n); err != nil {
+			say(op, "соединение агента с %s не закрыто: %v", n, err)
+			continue
+		}
+		say(op, "соединение агента с %s закрыто", n)
+	}
 }
 
 // clusterBases are the bases a request is about, by their names in the
@@ -207,27 +259,34 @@ func (s *Server) clusterSessions(w http.ResponseWriter, r *http.Request, u *User
 	return nil
 }
 
+// connectionsFor are the connections to the bases name stands for.
+func (s *Server) connectionsFor(ctx context.Context, u *User, name string) ([]cluster.Connection, error) {
+	out := []cluster.Connection{}
+	c, ibs, err := s.clusterBases(ctx, u, name)
+	if err != nil || len(ibs) == 0 {
+		return out, err
+	}
+	cs, err := c.Connections(ctx, one(ibs))
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range cs {
+		if n, ok := ibs[x.Infobase]; ok {
+			x.Base = n
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
 func (s *Server) clusterConnections(w http.ResponseWriter, r *http.Request, u *User) error {
 	name := r.URL.Query().Get("base")
 	noteCall(r).base = name
-	out := []cluster.Connection{}
-	c, ibs, err := s.clusterBases(r.Context(), u, name)
+	cs, err := s.connectionsFor(r.Context(), u, name)
 	if err != nil {
 		return err
 	}
-	if len(ibs) > 0 {
-		cs, err := c.Connections(r.Context(), one(ibs))
-		if err != nil {
-			return err
-		}
-		for _, x := range cs {
-			if n, ok := ibs[x.Infobase]; ok {
-				x.Base = n
-				out = append(out, x)
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"connections": out})
+	writeJSON(w, http.StatusOK, map[string]any{"connections": cs})
 	return nil
 }
 
@@ -308,12 +367,16 @@ func sessionLine(x cluster.Session) string {
 }
 
 // terminateOp ends the sessions of a base: named ones (even the cluster's
-// own), those of the applications, or all but the cluster's own.
+// own), those of the applications, or all but the cluster's own, the agent's
+// connection among them.
 func terminateOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error {
 	a := op.args.(termArgs)
 	c, ib, err := s.infobase(ctx, s.cfg.Bases[op.Base])
 	if err != nil {
 		return err
+	}
+	if len(a.ids)+len(a.apps) == 0 && !op.Preview {
+		s.leave(ctx, op)
 	}
 	ss, err := c.Sessions(ctx, ib)
 	if err != nil {
@@ -418,7 +481,8 @@ func describeLock(l cluster.Lock) string {
 }
 
 // lockOp keeps new sessions, and with jobs the scheduled jobs, out of a
-// base; the sessions there stay: terminate ends them.
+// base; the sessions there stay, but for the agent's own: terminate ends
+// them.
 func lockOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error {
 	l := op.args.(cluster.Lock)
 	b := s.cfg.Bases[op.Base]
@@ -437,6 +501,7 @@ func lockOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error {
 	if err := c.Lock(ctx, ib, a, l); err != nil {
 		return err
 	}
+	s.leave(ctx, op) // after the lock: a new one does not open then
 	return s.noteLock(ctx, c, ib, a, op, "вход запрещён")
 }
 

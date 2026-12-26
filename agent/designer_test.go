@@ -103,6 +103,7 @@ type fake1C struct {
 	fail     string   // the key whose run on the base fails,
 	says     string   // with this log
 	times    int      // so many times; 0: always
+	report   string   // where the last comparison wrote
 }
 
 func (f *fake1C) run(_ context.Context, _ string, args []string) error {
@@ -166,6 +167,7 @@ func (f *fake1C) run(_ context.Context, _ string, args []string) error {
 		if a != b {
 			report += "\t- ***Конфигурация.Магазин\r\n\t\t- ***Справочник.Товары\r\n"
 		}
+		f.report = arg("-ReportFile")
 		out, err := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().String(report)
 		return errors.Join(err, os.WriteFile(arg("-ReportFile"), []byte(out), 0o600))
 	}
@@ -185,6 +187,9 @@ func (ta *testAgent) runFake(t *testing.T, f *fake1C, name string, a args) (*Op,
 	}
 	r := ta.s.runner("1cv8.exe", time.Minute, op.log)
 	r.LogDir, r.Exec = t.TempDir(), f.run
+	if err := os.MkdirAll(r.TempDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	return op, kind.run(t.Context(), ta.s, op, r)
 }
 
@@ -332,6 +337,12 @@ func TestCompare(t *testing.T) {
 	} {
 		f := &fake1C{main: "v2", db: "v1"}
 		op, err := ta.runFake(t, f, "cfg.compare", tc.args)
+		if rel, rerr := filepath.Rel(ta.s.cfg.Path("work"), f.report); rerr != nil || !filepath.IsLocal(rel) {
+			t.Errorf("the report was made in %s, not in the agent's work", f.report)
+		}
+		if _, serr := os.Stat(f.report); !os.IsNotExist(serr) {
+			t.Errorf("the report stayed: %v", serr)
+		}
 		c, _ := op.Result.(*platform.Comparison)
 		if err != nil || c == nil || c.First != tc.first || c.Second != tc.second || c.Same != tc.same ||
 			(c.Report == "") != tc.same || f.main != "v2" {
@@ -381,6 +392,66 @@ const (
 	busyConn = "Ошибка разделенного доступа к информационной базе\r\nБаза данных заблокирована:\r\n" +
 		"компьютер: srv1, соединение : 0, начато: 26.12.2026 в 23:26:15, приложение: COM-соединение\r\n"
 )
+
+// TestLocked: past a lock the Designer goes by its permission code, which
+// shows nowhere; a lock without one refuses before the Designer starts, and
+// a silent cluster stops nothing.
+func TestLocked(t *testing.T) {
+	ta := newTestAgent(t)
+	ta.s.cfg.Bases["shop-test"] = &Base{Name: "shop-test", Ref: "shop", Server: "localhost", Role: config.RoleDev}
+	hour := func(n time.Duration) time.Time {
+		return time.Now().Add(n * time.Hour)
+	}
+	const code = "s3cret"
+	for _, tc := range []struct {
+		name string
+		lock cluster.Infobase
+		down bool
+		uc   bool   // the Designer gets the code
+		err  string // instead of a start
+	}{
+		{name: "open"},
+		{name: "a code left by an old lock", lock: cluster.Infobase{Code: code}},
+		{name: "locked", lock: cluster.Infobase{SessionsDeny: true, Code: code}, uc: true},
+		{name: "not yet", lock: cluster.Infobase{SessionsDeny: true, Code: code, From: hour(1)}, uc: true},
+		{name: "no code", lock: cluster.Infobase{SessionsDeny: true}, err: "вход в shop-test закрыт без кода разрешения"},
+		{name: "no code, now", lock: cluster.Infobase{SessionsDeny: true, From: hour(-1), To: hour(1)}, err: "one cluster unlock"},
+		{name: "no code, later", lock: cluster.Infobase{SessionsDeny: true, From: hour(1)}},
+		{name: "no code, over", lock: cluster.Infobase{SessionsDeny: true, To: hour(-1)}},
+		{name: "a silent cluster", lock: cluster.Infobase{SessionsDeny: true}, down: true},
+	} {
+		f := &fakeCluster{shop: tc.lock}
+		dial := f.dial
+		if tc.down {
+			dial = func(cluster.Options) (cluster.Admin, error) {
+				return nil, errors.New("кластер не отвечает")
+			}
+		}
+		ta.s.clusterClient = cluster.New(cluster.Options{Dial: dial})
+		var got []string
+		op := &Op{ID: "op_1", Op: "cfg.dump", Base: "shop-test", log: newOpLog(), args: platform.MainCfg}
+		r := ta.s.runner("1cv8.exe", time.Minute, op.log)
+		r.LogDir, r.Exec = t.TempDir(), func(_ context.Context, _ string, args []string) error {
+			got = args
+			return os.WriteFile(args[len(args)-1], nil, 0o600)
+		}
+		err := cfgDump(t.Context(), ta.s, op, r)
+		if tc.err != "" {
+			if !errors.Is(err, config.ErrRefused) || !strings.Contains(err.Error(), tc.err) || got != nil {
+				t.Errorf("%s: %v, started with %q", tc.name, err, got)
+			}
+			continue
+		}
+		if err != nil || slices.Contains(got, "/UC"+code) != tc.uc {
+			t.Errorf("%s: %v, started with %q", tc.name, err, got)
+		}
+		log, _, _ := op.log.from(0)
+		if s := string(log); strings.Contains(s, code) || strings.Contains(s, "/UC***") != tc.uc ||
+			strings.Contains(s, "кластер не отвечает") != tc.down {
+			t.Errorf("%s: the log is %s", tc.name, s)
+		}
+	}
+}
 
 func TestHolders(t *testing.T) {
 	ss, cs := holders(strings.ReplaceAll(busySession+busyConn, "\r\n", "\n"))

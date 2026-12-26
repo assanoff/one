@@ -65,7 +65,8 @@ func parseRun(s *Server, req OpRequest) (any, error) {
 // client wrote to its log is the result.
 func enterpriseRun(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	a := op.args.(runArgs)
-	conn, err := s.designerConn(s.cfg.Bases[op.Base])
+	b := s.cfg.Bases[op.Base]
+	acc, err := s.account(b)
 	if err != nil {
 		return err
 	}
@@ -84,7 +85,7 @@ func enterpriseRun(ctx context.Context, s *Server, op *Op, r *platform.Runner) e
 	}
 	r.Timeout, r.NoLog = a.timeout, true
 	say(op, "клиент 1С на %s, предел %s", op.Base, a.timeout)
-	res, err := r.Enterprise(ctx, conn, "enterprise-run", opts...)
+	res, err := r.Enterprise(ctx, connOf(b, acc), "enterprise-run", opts...)
 	if op.Preview {
 		return err
 	}

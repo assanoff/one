@@ -499,7 +499,7 @@ func readProcess(p *props) Process {
 	return Process{
 		ID: address(p, ""), Host: p.str("HostName"), Port: p.int("MainPort"), PID: p.int("PID"),
 		Running: p.int("Running") != 0, Use: use, Started: p.time("StartedAt"),
-		Memory: int64(p.num("MemorySize")), Connections: p.int("connections"),
+		Memory: int64(p.num("MemorySize")) << 10, Connections: p.int("connections"),
 		Performance: p.num("AvailablePerfomance"), AvgCallTime: p.num("AvgCallTime"),
 		AvgDBCallTime: p.num("AvgDBCallTime"),
 	}

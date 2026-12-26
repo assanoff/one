@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,6 +87,7 @@ bases:
 		{shop, []string{"push", "--merge", "Товары"}, ExitUsage},              // not an object's name
 		{shop, []string{"push", "--no-backup"}, ExitUsage},                    // the .cf before is always kept
 		{shop, []string{"push", "a", "b"}, ExitUsage},                         // one base
+		{shop, []string{"push", "--allow-prod", "--cf", "нет.cf"}, ExitNotFound},
 	} {
 		t.Chdir(tc.dir) // not -C: it would leave the test in the folder
 		if code, _, errOut := run(t, tc.args...); code != tc.code {
@@ -107,6 +109,10 @@ bases:
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := errors.Join(os.Mkdir(filepath.Join(h, "shop-one"), 0o755),
+		os.WriteFile(filepath.Join(h, "shop-one", "1Cv8.1CD"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("ONE_CONFIG", cfg)
 	t.Setenv("LOC_KEY", "one_x")
 	t.Chdir(h)
@@ -118,9 +124,11 @@ bases:
 		{[]string{"call", "-b", "shop-prod", "Модуль.Функция"}, ExitRefused},
 		{[]string{"cfg", "load", "-b", "shop-prod", "x.cf"}, ExitRefused},
 		{[]string{"cfg", "load", "-b", "shop-test", "нет.cf"}, ExitNotFound},
-		{[]string{"cfg", "load", "-b", "shop-test", "--update-db", "нет.cf"}, ExitRefused}, // F7 is a person's
-		{[]string{"cfg", "rollback", "-b", "shop-prod"}, ExitRefused},                      // prod without --allow-prod
-		{[]string{"cfg", "rollback"}, ExitUsage},                                           // the base is always named
+		{[]string{"base", "dump", "-b", "shop-prod", "--keep", "-o", "x.dt"}, ExitUsage},
+		{[]string{"base", "dump", "-b", filepath.Join(h, "shop-one"), "--keep"}, ExitUsage}, // not an agent's
+		{[]string{"cfg", "load", "-b", "shop-test", "--update-db", "нет.cf"}, ExitRefused},  // F7 is a person's
+		{[]string{"cfg", "rollback", "-b", "shop-prod"}, ExitRefused},                       // prod without --allow-prod
+		{[]string{"cfg", "rollback"}, ExitUsage},                                            // the base is always named
 		{[]string{"cfg", "compare", "-b", "shop-prod", "--with", "old"}, ExitUsage},
 		{[]string{"cfg", "compare", "-b", "shop-prod", "--with", "нет.cf"}, ExitNotFound},
 		{[]string{"exec", "-b", "shop-test", "нет.bsl"}, ExitNotFound},

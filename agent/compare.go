@@ -71,7 +71,7 @@ func cfgCompare(ctx context.Context, s *Server, op *Op, r *platform.Runner) erro
 	if a.upload != "" && !op.Preview {
 		defer os.Remove(a.upload) //nolint:errcheck // files\ shows what stayed
 	}
-	conn, err := s.designerConn(s.cfg.Bases[op.Base])
+	conn, err := s.designerConn(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ type RollbackResult struct {
 // changes nobody has accepted go, after they are shown and the main
 // configuration is saved into the agent's files.
 func cfgRollback(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
-	conn, err := s.designerConn(s.cfg.Bases[op.Base])
+	conn, err := s.designerConn(ctx, op)
 	if err != nil {
 		return err
 	}

@@ -230,9 +230,9 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 		Short: "Завершает сеансы базы: по номерам, по приложениям или все, кроме служебных",
 		Long: `Сеансы завершает агент: перечитывает список, завершает каждый, и так до трёх
 раундов; кто остался – в отчёте, и тогда код 1. Без номеров и --app – все
-сеансы базы, кроме служебных (консоль кластера, планировщик, отладчик);
-для этого нужно подтверждение или --yes. Номер – из session list. На рабочей
-базе – только с --allow-prod.`,
+сеансы базы, кроме служебных (консоль кластера, планировщик, отладчик), и
+соединение самого агента; для этого нужно подтверждение или --yes. Номер – из
+session list. На рабочей базе – только с --allow-prod.`,
 		Example: `  one cluster session kill -b shop-test 12 15
   one cluster session kill -b shop-prod --allow-prod --app BackgroundJob
   one cluster session kill -b shop-prod --allow-prod --message "Обновление до 23:00" --yes`,
@@ -294,10 +294,12 @@ func newClusterLockCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "lock -b <база>",
 		Short: "Запрещает новые сеансы базы (и регламентные задания с --jobs)",
-		Long: `Открытые сеансы остаются: завершить их – one cluster session kill. С кодом
-разрешения войти можно, указав его (/UC<код> в строке запуска); без кода не
-войдёт никто, снять запрет – one cluster unlock. Время – 2026-12-19T22:00.
-На рабочей базе – только с --allow-prod.`,
+		Long: `Открытые сеансы остаются: завершить их – one cluster session kill; своё
+соединение с базой агент закрывает сам. С кодом разрешения войти можно, указав
+его (/UC<код> в строке запуска); так же входит и Конфигуратор агента – one push,
+one cfg, one base dump. Без кода не войдёт никто, агент тоже, снять запрет –
+one cluster unlock. Время – 2026-12-19T22:00. На рабочей базе – только с
+--allow-prod.`,
 		Example: `  one cluster lock -b shop-test --message "Обновление до 23:00" --code upd --jobs
   one cluster lock -b shop-prod --allow-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00
   one cluster lock -b shop-prod --allow-prod -n   что будет сделано`,

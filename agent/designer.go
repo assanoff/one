@@ -132,7 +132,7 @@ func contains(keys []string, opt string) bool {
 // runner starts the platform for the agent, with its log going to out.
 func (s *Server) runner(exe string, timeout time.Duration, out io.Writer) *platform.Runner {
 	return &platform.Runner{
-		Exe: exe, LogDir: s.cfg.Path("logs"), Timeout: timeout, Out: out, LogFileHint: true,
-		Check: s.mayStart,
+		Exe: exe, LogDir: s.cfg.Path("logs"), TempDir: s.cfg.Path("work"), Timeout: timeout, Out: out,
+		LogFileHint: true, Check: s.mayStart,
 	}
 }

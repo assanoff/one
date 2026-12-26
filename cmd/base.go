@@ -223,15 +223,23 @@ dev (X-one) или scratch – копии данных и рабочие не у
 
 func newBaseDumpCmd(a *app) *cobra.Command {
 	var base, out string
+	var keep bool
 	c := &cobra.Command{
 		Use:   "dump",
-		Short: "Выгрузка файловой базы в .dt",
+		Short: "Выгрузка базы в .dt: файловой – здесь, серверной – через агента",
 		Long: `Выгружает базу в файл .dt (/DumpIB). Без -b – копия с данными X
 проекта, если она есть, иначе X-one; без -o – файл <база>-<дата>-<время>.dt
-в текущем каталоге. База с agent: в настройках
-выгружается на своём сервере агентом (право act, на проде – prod-act), .dt
-скачивается; файловая база агента должна быть закрыта.`,
+в текущем каталоге.
+
+Базу с agent: в настройках выгружает агент на своём сервере (право act, на
+проде – prod-act). Сеансов в ней быть не должно: иначе отказ с их списком.
+Файл .dt пишется в files\ каталога агента и скачивается сюда. С --keep он не
+скачивается, печатается его имя на агенте: копия перед обновлением рабочей базы
+нужна на сервере, а размером она в десятки гигабайт. На агенте файл остаётся и
+после скачивания – пока его не удалят (страница агента «Файлы», DELETE
+/v1/files/<имя>) или пока не выйдет срок limits.keep-files в agent.yaml.`,
 		Example: `  one base dump -b shop-one -o C:\Temp\shop-one.dt
+  one base dump -b shop-prod --keep      копия перед F7, остаётся на сервере
   one base dump -b shop -n`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -243,6 +251,12 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 				}
 			}
 			a.standsIn(c, b)
+			if keep {
+				if !viaAgent {
+					return wrongCall(c, "--keep – только для базы через агента, а %s – здесь: файл задаёт -o", b.Name)
+				}
+				return a.dumpKept(c, b)
+			}
 			if out == "" {
 				out = fmt.Sprintf("%s-%s.dt", b.Name, time.Now().Format("20060102-150405"))
 			}
@@ -258,6 +272,8 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 	}
 	baseFlag(c, &base)
 	c.Flags().StringVarP(&out, "output", "o", "", "файл .dt (по умолчанию <база>-<дата>-<время>.dt)")
+	c.Flags().BoolVar(&keep, "keep", false, "база через агента: оставить .dt на сервере, не скачивать")
+	exclusive(c, "output", "keep")
 	return c
 }
 
@@ -396,6 +412,27 @@ func (a *app) dump(c *cobra.Command, b *config.Base, viaAgent bool, file string)
 		return err
 	}
 	return ib.Dump(c.Context(), r, cn, file)
+}
+
+// dumpKept has the agent of b save the base as a .dt and leaves it there.
+func (a *app) dumpKept(c *cobra.Command, b *config.Base) error {
+	cl, err := agentClient(b.Agent)
+	if err != nil {
+		return err
+	}
+	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: "base.dump"})
+	if err != nil || a.preview {
+		return err
+	}
+	if len(done.Files) == 0 {
+		return fmt.Errorf("агент %s: выгрузка %s без файла", b.Agent.Name, b.Name)
+	}
+	say(a, c, "файл остался на агенте %s", b.Agent.Name)
+	if a.json {
+		return printJSON(c, map[string]string{"dt": done.Files[0], "agent": b.Agent.Name})
+	}
+	_, err = fmt.Fprintln(c.OutOrStdout(), done.Files[0])
+	return err
 }
 
 // say reports a step on standard error, unless -q.

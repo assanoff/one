@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -262,6 +263,7 @@ func remoteIP(r *http.Request) netip.Addr {
 // call is what the audit learns of a request as it runs.
 type call struct {
 	base, op, detail string
+	err              string // of a page that answers with the error in itself
 }
 
 type callKey struct{}
@@ -272,6 +274,12 @@ func noteCall(r *http.Request) *call {
 		return &call{}
 	}
 	return c
+}
+
+// polled are the addresses a monitor or an open page asks again and again.
+var polled = map[string]bool{
+	"/healthz": true, "/metrics": true,
+	"/ui/ops/list": true, "/ui/ops/{id}/state": true, "/ui/ops/{id}/line": true, "/ui/ops/{id}/log": true,
 }
 
 // endpoint wraps a handler: the key and the right, the audit line, the
@@ -317,10 +325,11 @@ func (s *Server) endpoint(rt route) http.Handler {
 				rec.Error = e.msg
 			}
 		}
+		rec.Error = cmp.Or(rec.Error, c.err)
 		rec.Status, rec.MS = sw.status, time.Since(start).Milliseconds()
 		s.metrics.count(sw.status)
-		if rt.path == "/healthz" || rt.path == "/metrics" {
-			return // polled every few seconds: not worth a line each
+		if polled[rt.path] && rec.Status < http.StatusBadRequest {
+			return // every few seconds: not worth a line each
 		}
 		if aerr := s.audit.Add(rec); aerr != nil {
 			s.log.Error("audit", "err", aerr)
@@ -452,11 +461,20 @@ func (s *Server) baseInfo(b *Base, files []FileInfo) BaseInfo {
 	}
 	for i := range files {
 		f := &files[i]
-		if f.Base == b.Name && strings.HasSuffix(f.Name, ".cf") && (bi.Cf == nil || f.Modified.After(bi.Cf.Modified)) {
+		if f.Base == b.Name && dumpedCf(f) && (bi.Cf == nil || f.Modified.After(bi.Cf.Modified)) {
 			bi.Cf = f
 		}
 	}
 	return bi
+}
+
+// dumped is how the name of a .cf goes on after the base in what the agent
+// dumped: the time. A .cf uploaded says what it is for: push, load.
+var dumped = regexp.MustCompile(`^-\d{8}-\d{6}`)
+
+// dumpedCf reports whether f is a .cf dumped from its base, not uploaded.
+func dumpedCf(f *FileInfo) bool {
+	return uploadOp(f.Name) == "push" && dumped.MatchString(strings.TrimPrefix(f.Name, f.Base))
 }
 
 func (s *Server) listBases(w http.ResponseWriter, _ *http.Request, u *User) error {

@@ -73,6 +73,17 @@ func TestConnServer(t *testing.T) {
 	}
 }
 
+// TestConnUC: the permission code of a lock goes to 1cv8 and shows nowhere.
+func TestConnUC(t *testing.T) {
+	args := Conn{Server: "srv", Ref: "shop", User: "admin", UC: "c0de 1"}.args()
+	if want := []string{"/S", `srv\shop`, "/UCc0de 1", "/N", "admin"}; !slices.Equal(args, want) {
+		t.Errorf("args = %q, want %q", args, want)
+	}
+	if got := render("1cv8.exe", args, ""); got != `1cv8.exe /S srv\shop /UC*** /N admin` {
+		t.Errorf("render = %s", got)
+	}
+}
+
 func TestPickDesigner(t *testing.T) {
 	root := t.TempDir()
 	for _, v := range []string{"8.3.25.1336", "8.3.27.2342"} {

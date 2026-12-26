@@ -125,6 +125,23 @@ func (p *pool) hold(ctx context.Context, name, why string) (release func(), err 
 	return release, nil
 }
 
+// drop closes the agent's connection to the base, if it has one, after the
+// call that runs; the next call opens it again.
+func (p *pool) drop(ctx context.Context, name string) error {
+	p.mu.Lock()
+	_, ok := p.conns[name]
+	p.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	release, err := p.hold(ctx, name, "агент закрывает своё соединение")
+	if err != nil {
+		return err
+	}
+	release()
+	return nil
+}
+
 // close closes every connection: the sessions end, the licenses go back.
 func (p *pool) close() error {
 	p.mu.Lock()
@@ -139,7 +156,7 @@ func (p *pool) close() error {
 
 // ConnState is what the agent knows of a base's connection.
 type ConnState struct {
-	Open    bool      `json:"open"` // a call in the last idle-close: the session is likely there
+	Open    bool      `json:"open"` // the agent has a session in the base
 	Busy    bool      `json:"busy"`
 	Waiting int       `json:"waiting"`
 	Calls   int       `json:"calls"`
@@ -156,10 +173,9 @@ func (p *pool) state(name string) ConnState {
 	}
 	bc.mu.Lock()
 	defer bc.mu.Unlock()
-	busy := len(bc.turn) > 0 && bc.held == ""
 	return ConnState{
-		Open: busy || bc.held == "" && !bc.last.IsZero() && time.Since(bc.last) < p.cfg.Limits.IdleClose,
-		Busy: busy, Waiting: bc.waiting, Calls: bc.calls, Last: bc.last, Held: bc.held,
+		Open: bc.conn.Open(), Busy: len(bc.turn) > 0 && bc.held == "",
+		Waiting: bc.waiting, Calls: bc.calls, Last: bc.last, Held: bc.held,
 	}
 }
 

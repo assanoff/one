@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/fileflow"
 
 	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
@@ -71,6 +72,9 @@ func newPushCmd(a *app) *cobra.Command {
 				if _, err := objectDir(o); err != nil {
 					return usageError{err}
 				}
+			}
+			if cf != "" && !fileflow.Exists(cf) {
+				return config.NotFound("нет файла %s", cf)
 			}
 			cp, err := a.cfg.FindProject(".")
 			if err != nil {

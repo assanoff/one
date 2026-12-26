@@ -24,6 +24,7 @@ type Conn struct {
 	Ref      string // and a base in it
 	User     string
 	Password string
+	UC       string // the permission code that lets in past a lock of sessions
 }
 
 // args are the connection options of 1cv8; the password, if any, is the
@@ -34,6 +35,9 @@ func (c Conn) args() []string {
 		a = append(a, "/F", c.File)
 	} else {
 		a = append(a, "/S", c.Server+`\`+c.Ref)
+	}
+	if c.UC != "" {
+		a = append(a, "/UC"+c.UC)
 	}
 	if c.User != "" {
 		a = append(a, "/N", c.User)
@@ -52,6 +56,7 @@ type Runner struct {
 	Verbose bool          // print the whole log, noise included
 	Quiet   bool          // print a log only when the run failed
 	Timeout time.Duration // one run; 0 = no limit
+	TempDir string        // where a run keeps its scratch files; "" = the system's
 	Out     io.Writer     // progress and logs; nil = discard
 
 	// LogFileHint names the log file in the line about the noise hidden,
@@ -283,13 +288,16 @@ func (r *Runner) say(format string, args ...any) {
 }
 
 // render is a command line as a person would type it, with the password
-// replaced by ***.
+// and the permission code replaced by ***.
 func render(exe string, args []string, secret string) string {
 	parts := make([]string, 0, 1+len(args))
 	parts = append(parts, quote(exe))
 	for i, a := range args {
 		if secret != "" && a == secret && i > 0 && args[i-1] == "/P" {
 			a = "***"
+		}
+		if strings.HasPrefix(a, "/UC") {
+			a = "/UC***"
 		}
 		parts = append(parts, quote(a))
 	}

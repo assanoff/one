@@ -1,29 +1,71 @@
-:root { color-scheme: light dark; --muted: #777; --line: #8884; --accent: #2a6fdb; }
+:root { color-scheme: light dark; --muted: #777; --line: #8884; --accent: #2a6fdb; --bad: #d33; --good: #2a8f3a; --soft: #8881; }
+@media (prefers-color-scheme: dark) { :root { --muted: #999; --accent: #6ea3ff; --bad: #ff6b6b; --good: #5cc46c; } }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.45 system-ui, sans-serif; }
-header { display: flex; gap: 1.5em; align-items: center; padding: .6em 1.2em; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-nav { display: flex; gap: 1em; flex-wrap: wrap; }
+a { color: var(--accent); }
+header { display: flex; gap: .4em 1.5em; align-items: center; padding: .6em 1.2em; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+nav { display: flex; gap: .2em 1em; flex-wrap: wrap; }
 nav a { text-decoration: none; color: inherit; padding: .2em 0; }
 nav a.on { border-bottom: 2px solid var(--accent); }
 .me { margin-left: auto; color: var(--muted); }
 main { padding: 1em 1.2em; max-width: 1400px; }
 h1 { font-size: 1.3em; margin: .2em 0 .8em; }
+h2 { font-size: 1.1em; margin: 1.6em 0 .5em; }
+p { margin: .5em 0; }
 table { border-collapse: collapse; margin: .5em 0 1em; }
 th, td { text-align: left; padding: .3em .7em; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; white-space: nowrap; }
 table.kv th { color: var(--muted); font-weight: normal; }
 .muted { color: var(--muted); }
-.err { color: #d33; }
+.err { color: var(--bad); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nowrap, td a[href^="/v1/files/"] { white-space: nowrap; }
+.st { font-weight: 600; }
 .st-running, .st-queued { color: var(--accent); }
-.st-done { color: #2a2; }
-.st-failed { color: #d33; }
+.st-done { color: var(--good); }
+.st-failed { color: var(--bad); }
 .st-canceled { color: var(--muted); }
 pre, code, textarea { font: 13px/1.4 ui-monospace, Consolas, monospace; }
-pre.log { border: 1px solid var(--line); padding: .7em; max-height: 70vh; overflow: auto; white-space: pre-wrap; }
+code { overflow-wrap: anywhere; }
+pre.log { border: 1px solid var(--line); padding: .7em; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 details { margin: 1em 0; }
-details pre { border-left: 3px solid var(--line); padding-left: .7em; white-space: pre-wrap; }
-textarea { width: 100%; display: block; margin: .5em 0; }
+summary { cursor: pointer; color: var(--muted); }
+details pre { border-left: 3px solid var(--line); padding-left: .7em; white-space: pre-wrap; overflow-wrap: anywhere; }
 form { margin: 0; }
+input, select, textarea, button { font-size: inherit; }
+input:not([type=checkbox]), select, button { padding: .3em .55em; }
+input[type=file] { padding-left: 0; max-width: 100%; }
+textarea { width: 100%; display: block; margin: .4em 0; }
 button { cursor: pointer; }
+button.main { font-weight: 600; }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-align: left; }
+.actions, .row { display: flex; flex-wrap: wrap; gap: .5em .8em; align-items: center; margin: .5em 0; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: .8em 1em; margin: 0 0 1em; max-width: 60em; }
+.card h2 { margin: 0 0 .3em; }
+.card > :first-child { margin-top: 0; }
+.card > :last-child { margin-bottom: 0; }
+.said:empty { display: none; }
+.tag { font-size: 12px; font-weight: normal; border: 1px solid var(--line); border-radius: 1em; padding: .1em .7em; color: var(--muted); white-space: nowrap; }
+.tag.prod { color: var(--bad); border-color: currentColor; }
 .scroll { overflow: auto; max-height: 75vh; }
 form.login { max-width: 420px; margin: 12vh auto; display: flex; flex-direction: column; gap: .8em; }
 form.login input { padding: .5em; font-size: 1em; }
+
+/* A comparison: a line a row, its mark first. */
+.diff { --step: 1.2em; list-style: none; margin: .5em 0 1em; padding: .6em .8em; border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 70vh; font: 13px/1.6 ui-monospace, Consolas, monospace; }
+.diff li { display: flex; gap: .5em; padding-left: 0; }
+.diff .sign { flex: none; width: 1.1em; text-align: center; font-weight: 700; }
+.diff .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff .plain { color: var(--muted); }
+.new .sign, .new .text, .sign.new { color: var(--good); }
+.gone .sign, .gone .text, .sign.gone { color: var(--bad); }
+.changed .sign, .sign.changed { color: var(--accent); }
+.diff .d1 { padding-left: calc(1 * var(--step)); } .diff .d2 { padding-left: calc(2 * var(--step)); } .diff .d3 { padding-left: calc(3 * var(--step)); }
+.diff .d4 { padding-left: calc(4 * var(--step)); } .diff .d5 { padding-left: calc(5 * var(--step)); } .diff .d6 { padding-left: calc(6 * var(--step)); }
+.diff .d7 { padding-left: calc(7 * var(--step)); } .diff .d8 { padding-left: calc(8 * var(--step)); } .diff .d9 { padding-left: calc(9 * var(--step)); }
+
+@media (max-width: 600px) {
+  header, main { padding-left: .8em; padding-right: .8em; }
+  .me { margin-left: 0; }
+  th, td { padding: .3em .45em; }
+  .diff { --step: .7em; }
+}

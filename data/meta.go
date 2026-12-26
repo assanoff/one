@@ -75,6 +75,16 @@ func Folder(kind string) string {
 	return kind + "s"
 }
 
+// KindsRu are the kinds of metadata Metadata lists, by their Russian names.
+func KindsRu() []string {
+	names := make([]string, len(kinds))
+	for i, k := range kinds {
+		names[i] = k.ru
+	}
+	slices.Sort(names)
+	return names
+}
+
 // Kinds are the kinds of metadata Metadata lists, by the platform's names.
 func Kinds() []string {
 	names := make([]string, len(kinds))

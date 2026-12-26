@@ -333,8 +333,10 @@ func (s *Server) runOp(ctx context.Context, op *Op, kind opKind) error {
 	}
 	r := s.runner(p.Designer(), 2*time.Hour, op.log)
 	r.Preview = op.Preview
-	if err := os.MkdirAll(r.LogDir, 0o700); err != nil {
-		return err
+	for _, dir := range []string{r.LogDir, r.TempDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	return kind.run(ctx, s, op, r)
 }
@@ -359,7 +361,7 @@ func parseDump(_ *Server, req OpRequest) (any, error) {
 
 // cfgDump saves a configuration of the base into the agent's files.
 func cfgDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
-	conn, err := s.designerConn(s.cfg.Bases[op.Base])
+	conn, err := s.designerConn(ctx, op)
 	if err != nil {
 		return err
 	}

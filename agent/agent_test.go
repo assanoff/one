@@ -5,6 +5,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -110,11 +112,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("Names = %s", got)
 	}
 	prod, dev := cfg.Bases["shop-prod"], cfg.Bases["shop-one"]
-	if prod.Server != "localhost" || prod.Data.User != "ro" {
-		t.Errorf("prod defaults: server %q, data user %q", prod.Server, prod.Data.User)
+	if prod.Server != "localhost" || prod.Data.name() != "ro" {
+		t.Errorf("prod defaults: server %q, data user %q", prod.Server, prod.Data.name())
 	}
-	if dev.Data.User != "" {
-		t.Errorf("a file base got data user %q: it may have no users", dev.Data.User)
+	if dev.Data.User != nil {
+		t.Errorf("a file base got data user %q: it may have no users", dev.Data.name())
 	}
 	if l := cfg.Limits; l.Rows != 1000 || l.Timeout != time.Minute || l.IdleClose != 5*time.Minute {
 		t.Errorf("limits = %+v", l)
@@ -145,6 +147,35 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if _, err := LoadConfig(t.TempDir()); !errors.Is(err, config.ErrNotFound) {
 		t.Errorf("LoadConfig of an empty folder = %v, want NotFound", err)
+	}
+}
+
+// TestNoUser: user: "" is a base without users, a user left out is ro's, and
+// the admin's stands before the data's even when empty.
+func TestNoUser(t *testing.T) {
+	for _, tc := range []struct{ yaml, data, admin string }{
+		{`{ref: shop}`, `Srvr="localhost";Ref="shop";Usr="ro";`, "ro"},
+		{`{ref: shop, data: {user: }}`, `Srvr="localhost";Ref="shop";Usr="ro";`, "ro"},
+		{`{ref: shop, data: {user: ""}}`, `Srvr="localhost";Ref="shop";`, ""},
+		{`{ref: shop, admin: {user: ""}}`, `Srvr="localhost";Ref="shop";Usr="ro";`, ""},
+		{`{ref: shop, data: {user: ""}, admin: {user: Админ}}`, `Srvr="localhost";Ref="shop";`, "Админ"},
+		{`{file: shop}`, `File="shop";`, ""},
+	} {
+		dir := t.TempDir()
+		text := "allow-from: [127.0.0.1]\nbases:\n  shop: " + tc.yaml + "\n"
+		if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := cfg.Bases["shop"]
+		cs, err := cfg.connection(b)
+		a, aerr := New(cfg, "test", nil).account(b)
+		if cs != tc.data || a.User != tc.admin || err != nil || aerr != nil {
+			t.Errorf("%s: data %s, admin %q, %v, %v", tc.yaml, cs, a.User, err, aerr)
+		}
 	}
 }
 
@@ -873,11 +904,21 @@ func TestCluster(t *testing.T) {
 	if !slices.Equal(f.messages, []string{"Обновление"}) {
 		t.Errorf("the messages of terminated sessions = %q", f.messages)
 	}
+	// All of the sessions are the agent's own too: it closes its connection
+	// itself, once the call that runs has ended.
+	own := ta.busy(t, "shop-prod")
 	if op := run(`{"op": "cluster.session.terminate", "base": "shop-prod"}`); op.State != StateDone || !slices.Equal(ended(op), []int{1}) || f.gone[4] {
 		t.Errorf("terminate all: %s %v, the console gone: %v", op.State, ended(op), f.gone[4])
 	}
 
+	if own() {
+		t.Error("terminate all left the agent's connection open")
+	}
+	own = ta.busy(t, "shop-prod")
 	op := run(`{"op": "cluster.lock", "base": "shop-prod", "args": {"message": "Обновление", "code": "c1", "jobs": true, "from": "2026-12-19T22:00"}}`)
+	if own() {
+		t.Error("the lock left the agent's connection open")
+	}
 	var l cluster.Infobase
 	if err := op.Decode(&l); err != nil || op.State != StateDone || !l.SessionsDeny || !l.CodeSet {
 		t.Errorf("lock: %s %+v %v", op.State, l, err)
@@ -1039,6 +1080,32 @@ func TestOpFailure(t *testing.T) {
 	err := (&Op{State: StateCanceled}).Failure("агент a: push b")
 	if err == nil || err.Error() != "агент a: push b: canceled" || errors.Is(err, config.ErrRefused) {
 		t.Errorf("a cancelled op = %v", err)
+	}
+}
+
+// busy has a call run on the base's connection until something waits for
+// its end; the func it returns tells whether that connection is still the
+// agent's. How long an operation takes to get there depends on the load, so
+// the call looks for the one who waits and does not count the time.
+func (ta *testAgent) busy(t *testing.T, name string) func() bool {
+	t.Helper()
+	bc, err := ta.s.pool.get(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bc.turn <- struct{}{}
+	conn := bc.conn
+	go func() {
+		stacks := make([]byte, 1<<20)
+		for !bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("(*pool).turn(")) && t.Context().Err() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		<-bc.turn
+	}()
+	return func() bool {
+		bc.mu.Lock()
+		defer bc.mu.Unlock()
+		return bc.conn == conn
 	}
 }
 

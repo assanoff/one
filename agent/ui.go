@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -17,21 +18,28 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/data"
 )
 
-//go:embed ui/pages.html ui/style.css ui/htmx.min.js
+//go:embed ui/pages.html ui/style.css ui/app.js ui/htmx.min.js
 var uiFiles embed.FS
 
 var pages = template.Must(template.New("").Funcs(template.FuncMap{
-	"join":    strings.Join,
-	"fmtTime": fmtTime,
-	"fmtSize": fmtSize,
-	"cell":    cell,
-	"opState": newOpState,
+	"join":      strings.Join,
+	"fmtTime":   fmtTime,
+	"fmtSize":   fmtSize,
+	"cell":      cell,
+	"state":     stateWord,
+	"role":      roleWord,
+	"kinds":     data.KindsRu,
+	"form":      newForm,
+	"fields":    newFieldsView,
+	"sign":      markSign,
+	"markClass": markClass,
+	"indent":    indent,
 }).ParseFS(uiFiles, "ui/pages.html"))
 
 func fmtTime(t time.Time) string {
@@ -71,45 +79,23 @@ func cell(v any) string {
 // page is what every page template gets.
 type page struct {
 	Title, Page, Host, Addr string
+	Assets                  string // of what version the scripts and styles are
 	User                    *User
 	CSRF                    string
 	Curl                    string // curl's flags: the key and the pinned certificate
 	Fingerprint             string
 	Info                    Info
-	CanRead, CanAct         bool
-	CanCancel               bool // the operation of the page
+	CanAct                  bool
 	Rows                    int
 	Bad                     bool
-	Bases                   []BaseInfo
+	Bases                   []baseView
+	Base                    baseView // of its own page
 	Ops                     []Op
-	Op                      Op
+	Op                      opView
 	Files                   []FileInfo
+	Keep                    string // how long files are kept, "" for good
 	Audit                   []Record
 	Cluster                 *clusterView
-}
-
-// clusterView is the cluster page: a server base, its sessions and lock,
-// the working processes.
-type clusterView struct {
-	Base      string
-	Bases     []string // the server bases the key sees
-	Sessions  []cluster.Session
-	Processes []cluster.Process
-	Lock      *cluster.Infobase
-	Err       string
-	LockErr   string
-	CanManage bool // act on this base, and prod-act if it is prod
-	AllowProd string
-}
-
-// opState is the state fragment of an operation's page.
-type opState struct {
-	Op        Op
-	CanCancel bool
-}
-
-func newOpState(op Op, can bool) opState {
-	return opState{Op: op, CanCancel: can}
 }
 
 // uiRoutes adds the pages. They take the session cookie; without one they
@@ -124,15 +110,20 @@ func (s *Server) uiRoutes(mux *http.ServeMux) {
 	for path, f := range map[string]func(http.ResponseWriter, *http.Request, *User, page){
 		"GET /{$}":               s.uiOverview,
 		"GET /ui/bases":          s.uiBases,
+		"GET /ui/bases/{base}":   s.uiBase,
 		"GET /ui/cluster":        s.uiCluster,
+		"GET /ui/cluster/state":  s.uiClusterState,
 		"GET /ui/ops":            s.uiOps,
 		"GET /ui/ops/list":       s.uiOpsList,
 		"GET /ui/ops/{id}":       s.uiOp,
 		"GET /ui/ops/{id}/log":   s.uiOpLog,
 		"GET /ui/ops/{id}/state": s.uiOpState,
+		"GET /ui/ops/{id}/line":  s.uiOpLine,
 		"POST /ui/ops":           s.uiStartOp,
 		"GET /ui/query":          s.uiQueryPage,
 		"POST /ui/query":         s.uiQuery,
+		"GET /ui/metadata":       s.uiMetadata,
+		"GET /ui/describe":       s.uiDescribe,
 		"GET /ui/files":          s.uiFiles,
 		"GET /ui/audit":          s.uiAudit,
 	} {
@@ -146,6 +137,17 @@ func (s *Server) uiRoutes(mux *http.ServeMux) {
 		}))
 	}
 }
+
+// assets names the scripts and styles by what is in them: a browser keeps
+// them for a day, and a new one.exe must not meet the old ones there.
+var assets = sync.OnceValue(func() string {
+	h := sha256.New()
+	for _, name := range []string{"style.css", "app.js"} {
+		b, _ := uiFiles.ReadFile("ui/" + name)
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:10]
+})
 
 // static serves the UI's own files.
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +171,7 @@ func (s *Server) page(r *http.Request, u *User, title, name string) page {
 	host, _ := os.Hostname()
 	fp, pin := s.cert()
 	p := page{
-		Title: title, Page: name, Host: host, Addr: r.Host, User: u, Rows: s.cfg.Limits.Rows,
+		Title: title, Page: name, Host: host, Addr: r.Host, User: u, Rows: s.cfg.Limits.Rows, Assets: assets(),
 		Fingerprint: fp, Curl: `-sk --pinnedpubkey "sha256//` + pin + `" -H "Authorization: Bearer $ONE_KEY"`,
 	}
 	if sess := s.sessions.get(r); sess != nil {
@@ -177,7 +179,7 @@ func (s *Server) page(r *http.Request, u *User, title, name string) page {
 	}
 	if u != nil {
 		p.Info = s.infoFor(u, host)
-		p.CanRead, p.CanAct = u.Can(ScopeRead), u.Can(ScopeAct)
+		p.CanAct = u.Can(ScopeAct)
 	}
 	return p
 }
@@ -198,18 +200,36 @@ func certPins(certFile string) (fp, pin string) {
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, p any) {
+	s.renderAs(w, http.StatusOK, name, p)
+}
+
+// stopPolling is the status that has htmx swap an answer and poll no more.
+const stopPolling = 286
+
+func (s *Server) renderAs(w http.ResponseWriter, status int, name string, p any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
 	if err := pages.ExecuteTemplate(w, name, p); err != nil {
 		s.log.Error("ui", "template", name, "err", err)
 	}
 }
 
-// uiError answers a fragment with the error in place of the result.
-func (s *Server) uiError(w http.ResponseWriter, err error) {
-	s.render(w, "op-started", map[string]any{"Err": asAPI(err).msg})
+// uiError answers with the error in place of the result; the audit has it.
+func (s *Server) uiError(w http.ResponseWriter, r *http.Request, err error) {
+	e := asAPI(err)
+	noteCall(r).err = e.msg
+	s.renderAs(w, e.status, "error", e.msg)
+}
+
+// notFound is the page for an address that has nothing for this key.
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request, p page, err error) {
+	e := asAPI(err)
+	noteCall(r).err = e.msg
+	p.Title = e.msg
+	s.renderAs(w, e.status, "not-found", p)
 }
 
 func (s *Server) uiOverview(w http.ResponseWriter, _ *http.Request, _ *User, p page) {
@@ -220,44 +240,43 @@ func (s *Server) uiOverview(w http.ResponseWriter, _ *http.Request, _ *User, p p
 func (s *Server) uiBases(w http.ResponseWriter, _ *http.Request, u *User, p page) {
 	p.Title, p.Page = "Базы", "bases"
 	files, _ := s.files()
-	p.Bases = s.visibleBases(u, files)
+	for _, n := range s.cfg.Names() {
+		if u.Sees(n) {
+			p.Bases = append(p.Bases, s.baseView(u, n, files))
+		}
+	}
 	s.render(w, "bases", p)
+}
+
+func (s *Server) uiBase(w http.ResponseWriter, r *http.Request, u *User, p page) {
+	b, err := s.base(u, r.PathValue("base"))
+	if err != nil {
+		s.notFound(w, r, p, err)
+		return
+	}
+	p.Title, p.Page = b.Name, "bases"
+	files, _ := s.files()
+	p.Base = s.baseView(u, b.Name, files)
+	for _, f := range files {
+		if f.Base == b.Name {
+			p.Files = append(p.Files, f)
+		}
+	}
+	s.render(w, "base", p)
 }
 
 func (s *Server) uiCluster(w http.ResponseWriter, r *http.Request, u *User, p page) {
 	p.Title, p.Page = "Кластер", "cluster"
-	v := &clusterView{}
-	p.Cluster = v
-	for _, n := range s.cfg.Names() {
-		if s.cfg.Bases[n].Ref != "" && u.Sees(n) {
-			v.Bases = append(v.Bases, n)
-		}
-	}
-	if len(v.Bases) == 0 {
-		s.render(w, "cluster", p)
-		return
-	}
-	v.Base = r.URL.Query().Get("base")
-	if !slices.Contains(v.Bases, v.Base) {
-		v.Base = v.Bases[0]
-	}
-	b := s.cfg.Bases[v.Base]
-	v.AllowProd = allowProd(b)
-	v.CanManage = s.mayRun(u, opKinds["cluster.lock"], OpRequest{Op: "cluster.lock"}, b) == nil
-	ctx := r.Context()
-	var err error
-	if v.Sessions, err = s.sessionsFor(ctx, u, v.Base, nil, false); err != nil {
-		v.Err = asAPI(err).msg
-		s.render(w, "cluster", p)
-		return
-	}
-	if v.Lock, err = s.lockState(ctx, u, v.Base); err != nil {
-		v.LockErr = asAPI(err).msg
-	}
-	if c, err := s.cluster(); err == nil {
-		v.Processes, _ = c.Processes(ctx)
-	}
+	p.Cluster = s.clusterFor(u, r.URL.Query().Get("base"))
+	p.Cluster.read(r.Context(), s, u)
 	s.render(w, "cluster", p)
+}
+
+// uiClusterState is the part of the cluster page an operation changes.
+func (s *Server) uiClusterState(w http.ResponseWriter, r *http.Request, u *User, _ page) {
+	v := s.clusterFor(u, r.URL.Query().Get("base"))
+	v.read(r.Context(), s, u)
+	s.render(w, "cluster-state", v)
 }
 
 func (s *Server) uiOps(w http.ResponseWriter, _ *http.Request, _ *User, p page) {
@@ -265,48 +284,77 @@ func (s *Server) uiOps(w http.ResponseWriter, _ *http.Request, _ *User, p page) 
 	s.render(w, "ops", p)
 }
 
-func (s *Server) uiOpsList(w http.ResponseWriter, _ *http.Request, u *User, p page) {
-	p.Ops = s.visibleOps(u, "", "")
+func (s *Server) uiOpsList(w http.ResponseWriter, r *http.Request, u *User, p page) {
+	p.Ops = s.visibleOps(u, "", r.URL.Query().Get("base"))
 	s.render(w, "ops-list", p)
 }
 
-func (s *Server) uiOp(w http.ResponseWriter, r *http.Request, u *User, p page) {
+// opView is the operation a page asks for; there is none for a key that
+// does not see its base.
+func (s *Server) opView(r *http.Request, u *User) (opView, error) {
 	op, err := s.opFor(u, r.PathValue("id"))
 	if err != nil {
-		http.NotFound(w, r)
+		return opView{}, err
+	}
+	noteCall(r).base = op.Base
+	return newOpView(s.ops.view(op), mayCancel(u, op)), nil
+}
+
+func (s *Server) uiOp(w http.ResponseWriter, r *http.Request, u *User, p page) {
+	v, err := s.opView(r, u)
+	if err != nil {
+		s.notFound(w, r, p, err)
 		return
 	}
-	p.Title, p.Page = op.Op+" "+op.Base, "ops"
-	p.Op = s.ops.view(op)
-	p.CanCancel = mayCancel(u, op)
+	p.Title, p.Page, p.Op = v.Op.Op+" "+v.Base, "ops", v
 	s.render(w, "op", p)
 }
 
 func (s *Server) uiOpLog(w http.ResponseWriter, r *http.Request, u *User, _ page) {
 	op, err := s.opFor(u, r.PathValue("id"))
 	if err != nil {
-		http.NotFound(w, r)
+		s.uiError(w, r, err)
 		return
 	}
 	text, closed, _ := op.log.from(0)
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if closed {
-		w.WriteHeader(286) // the log is whole: htmx stops polling it
+		w.WriteHeader(stopPolling)
 	}
 	template.HTMLEscape(w, text)
 }
 
+// uiOpState is the state of an operation on its page, uiOpLine the line of
+// it beside the form that started it: both polled until it ends.
 func (s *Server) uiOpState(w http.ResponseWriter, r *http.Request, u *User, _ page) {
-	op, err := s.opFor(u, r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	s.render(w, "op-state", opState{Op: s.ops.view(op), CanCancel: mayCancel(u, op)})
+	s.pollOp(w, r, u, "op-state")
 }
 
+func (s *Server) uiOpLine(w http.ResponseWriter, r *http.Request, u *User, _ page) {
+	s.pollOp(w, r, u, "op-line")
+}
+
+func (s *Server) pollOp(w http.ResponseWriter, r *http.Request, u *User, name string) {
+	v, err := s.opView(r, u)
+	if err != nil {
+		s.uiError(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if !v.Under() {
+		status = stopPolling
+		w.Header().Set("HX-Trigger", "op-ended") // the tables it may have changed read themselves again
+	}
+	s.renderAs(w, status, name, v)
+}
+
+// uiStartOp starts the operation of a form and goes to its page; a form
+// with stay has its line instead.
 func (s *Server) uiStartOp(w http.ResponseWriter, r *http.Request, u *User, _ page) {
-	req := OpRequest{Op: r.PostFormValue("op"), Base: r.PostFormValue("base"), Args: map[string]any{}}
+	req := OpRequest{
+		Op: r.PostFormValue("op"), Base: r.PostFormValue("base"), Args: map[string]any{},
+		Preview: r.PostFormValue("preview") != "",
+	}
 	for k, v := range r.PostForm { // arg.message and the like: the operation's arguments
 		if name, ok := strings.CutPrefix(k, "arg."); ok && len(v) > 0 && v[0] != "" {
 			req.Args[name] = v[0]
@@ -316,11 +364,15 @@ func (s *Server) uiStartOp(w http.ResponseWriter, r *http.Request, u *User, _ pa
 	c.base, c.op = req.Base, req.Op
 	op, err := s.start(u, req)
 	if err != nil {
-		s.uiError(w, err)
+		s.uiError(w, r, err)
 		return
 	}
 	c.detail = op.ID + args(req.Args).note(req.Op)
-	s.render(w, "op-started", map[string]any{"Op": s.ops.view(op)})
+	if r.PostFormValue("stay") == "" {
+		w.Header().Set("HX-Redirect", "/ui/ops/"+op.ID)
+		return
+	}
+	s.render(w, "op-started", newOpView(s.ops.view(op), false))
 }
 
 func (s *Server) uiQueryPage(w http.ResponseWriter, _ *http.Request, _ *User, p page) {
@@ -342,19 +394,49 @@ func (s *Server) uiQuery(w http.ResponseWriter, r *http.Request, u *User, p page
 	if err == nil && strings.TrimSpace(text) == "" {
 		err = errUsage("пустой запрос")
 	}
+	start := time.Now()
+	if err == nil {
+		out["Res"], err = (&base{p: s.pool, name: b.Name}).Query(r.Context(), data.QueryRequest{Text: text, Limit: limit})
+	}
 	if err != nil {
-		out["Err"] = asAPI(err).msg
-		s.render(w, "query-result", out)
+		s.uiError(w, r, err)
 		return
 	}
-	start := time.Now()
-	res, err := (&base{p: s.pool, name: b.Name}).Query(r.Context(), data.QueryRequest{Text: text, Limit: limit})
-	if err != nil {
-		out["Err"] = asAPI(err).msg
-	} else {
-		out["Res"], out["MS"] = res, time.Since(start).Milliseconds()
-	}
+	out["MS"] = time.Since(start).Milliseconds()
 	s.render(w, "query-result", out)
+}
+
+// uiMetadata lists the objects of a kind, uiDescribe the attributes of one.
+func (s *Server) uiMetadata(w http.ResponseWriter, r *http.Request, u *User, p page) {
+	q := r.URL.Query()
+	c := noteCall(r)
+	c.base, c.detail = q.Get("base"), q.Get("kind")
+	b, err := s.base(u, c.base)
+	var items []data.MetaItem
+	if err == nil {
+		items, err = (&base{p: s.pool, name: b.Name}).Metadata(r.Context(), c.detail, q.Get("contains"))
+	}
+	if err != nil {
+		s.uiError(w, r, err)
+		return
+	}
+	s.render(w, "metadata", map[string]any{"Base": c.base, "Kind": c.detail, "Items": items, "Page": p})
+}
+
+func (s *Server) uiDescribe(w http.ResponseWriter, r *http.Request, u *User, p page) {
+	q := r.URL.Query()
+	c := noteCall(r)
+	c.base, c.detail = q.Get("base"), q.Get("name")
+	b, err := s.base(u, c.base)
+	var o *data.MetaObject
+	if err == nil {
+		o, err = (&base{p: s.pool, name: b.Name}).Describe(r.Context(), c.detail)
+	}
+	if err != nil {
+		s.uiError(w, r, err)
+		return
+	}
+	s.render(w, "describe", map[string]any{"Base": c.base, "Object": o, "Page": p})
 }
 
 // shellQuote quotes for a POSIX shell: in single quotes, ' as '\”.
@@ -366,14 +448,17 @@ func (s *Server) uiFiles(w http.ResponseWriter, _ *http.Request, u *User, p page
 	p.Title, p.Page = "Файлы", "files"
 	files, _ := s.files()
 	p.Files = visibleFiles(u, files)
+	if k := s.cfg.Limits.KeepFiles; k > 0 {
+		p.Keep = k.String()
+	}
 	s.render(w, "files", p)
 }
 
-func (s *Server) uiAudit(w http.ResponseWriter, _ *http.Request, u *User, p page) {
+func (s *Server) uiAudit(w http.ResponseWriter, r *http.Request, u *User, p page) {
 	p.Title, p.Page = "Аудит", "audit"
 	recs, err := s.audit.Read(AuditFilter{Limit: 200})
 	if err != nil {
-		s.uiError(w, err)
+		s.uiError(w, r, err)
 		return
 	}
 	for _, rec := range slices.Backward(recs) {

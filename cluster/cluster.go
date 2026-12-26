@@ -116,7 +116,7 @@ type Process struct {
 	Running       bool      `json:"running"`
 	Use           string    `json:"use,omitempty"`
 	Started       time.Time `json:"started_at"`
-	Memory        int64     `json:"memory"`
+	Memory        int64     `json:"memory"` // in bytes; COM tells it in KB
 	Connections   int       `json:"connections"`
 	Performance   float64   `json:"available_performance"`
 	AvgCallTime   float64   `json:"avg_call_time"`
@@ -134,6 +134,12 @@ type Infobase struct {
 	Message      string    `json:"denied_message,omitempty"`
 	Code         string    `json:"-"` // the permission code: the way in past the lock
 	CodeSet      bool      `json:"permission_code_set"`
+}
+
+// Denies reports whether the base lets no new session in at t: denied, and
+// t is within the hours of the lock.
+func (i *Infobase) Denies(t time.Time) bool {
+	return i.SessionsDeny && !t.Before(i.From) && (i.To.IsZero() || t.Before(i.To))
 }
 
 // Lock keeps new sessions, and with Jobs the scheduled jobs, out of a base.

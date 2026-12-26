@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/fileflow"
 
+	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/ib"
 	"github.com/assanoff/one/platform"
@@ -36,11 +37,23 @@ func say(op *Op, format string, args ...any) {
 	_, _ = fmt.Fprintf(op.log, "==> "+format+"\n", args...)
 }
 
-// designerConn is how the Designer reaches b: as its admin, else its data
-// user.
-func (s *Server) designerConn(b *Base) (platform.Conn, error) {
+// connOf is how 1cv8 reaches b: as its admin, else its data user.
+func connOf(b *Base, a cluster.Auth) platform.Conn {
+	return platform.Conn{File: b.File, Server: b.Server, Ref: b.Ref, User: a.User, Password: a.Password}
+}
+
+// designerConn is how the Designer reaches the base of op, past a lock of
+// its sessions too. The client and COM get no code: a lock is there to keep
+// them out while someone presses F7.
+func (s *Server) designerConn(ctx context.Context, op *Op) (platform.Conn, error) {
+	b := s.cfg.Bases[op.Base]
 	a, err := s.account(b)
-	return platform.Conn{File: b.File, Server: b.Server, Ref: b.Ref, User: a.User, Password: a.Password}, err
+	if err != nil {
+		return platform.Conn{}, err
+	}
+	conn := connOf(b, a)
+	conn.UC, err = s.permission(ctx, op, a)
+	return conn, err
 }
 
 // dump has the Designer make a file of the agent's files with flag
@@ -96,7 +109,7 @@ func removePart(tmp string) {
 // need it: people and exchanges go on.
 func (s *Server) takeBase(ctx context.Context, op *Op) (platform.Conn, func(), error) {
 	b := s.cfg.Bases[op.Base]
-	conn, err := s.designerConn(b)
+	conn, err := s.designerConn(ctx, op)
 	if err != nil {
 		return conn, nil, err
 	}
@@ -291,7 +304,7 @@ func parseLoad(s *Server, req OpRequest) (any, error) {
 // goes on by its old one until someone presses F7 in the Designer.
 func cfgLoad(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	a := op.args.(loadArgs)
-	conn, err := s.designerConn(s.cfg.Bases[op.Base])
+	conn, err := s.designerConn(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -362,6 +375,10 @@ type PushResult struct {
 	Backup  string               `json:"backup,omitempty"`
 	CF      string               `json:"cf,omitempty"`
 	Pending *platform.Comparison `json:"pending,omitempty"`
+
+	// Unaccepted is what the push did not go over: the changes in the main
+	// configuration nobody has accepted.
+	Unaccepted *platform.Comparison `json:"unaccepted,omitempty"`
 }
 
 // push delivers a .cf into the main configuration of the base while people
@@ -372,7 +389,7 @@ type PushResult struct {
 // the agent's files.
 func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	a := op.args.(pushArgs)
-	conn, err := s.designerConn(s.cfg.Bases[op.Base])
+	conn, err := s.designerConn(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -387,6 +404,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		return fmt.Errorf("конфигурации базы не сравнены, база не тронута: %w", err)
 	case op.Preview, was.Same:
 	case !a.overwrite:
+		res.Unaccepted = was
 		return config.Refused("в основной конфигурации %s непринятые правки, база не тронута:\n%s\n"+
 			"примите их (Конфигуратор, F7), верните (one cfg rollback -b %s%s) или доставьте поверх: --overwrite",
 			op.Base, brief(was), op.Base, allowProd(s.cfg.Bases[op.Base]))

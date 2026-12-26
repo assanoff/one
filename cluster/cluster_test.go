@@ -281,7 +281,7 @@ func TestRead(t *testing.T) {
 	}
 	p := readProcess(object(map[string]any{
 		"HostName": "srv", "MainPort": int32(1560), "PID": "4120", "Running": int32(1), "Use": int32(1),
-		"MemorySize": int32(1536000), "AvailablePerfomance": int32(120), "AvgCallTime": 0.312,
+		"MemorySize": int32(1500), "AvailablePerfomance": int32(120), "AvgCallTime": 0.312,
 	}))
 	if want := (Process{
 		ID: "srv:1560", Host: "srv", Port: 1560, PID: 4120, Running: true, Use: "used",

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	ole "github.com/go-ole/go-ole"
@@ -49,6 +50,7 @@ type Conn struct {
 	quit chan struct{}
 	done chan struct{}
 	once sync.Once
+	open atomic.Bool // conn is there
 
 	// The fields below are used on the COM thread only.
 	initErr   error
@@ -111,6 +113,9 @@ func (c *Conn) Close() error {
 	}
 }
 
+// Open reports whether there is a 1C session of the connection now.
+func (c *Conn) Open() bool { return c.open.Load() }
+
 // do runs f on the COM thread with a live connection, connecting first if
 // there is none. A cancelled ctx stops the wait, not a call already running:
 // COM offers no way to interrupt one.
@@ -171,6 +176,7 @@ func (c *Conn) connect() error {
 	}
 	c.connector = connector
 	c.conn = v.ToIDispatch()
+	c.open.Store(true)
 	c.log.Info("подключено", "база", base)
 	return nil
 }
@@ -192,6 +198,7 @@ func (c *Conn) drop(why string) {
 	if c.conn != nil {
 		c.conn.Release()
 		c.conn = nil
+		c.open.Store(false)
 		c.log.Info("соединение закрыто", "причина", why)
 	}
 	if c.connector != nil {
