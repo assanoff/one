@@ -5,12 +5,10 @@
 package project
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -189,8 +187,8 @@ func (p *Project) VerifyRoles(ctx context.Context) error {
 	return nil
 }
 
-// sameRights compares two Rights.xml by their lines without indentation and
-// CR, in any order. A file missing from the base differs.
+// sameRights compares two Rights.xml, the objects and their rights in any
+// order. A file missing from the base differs.
 func sameRights(a, b string) (bool, error) {
 	da, err := os.ReadFile(a)
 	if err != nil {
@@ -203,21 +201,5 @@ func sameRights(a, b string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return slices.Equal(sortedLines(da), sortedLines(db)), nil
-}
-
-// sortedLines are the lines of a file without leading blanks and CR,
-// sorted: two files with the same sortedLines differ only in the order of
-// lines and the indentation, which is how the platform writes a .cf.
-func sortedLines(data []byte) []string {
-	data = bytes.TrimPrefix(data, []byte("\ufeff"))
-	lines := strings.Split(string(data), "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimLeft(strings.TrimSuffix(l, "\r"), " \t")
-	}
-	if n := len(lines); n > 0 && lines[n-1] == "" {
-		lines = lines[:n-1]
-	}
-	slices.Sort(lines)
-	return lines
+	return sameXML(da, db), nil
 }

@@ -345,7 +345,7 @@ func TestDeployWay(t *testing.T) {
 	edit := func(s *shop) { // only an object changed
 		put(t, s.Root, "Configuration.xml", conf("Language.Русский", "Catalog.Товары", "Role.Админ"), time.Now())
 		_ = os.Remove(filepath.Join(s.Root, "Catalogs", "Цены.xml"))
-		put(t, s.Root, "Catalogs/Товары.xml", object("Catalog")+"\n", time.Now().Add(time.Minute))
+		put(t, s.Root, "Catalogs/Товары.xml", strings.Replace(object("Catalog"), "</Catalog>", "<Edited/></Catalog>", 1), time.Now().Add(time.Minute))
 	}
 	scratch := []string{
 		"shop-one /DumpConfigToFiles", "shop-one /DumpCfg", "scratch /LoadCfg", "scratch /LoadConfigFromFiles",

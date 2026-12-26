@@ -158,11 +158,33 @@ func TestDefaultCheckModes(t *testing.T) {
 	}
 }
 
-func TestSortedLines(t *testing.T) {
-	a := sortedLines([]byte("\ufeff<a>\r\n\t<b/>\r\n</a>\r\n"))
-	b := sortedLines([]byte("<a>\n</a>\n    <b/>\n"))
-	if !slices.Equal(a, b) {
-		t.Errorf("%q != %q", a, b)
+// TestSameXML: the platform changes the order of elements, not whose they
+// are.
+func TestSameXML(t *testing.T) {
+	object := func(name, read, edit string) string {
+		return "<object>\n<name>" + name + "</name>\n<right>\n<name>Read</name>\n<value>" + read +
+			"</value>\n</right>\n<right>\n<name>Edit</name>\n<value>" + edit + "</value>\n</right>\n</object>\n"
+	}
+	rights := func(objects ...string) string {
+		return "<Rights xmlns=\"r\">\n" + strings.Join(objects, "") + "</Rights>\n"
+	}
+	role := rights(object("Catalog.Товары", "true", "false"), object("Catalog.Склады", "true", "true"))
+	for _, tc := range []struct {
+		name, a, b string
+		same       bool
+	}{
+		{"indentation, CR, BOM", "\ufeff<a>\r\n\t<b/>\r\n</a>\r\n", "<a>\n<b></b></a>", true},
+		{"objects in another order", role, rights(object("Catalog.Склады", "true", "true"), object("Catalog.Товары", "true", "false")), true},
+		{"a right of another object", role, rights(object("Catalog.Товары", "true", "true"), object("Catalog.Склады", "true", "false")), false},
+		{"another right of the object", role, rights(object("Catalog.Товары", "false", "true"), object("Catalog.Склады", "true", "true")), false},
+		{"lines of a query", "<q>ВЫБРАТЬ\n1</q>", "<q>1\nВЫБРАТЬ</q>", false},
+		{"an attribute", `<a x="1"/>`, `<a x="2"/>`, false},
+		{"broken", "<a>", "<a>", false},
+		{"not XML", "one", "two", false},
+	} {
+		if same := sameXML([]byte(tc.a), []byte(tc.b)); same != tc.same {
+			t.Errorf("%s: %t", tc.name, same)
+		}
 	}
 }
 
@@ -188,7 +210,10 @@ func TestPlainXML(t *testing.T) {
 		},
 		{"a row more", row("<index>2</index>") + row("<index>3</index>"), row("<index>2</index>\r\n\t\t<indexTo>4</indexTo>"), false},
 	} {
-		if same := slices.Equal(sortedLines(plainXML([]byte(tc.a))), sortedLines(plainXML([]byte(tc.b)))); same != tc.same {
+		wrap := func(s string) []byte {
+			return plainXML([]byte("<Root>\n" + s + "</Root>\n"))
+		}
+		if same := sameXML(wrap(tc.a), wrap(tc.b)); same != tc.same {
 			t.Errorf("%s: %t\n%s", tc.name, same, plainXML([]byte(tc.b)))
 		}
 	}

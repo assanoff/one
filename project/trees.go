@@ -7,7 +7,10 @@ package project
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -58,8 +61,59 @@ func Noise(ctx context.Context, s *git.Repo, f, a, b string) bool {
 	}
 	da, errA := s.Bytes(ctx, "cat-file", "blob", a)
 	db, errB := s.Bytes(ctx, "cat-file", "blob", b)
-	return errA == nil && errB == nil &&
-		slices.Equal(sortedLines(plainXML(da)), sortedLines(plainXML(db)))
+	return errA == nil && errB == nil && sameXML(plainXML(da), plainXML(db))
+}
+
+// sameXML compares two XML files without the indentation and the order of
+// the elements inside their parent, which is how the platform writes a .cf
+// (the types of an attribute, the objects of a role). A value that went to
+// another parent, a right to another object, is a difference. A file that
+// cannot be read is the same as none.
+func sameXML(a, b []byte) bool {
+	ca, errA := canonical(a)
+	cb, errB := canonical(b)
+	return errA == nil && errB == nil && ca == cb
+}
+
+// canonical is the XML with the elements of every parent sorted and the
+// blanks between them dropped.
+func canonical(data []byte) (string, error) {
+	type element struct {
+		open     string
+		text     strings.Builder
+		children []string
+	}
+	d := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff"))))
+	stack := []*element{{}}
+	for {
+		token, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			if len(stack[0].children) != 1 || strings.TrimSpace(stack[0].text.String()) != "" {
+				return "", errors.New("not an XML document")
+			}
+			return stack[0].children[0], nil
+		}
+		if err != nil {
+			return "", err
+		}
+		top := stack[len(stack)-1]
+		switch t := token.(type) {
+		case xml.StartElement:
+			stack = append(stack, &element{open: fmt.Sprintf("%q", t.Attr) + t.Name.Space + " " + t.Name.Local})
+		case xml.CharData:
+			top.text.Write(t)
+		case xml.EndElement:
+			text := top.text.String()
+			if len(top.children) > 0 {
+				text = strings.TrimSpace(text)
+			}
+			slices.Sort(top.children)
+			stack = stack[:len(stack)-1]
+			parent := stack[len(stack)-1]
+			parent.children = append(parent.children,
+				fmt.Sprintf("<%s %q %s>", top.open, text, strings.Join(top.children, "")))
+		}
+	}
 }
 
 // silent are the lines 8.3.27 writes or leaves out for the same thing: no

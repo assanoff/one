@@ -66,7 +66,7 @@ func TestClassify(t *testing.T) {
 	for _, f := range []string{"Catalogs/Edit.xml", "Catalogs/Changed.xml", "Catalogs/Same.xml"} {
 		put(t, root, f, f+"\n", before)
 	}
-	put(t, root, "Catalogs/Order.xml", "a\nb\n", before)
+	put(t, root, "Catalogs/Order.xml", "<a>\n<b/>\n<c/>\n</a>\n", before)
 	put(t, root, "Catalogs/New.xml", "new\n", before)
 	commit("v2")
 	put(t, root, "Catalogs/Changed.xml", "changed\n", time.Now())
@@ -80,7 +80,7 @@ func TestClassify(t *testing.T) {
 	put(t, base, "Catalogs/Edit.xml", "edited in the Designer\n", before)
 	put(t, base, "Catalogs/Changed.xml", "Catalogs/Changed.xml\n", before)
 	put(t, base, "Catalogs/Same.xml", "Catalogs/Same.xml\n", before)
-	put(t, base, "Catalogs/Order.xml", "b\na\n", before)
+	put(t, base, "Catalogs/Order.xml", "<a>\n<c/>\n<b/>\n</a>\n", before)
 	put(t, base, swap, "b\na\n", before)
 	put(t, base, "Catalogs/Extra.xml", "only in the base\n", before)
 	put(t, base, "Catalogs/Gone.xml", "deleted from the tree\n", before)
