@@ -19,9 +19,10 @@ import (
 
 // dataLong ends the help of every data command.
 const dataLong = `
-База – -b: имя из настроек или по соглашению (shop, shop-dev), строка
-соединения или каталог файловой базы; внутри проекта без -b – база X (копия
-данных). Пользователь и пароль – из настроек базы (password: env:ИМЯ).
+База – -b: имя из настроек или по соглашению (shop, shop-one), строка
+соединения или каталог файловой базы; внутри проекта без -b – копия с
+данными X, если она есть, иначе база проекта X-one. Пользователь и пароль –
+из настроек базы (password: env:ИМЯ).
 Рабочие базы (role: prod) one напрямую не читает – только через агента.
 Работает через COM-коннектор (one platform com) и закрывает соединение в конце.`
 
@@ -71,7 +72,7 @@ func newQueryCmd(a *app) *cobra.Command {
 				return usageError{err}
 			}
 			// The base first: a refused one should not wait for the text on stdin.
-			b, err := a.dataBase(base, false)
+			b, err := a.dataBase(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -182,7 +183,7 @@ func newMetadataCmd(a *app) *cobra.Command {
 			if _, err := data.Kind(operands[0]); err != nil {
 				return usageError{err}
 			}
-			b, err := a.dataBase(base, false)
+			b, err := a.dataBase(c, base, false)
 			if err != nil {
 				return err
 			}
@@ -229,7 +230,7 @@ Catalog.Номенклатура.
   one describe -b shop РегистрНакопления.ТоварыНаСкладах --json`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
-			b, err := a.dataBase(base, false)
+			b, err := a.dataBase(c, base, false)
 			if err != nil {
 				return err
 			}

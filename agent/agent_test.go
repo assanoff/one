@@ -46,8 +46,8 @@ bases:
     ref: shop
     role: prod
     admin: {user: Админ, password: file:secrets/admin.txt}
-  shop-dev:
-    file: C:\nowhere\shop-dev
+  shop-one:
+    file: C:\nowhere\shop-one
     role: dev
 `
 
@@ -67,7 +67,7 @@ func newTestAgent(t *testing.T) *testAgent {
 		name          string
 		scopes, bases []string
 	}{
-		{"reader", []string{ScopeRead}, []string{"*-dev"}},
+		{"reader", []string{ScopeRead}, []string{"*-one"}},
 		{"admin", []string{ScopeRead, ScopeAct}, []string{"*"}},
 		{"prom", []string{ScopeMetrics}, nil},
 	} {
@@ -107,10 +107,10 @@ func TestLoadConfig(t *testing.T) {
 	if pw, err := cfg.Secret("file:secrets/ro.txt"); err != nil || pw != "Пароль1" {
 		t.Errorf("a password file with a BOM = %q, %v", pw, err)
 	}
-	if got := strings.Join(cfg.Names(), ","); got != "shop-dev,shop-prod" {
+	if got := strings.Join(cfg.Names(), ","); got != "shop-one,shop-prod" {
 		t.Errorf("Names = %s", got)
 	}
-	prod, dev := cfg.Bases["shop-prod"], cfg.Bases["shop-dev"]
+	prod, dev := cfg.Bases["shop-prod"], cfg.Bases["shop-one"]
 	if prod.Server != "localhost" || prod.Data.User != "ro" {
 		t.Errorf("prod defaults: server %q, data user %q", prod.Server, prod.Data.User)
 	}
@@ -255,11 +255,11 @@ func TestAuth(t *testing.T) {
 		{"prom", "GET", "/v1/bases", 403, "FORBIDDEN"},
 		{"prom", "GET", "/metrics", 200, ""},
 		{"reader", "GET", "/metrics", 403, "FORBIDDEN"},
-		{"reader", "GET", "/v1/bases/shop-dev", 200, ""},
+		{"reader", "GET", "/v1/bases/shop-one", 200, ""},
 		{"reader", "GET", "/v1/bases/shop-prod", 403, "FORBIDDEN"},
 		{"reader", "GET", "/v1/bases/nope", 404, "NOT_FOUND"},
 		{"reader", "GET", "/v1/data/shop-prod/info", 403, "FORBIDDEN"},
-		{"reader", "GET", "/v1/data/shop-dev/metadata", 400, "USAGE"},
+		{"reader", "GET", "/v1/data/shop-one/metadata", 400, "USAGE"},
 		{"reader", "GET", "/v1/cluster/sessions", 200, ""}, // no server base of its own: no rac at all
 		{"reader", "POST", "/mcp/shop-prod", 403, "FORBIDDEN"},
 		{"reader", "GET", "/v1/audit?since=yesterday", 400, "USAGE"},
@@ -274,7 +274,7 @@ func TestAuth(t *testing.T) {
 	// Bases the key may not see are not listed.
 	_, _, w := ta.do(t, "reader", "GET", "/v1/bases", "")
 	var bases []BaseInfo
-	if err := json.Unmarshal(w.Body.Bytes(), &bases); err != nil || len(bases) != 1 || bases[0].Name != "shop-dev" {
+	if err := json.Unmarshal(w.Body.Bytes(), &bases); err != nil || len(bases) != 1 || bases[0].Name != "shop-one" {
 		t.Errorf("reader's bases = %s", w.Body)
 	}
 }
@@ -309,13 +309,13 @@ func TestOps(t *testing.T) {
 		status     int
 		code       string
 	}{
-		{"reader", `{"op": "nope", "base": "shop-dev"}`, 400, "USAGE"},
-		{"reader", `{"op": "cfg.dump", "base": "shop-dev", "bogus": 1}`, 400, "USAGE"},
+		{"reader", `{"op": "nope", "base": "shop-one"}`, 400, "USAGE"},
+		{"reader", `{"op": "cfg.dump", "base": "shop-one", "bogus": 1}`, 400, "USAGE"},
 		{"reader", `{"op": "cfg.dump", "base": "shop-prod"}`, 403, "FORBIDDEN"},
-		{"reader", `{"op": "base.dump", "base": "shop-dev"}`, 403, "FORBIDDEN"},
-		{"admin", `{"op": "data.exec", "base": "shop-dev"}`, 400, "USAGE"},
-		{"admin", `{"op": "data.call", "base": "shop-dev", "args": {"args": "[1"}}`, 400, "USAGE"},
-		{"reader", `{"op": "data.exec", "base": "shop-dev", "args": {"code": "x"}}`, 403, "FORBIDDEN"},
+		{"reader", `{"op": "base.dump", "base": "shop-one"}`, 403, "FORBIDDEN"},
+		{"admin", `{"op": "data.exec", "base": "shop-one"}`, 400, "USAGE"},
+		{"admin", `{"op": "data.call", "base": "shop-one", "args": {"args": "[1"}}`, 400, "USAGE"},
+		{"reader", `{"op": "data.exec", "base": "shop-one", "args": {"code": "x"}}`, 403, "FORBIDDEN"},
 		{"admin", `{"op": "base.dump", "base": "shop-prod"}`, 403, "FORBIDDEN"},
 		{"admin", `{"op": "data.exec", "base": "shop-prod"}`, 403, "FORBIDDEN"},
 		{"admin", `{"op": "data.call", "base": "shop-prod", "args": {"function": "М.Ф"}}`, 403, "FORBIDDEN"},
@@ -374,17 +374,17 @@ func TestFiles(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"shop-dev-20261219-040002.cf", "shop-prod-20261219-040002.cf", ".shop-dev-x.cf.part"} {
+	for _, f := range []string{"shop-one-20261219-040002.cf", "shop-prod-20261219-040002.cf", ".shop-one-x.cf.part"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("0123456789"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	_, _, w := ta.do(t, "reader", "GET", "/v1/files", "")
 	var files []FileInfo
-	if err := json.Unmarshal(w.Body.Bytes(), &files); err != nil || len(files) != 1 || files[0].Base != "shop-dev" {
+	if err := json.Unmarshal(w.Body.Bytes(), &files); err != nil || len(files) != 1 || files[0].Base != "shop-one" {
 		t.Errorf("reader's files = %s", w.Body)
 	}
-	req := httptest.NewRequest("GET", "/v1/files/shop-dev-20261219-040002.cf", nil)
+	req := httptest.NewRequest("GET", "/v1/files/shop-one-20261219-040002.cf", nil)
 	req.Header.Set("Authorization", "Bearer "+ta.keys["reader"])
 	req.Header.Set("Range", "bytes=2-4")
 	rw := httptest.NewRecorder()
@@ -397,11 +397,11 @@ func TestFiles(t *testing.T) {
 		status             int
 	}{
 		{"reader", "GET", "shop-prod-20261219-040002.cf", 404},
-		{"reader", "GET", ".shop-dev-x.cf.part", 400},
+		{"reader", "GET", ".shop-one-x.cf.part", 400},
 		{"reader", "GET", url.PathEscape(`..\agent.yaml`), 400},
-		{"reader", "DELETE", "shop-dev-20261219-040002.cf", 403},
-		{"admin", "DELETE", "shop-dev-20261219-040002.cf", 204},
-		{"admin", "GET", "shop-dev-20261219-040002.cf", 404},
+		{"reader", "DELETE", "shop-one-20261219-040002.cf", 403},
+		{"admin", "DELETE", "shop-one-20261219-040002.cf", 204},
+		{"admin", "GET", "shop-one-20261219-040002.cf", 404},
 	} {
 		if status, _, w := ta.do(t, tc.user, tc.method, "/v1/files/"+tc.name, ""); status != tc.status {
 			t.Errorf("%s %s %s = %d, want %d: %s", tc.user, tc.method, tc.name, status, tc.status, w.Body)
@@ -427,7 +427,7 @@ func TestUISession(t *testing.T) {
 		t.Errorf("cookie = %+v", cookie)
 	}
 	send := func(method, target, csrf string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, target, strings.NewReader(`{"op": "data.exec", "base": "shop-dev"}`))
+		req := httptest.NewRequest(method, target, strings.NewReader(`{"op": "data.exec", "base": "shop-one"}`))
 		req.AddCookie(cookie)
 		if csrf != "" {
 			req.Header.Set("X-CSRF-Token", csrf)
@@ -520,15 +520,15 @@ func TestPoolLimits(t *testing.T) {
 	errc := make(chan error, 1)
 	go func() {
 		close(started)
-		_, err := onBase(t.Context(), p, "shop-dev", slow)
+		_, err := onBase(t.Context(), p, "shop-one", slow)
 		errc <- err
 	}()
 	<-started
 	time.Sleep(10 * time.Millisecond)
-	if _, err := onBase(t.Context(), p, "shop-dev", slow); !errors.Is(err, errBusy) {
+	if _, err := onBase(t.Context(), p, "shop-one", slow); !errors.Is(err, errBusy) {
 		t.Errorf("a call behind a running one = %v, want errBusy", err)
 	}
-	if st := p.state("shop-dev"); !st.Busy || st.Calls != 1 {
+	if st := p.state("shop-one"); !st.Busy || st.Calls != 1 {
 		t.Errorf("state = %+v", st)
 	}
 	if err := <-errc; !errors.Is(err, errTimeout) {
@@ -558,7 +558,7 @@ func TestClient(t *testing.T) {
 	if _, err := cl.Base("nope").Info(ctx); !errors.Is(err, config.ErrNotFound) {
 		t.Errorf("a missing base = %v, want NotFound", err)
 	}
-	if _, err := cl.Base("shop-dev").Write(ctx, data.WriteRequest{}); !errors.Is(err, config.ErrRefused) {
+	if _, err := cl.Base("shop-one").Write(ctx, data.WriteRequest{}); !errors.Is(err, config.ErrRefused) {
 		t.Errorf("Write = %v, want Refused", err)
 	}
 	if _, err := NewClient("t", srv.URL, "AA:BB", ta.keys["reader"]).Info(ctx); err == nil {
@@ -572,9 +572,9 @@ func TestClient(t *testing.T) {
 	l := newOpLog()
 	_, _ = fmt.Fprint(l, "Сохранение конфигурации успешно завершено\n")
 	l.close()
-	name := "shop-dev-20261219-040002.cf"
+	name := "shop-one-20261219-040002.cf"
 	op := &Op{
-		ID: "op_T", Op: "cfg.dump", Base: "shop-dev", State: StateDone,
+		ID: "op_T", Op: "cfg.dump", Base: "shop-one", State: StateDone,
 		Files: []string{name}, log: l, cancel: func() {},
 	}
 	if err := ta.s.ops.add(op); err != nil {
@@ -598,7 +598,7 @@ func TestClient(t *testing.T) {
 	if b, _ := os.ReadFile(dst); string(b) != "cf" {
 		t.Errorf("downloaded %q", b)
 	}
-	if err := cl.Download(ctx, "shop-dev-none.cf", dst+"2"); !errors.Is(err, config.ErrNotFound) {
+	if err := cl.Download(ctx, "shop-one-none.cf", dst+"2"); !errors.Is(err, config.ErrNotFound) {
 		t.Errorf("a missing file = %v, want NotFound", err)
 	}
 }
@@ -649,14 +649,14 @@ func TestRunStops(t *testing.T) {
 
 func TestCancelRights(t *testing.T) {
 	ta := newTestAgent(t)
-	key, err := ta.s.users.Add(t.Context(), "reader2", []string{ScopeRead}, []string{"*-dev"}, nil)
+	key, err := ta.s.users.Add(t.Context(), "reader2", []string{ScopeRead}, []string{"*-one"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ta.keys["reader2"] = key
 	canceled := map[string]bool{}
 	for _, id := range []string{"op_A", "op_B", "op_C"} {
-		op := &Op{ID: id, Op: "cfg.dump", Base: "shop-dev", User: "reader", State: StateRunning, log: newOpLog()}
+		op := &Op{ID: id, Op: "cfg.dump", Base: "shop-one", User: "reader", State: StateRunning, log: newOpLog()}
 		op.cancel = func() { canceled[op.ID] = true }
 		ta.s.ops.list = append(ta.s.ops.list, op)
 	}
@@ -849,13 +849,13 @@ func TestCluster(t *testing.T) {
 		status                     int
 		code                       string
 	}{
-		{"admin", "GET", "/v1/cluster/sessions?base=shop-dev", "", 409, "REFUSED"},
+		{"admin", "GET", "/v1/cluster/sessions?base=shop-one", "", 409, "REFUSED"},
 		{"admin", "GET", "/v1/cluster/sessions?blocking=maybe", "", 400, "USAGE"},
 		{"admin", "GET", "/v1/cluster/processes", "", 200, ""},
 		{"admin", "GET", "/v1/cluster/lock", "", 400, "USAGE"},
 		{"reader", "GET", "/v1/cluster/lock?base=shop-prod", "", 403, "FORBIDDEN"},
 		{"admin", "POST", "/v1/ops", `{"op": "cluster.lock", "base": "shop-prod"}`, 403, "FORBIDDEN"}, // no prod-act
-		{"root", "POST", "/v1/ops", `{"op": "cluster.lock", "base": "shop-dev"}`, 409, "REFUSED"},
+		{"root", "POST", "/v1/ops", `{"op": "cluster.lock", "base": "shop-one"}`, 409, "REFUSED"},
 		{"root", "POST", "/v1/ops", `{"op": "cluster.lock", "base": "shop-prod", "args": {"to": "завтра"}}`, 400, "USAGE"},
 		{"root", "POST", "/v1/ops", `{"op": "cluster.unlock", "base": "shop-prod", "args": {"who": 1}}`, 400, "USAGE"},
 		{"root", "POST", "/v1/ops", `{"op": "cluster.session.terminate", "base": "shop-prod",
@@ -951,7 +951,7 @@ func TestActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	ta.keys["root"] = key
-	cf := "shop-dev-push-20261219-120000-abc1234.cf"
+	cf := "shop-one-push-20261219-120000-abc1234.cf"
 	put := func(user, name, body, sum string) (int, string, *httptest.ResponseRecorder) {
 		req := httptest.NewRequest("PUT", "/v1/files/"+url.PathEscape(name), strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+ta.keys[user])
@@ -972,9 +972,9 @@ func TestActions(t *testing.T) {
 	}{
 		{"reader", cf, "", 403, "FORBIDDEN"},                   // no act
 		{"admin", "nobody-x.cf", "", 400, "USAGE"},             // of no base
-		{"admin", "shop-dev-x.dt", "", 400, "USAGE"},           // a .cf only
-		{"admin", "..\\shop-dev-x.cf", "", 400, "USAGE"},       // no folders
-		{"admin", "shop-dev-bad.cf", sum, 400, "USAGE"},        // broken on the way
+		{"admin", "shop-one-x.dt", "", 400, "USAGE"},           // a .cf only
+		{"admin", "..\\shop-one-x.cf", "", 400, "USAGE"},       // no folders
+		{"admin", "shop-one-bad.cf", sum, 400, "USAGE"},        // broken on the way
 		{"admin", cf, "", 201, ""},                             // fine
 		{"admin", cf, "", 409, "REFUSED"},                      // there already
 		{"admin", "shop-prod-push-x.cf", "", 403, "FORBIDDEN"}, // a prod base: prod-act
@@ -984,8 +984,8 @@ func TestActions(t *testing.T) {
 			t.Errorf("PUT %s by %s = %d %s, want %d %s: %s", tc.name, tc.user, status, code, tc.status, tc.code, w.Body)
 		}
 	}
-	if fileflow.Exists(filepath.Join(ta.s.cfg.Dir, FilesDir, ".shop-dev-bad.cf.part")) ||
-		fileflow.Exists(filepath.Join(ta.s.cfg.Dir, FilesDir, "shop-dev-bad.cf")) {
+	if fileflow.Exists(filepath.Join(ta.s.cfg.Dir, FilesDir, ".shop-one-bad.cf.part")) ||
+		fileflow.Exists(filepath.Join(ta.s.cfg.Dir, FilesDir, "shop-one-bad.cf")) {
 		t.Error("a file broken on the way is kept")
 	}
 	if _, _, w := ta.do(t, "reader", "GET", "/v1/files", ""); !strings.Contains(w.Body.String(), cf) {
@@ -997,16 +997,16 @@ func TestActions(t *testing.T) {
 		status     int
 		code       string
 	}{
-		{"admin", `{"op": "push", "base": "shop-dev"}`, 400, "USAGE"},                                           // no file
-		{"admin", `{"op": "push", "base": "shop-dev", "args": {"file": "shop-dev-nope.cf"}}`, 404, "NOT_FOUND"}, // not uploaded
-		{"admin", `{"op": "push", "base": "shop-dev", "args": {"file": "shop-prod-push-x.cf"}}`, 400, "USAGE"},  // another base's
-		{"admin", `{"op": "push", "base": "shop-dev", "args": {"file": "` + cf + `", "mode": "merge"}}`, 400, "USAGE"},
-		{"admin", `{"op": "push", "base": "shop-dev", "args": {"file": "` + cf + `", "objects": ["Catalog.A"]}}`, 400, "USAGE"},
-		{"admin", `{"op": "push", "base": "shop-dev", "args": {"file": "` + cf + `", "mode": "merge", "objects": ["Каталог"]}}`, 400, "USAGE"},
-		{"admin", `{"op": "push", "base": "shop-dev", "args": {"file": "` + cf + `", "wait": "soon"}}`, 400, "USAGE"},
-		{"admin", `{"op": "push", "base": "shop-dev", "args": {"file": "` + cf + `", "backup": "maybe"}}`, 400, "USAGE"},
-		{"admin", `{"op": "cfg.load", "base": "shop-dev", "args": {"file": "` + cf + `", "force": true}}`, 400, "USAGE"},
-		{"admin", `{"op": "base.dump", "base": "shop-dev", "args": {"to": "x"}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one"}`, 400, "USAGE"},                                           // no file
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "shop-one-nope.cf"}}`, 404, "NOT_FOUND"}, // not uploaded
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "shop-prod-push-x.cf"}}`, 400, "USAGE"},  // another base's
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "mode": "merge"}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "objects": ["Catalog.A"]}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "mode": "merge", "objects": ["Каталог"]}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "wait": "soon"}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "backup": "maybe"}}`, 400, "USAGE"},
+		{"admin", `{"op": "cfg.load", "base": "shop-one", "args": {"file": "` + cf + `", "force": true}}`, 400, "USAGE"},
+		{"admin", `{"op": "base.dump", "base": "shop-one", "args": {"to": "x"}}`, 400, "USAGE"},
 		{"admin", `{"op": "push", "base": "shop-prod", "args": {"file": "shop-prod-push-x.cf"}}`, 403, "FORBIDDEN"}, // no prod-act
 		{"root", `{"op": "push", "base": "shop-prod", "args": {"file": "shop-prod-push-x.cf"}}`, 403, "FORBIDDEN"},  // allow-prod-writes: false
 		{"root", `{"op": "cfg.load", "base": "shop-prod", "args": {"file": "shop-prod-push-x.cf"}}`, 403, "FORBIDDEN"},
@@ -1017,8 +1017,8 @@ func TestActions(t *testing.T) {
 		}
 	}
 	// A preview needs no file uploaded yet: it shows the plan.
-	p, err := parsePush(ta.s, OpRequest{Base: "shop-dev", Preview: true, Args: map[string]any{
-		"file": "shop-dev-later.cf", "mode": "merge", "objects": "Catalog.A, Document.B", "wait": json.Number("90"),
+	p, err := parsePush(ta.s, OpRequest{Base: "shop-one", Preview: true, Args: map[string]any{
+		"file": "shop-one-later.cf", "mode": "merge", "objects": "Catalog.A, Document.B", "wait": json.Number("90"),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -1029,7 +1029,7 @@ func TestActions(t *testing.T) {
 	}
 	// An operation on a file base that is not there fails, and the base is
 	// given back to calls.
-	status, _, w := ta.do(t, "admin", "POST", "/v1/ops", `{"op": "base.dump", "base": "shop-dev"}`)
+	status, _, w := ta.do(t, "admin", "POST", "/v1/ops", `{"op": "base.dump", "base": "shop-one"}`)
 	var op Op
 	if err := json.Unmarshal(w.Body.Bytes(), &op); err != nil || status != http.StatusAccepted {
 		t.Fatalf("base.dump = %d: %s", status, w.Body)
@@ -1041,7 +1041,7 @@ func TestActions(t *testing.T) {
 	if err := op.Failure("агент a"); !errors.Is(err, config.ErrNotFound) {
 		t.Errorf("Failure = %v: the client would not exit with 4", err)
 	}
-	if st := ta.s.pool.state("shop-dev"); st.Held != "" || st.Busy {
+	if st := ta.s.pool.state("shop-one"); st.Held != "" || st.Busy {
 		t.Errorf("the base is not given back: %+v", st)
 	}
 }
@@ -1069,19 +1069,19 @@ func TestOpFailure(t *testing.T) {
 
 func TestHold(t *testing.T) {
 	ta := newTestAgent(t)
-	release, err := ta.s.pool.hold(t.Context(), "shop-dev", "идёт операция push op_X")
+	release, err := ta.s.pool.hold(t.Context(), "shop-one", "идёт операция push op_X")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = (&base{p: ta.s.pool, name: "shop-dev"}).Info(t.Context())
+	_, err = (&base{p: ta.s.pool, name: "shop-one"}).Info(t.Context())
 	if !errors.Is(err, config.ErrRefused) || !strings.Contains(err.Error(), "op_X") {
 		t.Errorf("a call on a held base = %v", err)
 	}
-	if st := ta.s.pool.state("shop-dev"); st.Held == "" || st.Open {
+	if st := ta.s.pool.state("shop-one"); st.Held == "" || st.Open {
 		t.Errorf("state of a held base = %+v", st)
 	}
 	release()
-	if st := ta.s.pool.state("shop-dev"); st.Held != "" {
+	if st := ta.s.pool.state("shop-one"); st.Held != "" {
 		t.Errorf("state after release = %+v", st)
 	}
 }

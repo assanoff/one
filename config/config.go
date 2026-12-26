@@ -4,7 +4,7 @@
 
 // Package config describes the bases and projects one works on and resolves
 // a name to a base: from the configuration file, by the conventions of a
-// project (conf\X with its bases X-dev, X and X-prod), from a connection
+// project (conf\X with its base X-one, a copy with data X and X-prod), from a connection
 // string or from a .cf file. The file itself is read by the cmd package;
 // this one gets the decoded values.
 package config
@@ -21,7 +21,7 @@ import (
 // folder no one set is an error of the command that needs it (Need), and
 // one in a project with a base named works with no file at all.
 type Config struct {
-	Home      string        `mapstructure:"home"`      // file bases X-dev and X; no default
+	Home      string        `mapstructure:"home"`      // file bases of the projects; no default
 	Conf      string        `mapstructure:"conf"`      // projects, default <home>/conf
 	Artifacts string        `mapstructure:"artifacts"` // released .cf; no default
 	ProdDir   string        `mapstructure:"prod-dir"`  // .cf of the prod bases; no default
@@ -61,7 +61,7 @@ type AgentSpec struct {
 // ProjectSpec overrides the conventions of one project.
 type ProjectSpec struct {
 	Dir        string   `mapstructure:"dir"`  // default <conf>/<name>
-	Dev        string   `mapstructure:"dev"`  // default <name>-dev
+	Dev        string   `mapstructure:"dev"`  // default <name>-one
 	Data       string   `mapstructure:"data"` // default <name>
 	Prod       string   `mapstructure:"prod"` // default <name>-prod
 	CF         string   `mapstructure:"cf"`   // the prod .cf: a path or a name in prod-dir; default <name>.cf
@@ -98,7 +98,7 @@ var folders = map[string]struct {
 	what  string
 	flags []string
 }{
-	"home":      {"каталог файловых баз проектов: X-dev и X", nil},
+	"home":      {"каталог файловых баз проектов: X-one", nil},
 	"conf":      {"каталог проектов; по умолчанию <home>/conf", nil},
 	"artifacts": {"каталог выпусков .cf", nil},
 	"prod-dir":  {"каталог .cf рабочих баз", []string{"--prod-dir"}},

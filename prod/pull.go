@@ -50,7 +50,7 @@ func (r *Report) Same() bool {
 // Pull compares the project with prod: the .cf is loaded into a scratch
 // base, .one/prod/base, dumped into .one/prod/files (only the changed
 // objects on a second run) and hashed in a private object store. With
-// apply, prod's edits are carried into the working tree and X-dev, without
+// apply, prod's edits are carried into the working tree and X-one, without
 // a commit. With --preview the report is made only from a snapshot of the
 // same .cf (the comparison only reads), and apply only says what it would do.
 func Pull(ctx context.Context, j *Job, apply bool) (*Report, error) {
@@ -273,9 +273,9 @@ func LastReport(root string) (*Report, error) {
 	return r, json.Unmarshal(data, r)
 }
 
-// apply carries prod's edits into the working tree and X-dev, without a
+// apply carries prod's edits into the working tree and X-one, without a
 // commit. With nothing of ours unreleased and nothing lost, the prod .cf is
-// loaded into X-dev and dumped into the project: an exact copy of prod.
+// loaded into X-one and dumped into the project: an exact copy of prod.
 // Otherwise the prod files (but the old versions) are put over the working
 // tree and deployed.
 func (j *Job) apply(ctx context.Context, r *Report) error {

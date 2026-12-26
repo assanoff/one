@@ -19,7 +19,7 @@ import (
 )
 
 // fakeAgent is an agent that does what it is told at once and finds nothing,
-// with shop-prod and shop-test on it in the configuration of the test. The
+// with shop-one, shop-prod and shop-test on it in the configuration of the test. The
 // func it returns gives the operations started since the last call.
 func fakeAgent(t *testing.T) func() []string {
 	t.Helper()
@@ -43,6 +43,7 @@ func fakeAgent(t *testing.T) func() []string {
 	if err := os.WriteFile(file, []byte(`agents:
   loc: {url: "`+srv.URL+`", fingerprint: "`+agent.Fingerprint(srv.Certificate().Raw)+`", key: "env:LOC_KEY"}
 bases:
+  shop-one: {agent: loc, role: dev}
   shop-prod: {agent: loc, role: prod}
   shop-test: {agent: loc, role: data}
 `), 0o644); err != nil {

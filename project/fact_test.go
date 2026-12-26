@@ -255,7 +255,7 @@ func TestDumpInfoAside(t *testing.T) {
 	if _, err := r.Run(ctx, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"); err != nil {
 		t.Fatal(err)
 	}
-	p := &Project{Root: root, Name: "x", Base: &config.Base{Name: "x-dev", File: `C:\bases\x-dev`}}
+	p := &Project{Root: root, Name: "x", Base: &config.Base{Name: "x-one", File: `C:\bases\x-one`}}
 	info, kept := filepath.Join(root, "ConfigDumpInfo.xml"), filepath.Join(root, ".one", "state", "ConfigDumpInfo.xml")
 	read := func(f string) string {
 		data, err := os.ReadFile(f)

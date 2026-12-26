@@ -21,13 +21,9 @@ import (
 	"github.com/assanoff/one/prod"
 )
 
-// job ties a prod .cf to its project and the project's bases.
+// job ties a prod .cf to its project and the project's base.
 func (a *app) job(c *cobra.Command, cp *config.Project, src prod.Source) (*prod.Job, error) {
 	dev, err := a.cfg.BaseOf(cp, config.KindDev)
-	if err != nil {
-		return nil, err
-	}
-	data, err := a.cfg.BaseOf(cp, config.KindData)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +31,7 @@ func (a *app) job(c *cobra.Command, cp *config.Project, src prod.Source) (*prod.
 	if err != nil {
 		return nil, err
 	}
-	return &prod.Job{Src: src, P: p, Data: data.File}, nil
+	return &prod.Job{Src: src, P: p}, nil
 }
 
 // source is the prod .cf of a project: cf of the project in the file, or
@@ -105,18 +101,16 @@ func newInitCmd(a *app) *cobra.Command {
 	var noCommit bool
 	c := &cobra.Command{
 		Use:   "init <проект>...",
-		Short: "Разворачивает проекты из .cf прода: X-dev, X, <conf>\\X, первый коммит",
+		Short: "Разворачивает проекты из .cf прода: база X-one, <conf>\\X, первый коммит",
 		Long: `.cf прода проекта X – cf проекта X в файле настроек (путь или имя в
 prod-dir), иначе X.cf в prod-dir (--prod-dir, ONE_PROD_DIR или prod-dir в
-файле настроек). Проект создаётся в <conf>\X, базы – в <home>. Для каждого:
+файле настроек). Проект создаётся в <conf>\X, его база – в <home>. Для каждого:
 
-  1. файловые базы X-dev и X, если их нет;
-  2. .cf прода копируется в <conf>\X\.one\prod и загружается в X-dev
+  1. файловая база X-one, если её нет;
+  2. .cf прода копируется в <conf>\X\.one\prod и загружается в X-one
      (из .cf, не из XML: права ролей не расширяются), обновляется БД;
-  3. X – копия только что развёрнутой X-dev, пустая база под копию данных
-     прода; существующая X не трогается никогда;
-  4. git init, .gitignore, .gitattributes, полная выгрузка X-dev;
-  5. первый коммит «init: prod <дата> (<файл>.cf)», если не --no-commit.
+  3. git init, .gitignore, .gitattributes, полная выгрузка X-one;
+  4. первый коммит «init: prod <дата> (<файл>.cf)», если не --no-commit.
 
 Прерванная инициализация продолжается с того места, где остановилась; после
 --no-commit повторный запуск делает только коммит. Проект, где уже есть
@@ -198,7 +192,7 @@ func newPullCmd(a *app) *cobra.Command {
 сверки, сверка идёт по прошлой выгрузке. С -n отчёт есть только тогда: он
 читает прошлую выгрузку и ничего не пишет; --apply -n показывает шаги.
 
---apply переносит правки прода в рабочее дерево и в X-dev, без коммита:
+--apply переносит правки прода в рабочее дерево и в X-one, без коммита:
 его делаете вы после git diff. Только при чистом дереве и без конфликтов.
 Без проектов – проект текущего каталога.`,
 		Example: `  one pull                    сверить текущий проект с продом
@@ -233,7 +227,7 @@ func newPullCmd(a *app) *cobra.Command {
 			return errors.Join(errs...)
 		},
 	}
-	c.Flags().BoolVar(&apply, "apply", false, "перенести правки прода в рабочее дерево и X-dev (без коммита)")
+	c.Flags().BoolVar(&apply, "apply", false, "перенести правки прода в рабочее дерево и X-one (без коммита)")
 	c.Flags().BoolVar(&all, "all", false, "все проекты")
 	prodDirFlag(c)
 	return c

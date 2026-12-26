@@ -45,6 +45,17 @@ func emptyHome(t *testing.T) string {
 	return h
 }
 
+// makeBase makes an empty file that passes for the file base name in home.
+func makeBase(t *testing.T, home, name string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(home, name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, name, "1Cv8.1CD"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestExitCodes(t *testing.T) {
 	h := emptyHome(t)
 	t.Chdir(".") // -C changes the folder of the process: back after the test
@@ -147,7 +158,7 @@ func TestStatusJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &list); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if len(list) != 1 || list[0].Project != "shop" || list[0].Dev.Base != "shop-dev" || list[0].Prod.Checked {
+	if len(list) != 1 || list[0].Project != "shop" || list[0].Dev.Base != "shop-one" || list[0].Prod.Checked {
 		t.Errorf("status = %+v", list)
 	}
 }
@@ -193,8 +204,12 @@ bases:
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 3 || rows[0].Name != "shop-prod" || rows[0].Role != "prod" || rows[0].Password != "env:SHOP_PW" {
+	if len(rows) != 2 || rows[1].Name != "shop-one" || rows[1].Role != "dev" || rows[0].Name != "shop-prod" || rows[0].Role != "prod" || rows[0].Password != "env:SHOP_PW" {
 		t.Errorf("bases = %+v", rows)
+	}
+	makeBase(t, h, "shop") // a copy with data, beside the project's own base
+	if _, out, _ := run(t, "base", "list"); !strings.Contains(out, "\nshop\tdata\t") {
+		t.Errorf("the copy with data is not listed:\n%s", out)
 	}
 
 	code, out, _ = run(t, "config", "view", "--json", "--timeout", "5m")

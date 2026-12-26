@@ -34,7 +34,7 @@ func newExecCmd(a *app) *cobra.Command {
 
 --rollback – в транзакции, которая откатывается в любом случае: данные базы
 остаются как были. То, что код сделал вне базы, – файлы, HTTP-запросы,
-письма – не откатывается. В копиях прода (база X) адреса обменов боевые:
+письма – не откатывается. В базе с данными прода адреса обменов боевые:
 такой код не запускайте ни с --rollback, ни без.
 
 Код выполняется внешней обработкой one_exec: её один раз собирает
@@ -45,7 +45,7 @@ one. Рабочие базы (role: prod) и серверные базы без 
 (операция data.exec, ключу нужно право act); на рабочей базе – никогда.
 ` + dataLong,
 		Example: `  one exec --rollback проверка.bsl
-  echo 'Результат = Справочники.Валюты.НайтиПоКоду("398");' | one exec -b shop-dev --rollback -
+  echo 'Результат = Справочники.Валюты.НайтиПоКоду("398");' | one exec -b shop-one --rollback -
   one exec -p Файл=C:\Temp\цены.xml -p 'Объекты:=[{"type":"CatalogRef.Номенклатура","id":"7f3c…"}]' загрузка.bsl
   one exec -b shop-test --rollback проверка.bsl   через агента на сервере
   one exec -n --rollback проверка.bsl        что будет сделано`,
@@ -56,7 +56,7 @@ one. Рабочие базы (role: prod) и серверные базы без 
 				return usageError{err}
 			}
 			// The base first: a refused one should not wait for the code on stdin.
-			b, cl, err := a.codeBase(base)
+			b, cl, err := a.codeBase(c, base)
 			if err != nil {
 				return err
 			}
@@ -118,7 +118,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 агента – вызывает агент на сервере (операция data.call, право act).
 ` + dataLong,
 		Example: `  one call ОбщегоНазначения.ТекущаяДатаСеанса
-  one call -b shop-dev Справочники.Валюты.НайтиПоКоду '"398"'
+  one call -b shop-one Справочники.Валюты.НайтиПоКоду '"398"'
   one call -n ОбменДанными.Проверить '{"type":"CatalogRef.Узлы","id":"7f3c…"}'`,
 		Args: args(1, -1),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -131,7 +131,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 				}
 				callArgs = append(callArgs, v)
 			}
-			b, cl, err := a.codeBase(base)
+			b, cl, err := a.codeBase(c, base)
 			if err != nil {
 				return err
 			}
@@ -163,7 +163,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 // the client of its agent when that reaches it: then the code runs there,
 // as an operation, and a prod base is refused here already, as the agent
 // refuses it. A base here has no client.
-func (a *app) codeBase(name string) (*config.Base, *agent.Client, error) {
+func (a *app) codeBase(c *cobra.Command, name string) (*config.Base, *agent.Client, error) {
 	b, err := a.cfg.Resolve(name, ".", config.KindData)
 	if err != nil {
 		return nil, nil, err
@@ -172,6 +172,7 @@ func (a *app) codeBase(name string) (*config.Base, *agent.Client, error) {
 		if err := a.dataCheck(b, true); err != nil {
 			return nil, nil, err
 		}
+		a.standsIn(c, b)
 		return b, nil, nil
 	}
 	if b.Role == config.RoleProd {
@@ -182,6 +183,7 @@ func (a *app) codeBase(name string) (*config.Base, *agent.Client, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	a.standsIn(c, b)
 	return b, cl, nil
 }
 

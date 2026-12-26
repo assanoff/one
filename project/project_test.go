@@ -22,7 +22,7 @@ func tree(t *testing.T, files ...string) *Project {
 	for _, f := range files {
 		write(t, root, f)
 	}
-	return &Project{Root: root, Name: "x", Base: &config.Base{Name: "x-dev", File: `C:\bases\x-dev`}}
+	return &Project{Root: root, Name: "x", Base: &config.Base{Name: "x-one", File: `C:\bases\x-one`}}
 }
 
 func write(t *testing.T, root, f string) {
@@ -103,7 +103,7 @@ func TestPlan(t *testing.T) {
 		t.Errorf("a file deleted: %+v", pl)
 	}
 
-	p.Base = &config.Base{Name: "y-dev", File: `C:\bases\y-dev`}
+	p.Base = &config.Base{Name: "y-one", File: `C:\bases\y-one`}
 	if pl, _ := p.Plan(false); !strings.Contains(pl.Full, "ещё не загружалась") {
 		t.Errorf("another base: %+v", pl)
 	}

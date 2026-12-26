@@ -21,7 +21,7 @@ func newExtCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "ext",
 		Short: "Расширения конфигурации: собрать, загрузить, выгрузить, удалить",
-		Long: `Расширения конфигурации базы. Внутри каталога проекта – база X-dev, другая –
+		Long: `Расширения конфигурации базы. Внутри каталога проекта – база X-one, другая –
 через -b. Рабочие базы (role: prod) команды, которые их меняют, не трогают.`,
 	}
 	c.AddCommand(newExtListCmd(a), newExtBuildCmd(a), newExtLoadCmd(a), newExtApplyCmd(a),
@@ -38,10 +38,10 @@ func newExtListCmd(a *app) *cobra.Command {
 безопасный режим. Пользователь – из настроек базы. Рабочие базы one
 напрямую не открывает.`,
 		Example: `  one ext list -b shop
-  one ext list -b shop-dev --json`,
+  one ext list -b shop-one --json`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			b, err := a.dataBaseOf(base, config.KindDev, false)
+			b, err := a.dataBaseOf(c, base, config.KindDev, false)
 			if err != nil {
 				return err
 			}
@@ -97,7 +97,7 @@ UUID собственных объектов расширения остаютс
 --users и/или --roles или --open: build пишет их в строки модуля сервиса
 РазрешённыеПользователи = "" и РазрешённыеРоли = "", проверяет их сам модуль.`,
 		Example: `  one ext build C:\1C\ext\src --for C:\1C\projects\shop
-  one ext build C:\1C\ext\src --for shop-dev --users api -o C:\Temp\ext-shop
+  one ext build C:\1C\ext\src --for shop-one --users api -o C:\Temp\ext-shop
   one ext build C:\1C\ext\src --for shop --open`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -246,8 +246,8 @@ func newExtLoadCmd(a *app) *cobra.Command {
 иначе из Configuration.xml выгрузки. --update-db сразу обновляет базу данных
 отдельным запуском Конфигуратора (в одном он отказывает). Рабочие базы не
 меняет.`,
-		Example: `  one ext load C:\Temp\ext-shop -b shop-dev --update-db
-  one ext load Доработки.cfe --name Доработки -b C:\Temp\shop-dev
+		Example: `  one ext load C:\Temp\ext-shop -b shop-one --update-db
+  one ext load Доработки.cfe --name Доработки -b C:\Temp\shop-one
   one ext load build\Доработки -n`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -287,7 +287,7 @@ func newExtApplyCmd(a *app) *cobra.Command {
 		Short: "Обновить базу данных для расширения",
 		Long: `/UpdateDBCfg -Extension: изменения загруженного расширения вступают в силу.
 Рабочие базы не меняет.`,
-		Example: `  one ext apply --name Доработки -b shop-dev
+		Example: `  one ext apply --name Доработки -b shop-one
   one ext apply --name Доработки -n`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -315,7 +315,7 @@ func newExtExportCmd(a *app) *cobra.Command {
 		Long: `Выгружает расширение --name в каталог (иерархический формат); без --name –
 все расширения базы, каждое в свой подкаталог.`,
 		Example: `  one ext export C:\Temp\ext --name Доработки -b shop
-  one ext export C:\Temp\exts -b shop-dev`,
+  one ext export C:\Temp\exts -b shop-one`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			dir, err := filepath.Abs(operands[0])

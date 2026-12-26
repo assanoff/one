@@ -9,8 +9,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -51,6 +53,8 @@ type Base struct {
 	CheckModes []string
 	Source     string // where the description came from, for "base show"
 	Agent      *Agent // read through an agent on its server; nil: here
+
+	Instead string // the data base this one stands in for: the project has none
 }
 
 // Agent is the agent a base is reached through.
@@ -210,15 +214,16 @@ type Kind int
 
 // The kinds of work on a base.
 const (
-	KindDev  Kind = iota // configuration work: X-dev
-	KindData             // data: X
+	KindDev  Kind = iota // configuration work: X-one
+	KindData             // data: X, or X-one when there is no X
 	KindProd             // comparison with prod: X-prod
 )
 
 // Resolve finds the base a command works on. name is what -b said: a name
 // from the configuration, a connection string (File=...; Srvr=...;Ref=...),
-// a .cf file, the folder of a file base or base@folder (copyOf). With name "" it is the base of the
-// project dir belongs to that fits kind.
+// a .cf file, the folder of a file base or base@folder (copyOf). With name ""
+// it is the base of the project dir belongs to that fits kind; for data the
+// project's own base when it has no copy with data, and Instead says so.
 func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 	if name == "" {
 		p, err := c.FindProject(dir)
@@ -229,7 +234,15 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 			return nil, NotFound("база не указана, а текущий каталог не в проекте – " +
 				"укажите -b <база> или перейдите в каталог проекта (git с XML-выгрузкой конфигурации)")
 		}
-		return c.BaseOf(p, kind)
+		if kind != KindData || c.HasData(p) {
+			return c.BaseOf(p, kind)
+		}
+		b, err := c.BaseOf(p, KindDev)
+		if err != nil {
+			return nil, err
+		}
+		b.Instead = p.Data
+		return b, nil
 	}
 	switch {
 	case strings.Contains(name, "="):
@@ -257,9 +270,20 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 	if strings.ContainsAny(name, `\/:`) {
 		return nil, NotFound("нет базы %s", name)
 	}
-	proj, kind := strings.TrimSuffix(name, "-dev"), KindData
+	for _, n := range slices.Sorted(maps.Keys(c.Projects)) {
+		if s := c.Projects[n]; s == nil || name != s.Dev && name != s.Data {
+			continue
+		}
+		if p := c.Project(n); p != nil {
+			if name == p.Dev {
+				return c.BaseOf(p, KindDev)
+			}
+			return c.BaseOf(p, KindData)
+		}
+	}
+	proj, kind := strings.TrimSuffix(name, "-one"), KindData
 	switch {
-	case strings.HasSuffix(name, "-dev"):
+	case strings.HasSuffix(name, "-one"):
 		kind = KindDev
 	case strings.HasSuffix(name, "-prod"):
 		proj, kind = strings.TrimSuffix(name, "-prod"), KindProd
@@ -272,6 +296,45 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 		}
 	}
 	return c.BaseOf(p, kind)
+}
+
+// HasData reports whether the project has a data base besides its own: one
+// the configuration names or describes, there or not, or a file base in Home.
+func (c *Config) HasData(p *Project) bool {
+	return p.dataSet || c.Bases[strings.ToLower(p.Data)] != nil ||
+		c.Home != "" && isFileBase(filepath.Join(c.Home, p.Data))
+}
+
+// NoBase is the error of a file base that is not there. When the project
+// still has the base under its old name, X-dev, it says what to do: one
+// does not take that base by itself.
+func (c *Config) NoBase(b *Base) error {
+	if old := c.oldDev(b); old != "" {
+		return NotFound("нет файловой базы %s (%s); %s", b.File, b.Source, old)
+	}
+	return NotFound("нет файловой базы %s (%s): проверьте имя – one base list", b.File, b.Source)
+}
+
+// oldDev is what to do with the base X-dev when b is the X-one the
+// conventions give project X and only X-dev is there; "" otherwise.
+func (c *Config) oldDev(b *Base) string {
+	proj := b.Project
+	byRule := conventional(proj, "").Dev
+	if s := c.Projects[proj]; proj == "" || b.Name != byRule || s != nil && s.Dev != "" ||
+		c.Home != "" && !samePath(b.File, filepath.Join(c.Home, byRule)) {
+		return ""
+	}
+	old := proj + "-dev"
+	name := fmt.Sprintf("или назовите её в %s: projects.%s.dev: %s", c.where(), proj, old)
+	if c.Bases[strings.ToLower(old)] != nil {
+		return fmt.Sprintf("есть %s, описанная в настройках, – так база проекта называлась раньше: "+
+			"переименуйте bases.%s в bases.%s %s", old, old, byRule, name)
+	}
+	if c.Home != "" && isFileBase(filepath.Join(c.Home, old)) {
+		return fmt.Sprintf("есть %s – так база проекта называлась раньше: "+
+			"переименуйте каталог в %s %s", filepath.Join(c.Home, old), byRule, name)
+	}
+	return ""
 }
 
 // copyOf is base@folder: the folder of a file base, as -b <folder> takes
@@ -295,9 +358,10 @@ func (c *Config) copyOf(src, dir string, kind Kind) (*Base, error) {
 	}, nil
 }
 
-// BaseOf is the base of project p that fits kind: as the configuration
-// describes it, or by the conventions. X-dev and X are file bases in Home,
-// X-dev takes what the project's .env says; X-prod must be described.
+// BaseOf is the base of project p of that kind, there or not: as the
+// configuration describes it, or by the conventions. X-one and X are file
+// bases in Home, X-one takes what the project's .env says; X-prod must be
+// described.
 func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 	name := p.BaseName(kind)
 	if spec, ok := c.Bases[strings.ToLower(name)]; ok {
@@ -330,9 +394,13 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 		if kind == KindDev {
 			env = ", ONE_IB_PATH в .env проекта"
 		}
+		old := c.oldDev(b)
+		if old != "" {
+			old = "; " + old
+		}
 		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов) – "+
-			"укажите -b <база>, опишите %s в bases%s или задайте home: ONE_HOME или home в %s",
-			name, name, env, c.where())}
+			"укажите -b <база>, опишите %s в bases%s или задайте home: ONE_HOME или home в %s%s",
+			name, name, env, c.where(), old)}
 	}
 	b.CheckModes = p.CheckModes
 	return b, nil

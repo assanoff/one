@@ -43,7 +43,7 @@ info, query, metadata, describe – те же, что у агента (/mcp/<б�
   "shop": {"type": "stdio", "command": "one", "args": ["mcp", "serve", "-b", "shop"]}
 ` + dataLong,
 		Example: `  one mcp serve -b shop
-  one mcp serve -b shop-dev --write
+  one mcp serve -b shop-one --write
   claude mcp add shop -- one mcp serve -b shop`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -53,7 +53,7 @@ info, query, metadata, describe – те же, что у агента (/mcp/<б�
 			if idle < 0 {
 				return usageError{fmt.Errorf("--idle-close %s: нужно 0 (держать) или больше", idle)}
 			}
-			b, err := a.dataBase(base, write)
+			b, err := a.dataBase(c, base, write)
 			if err != nil {
 				return err
 			}

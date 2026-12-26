@@ -68,8 +68,7 @@ func All(dir string) ([]string, error) {
 // Job is one prod .cf and the project it goes to.
 type Job struct {
 	Src      Source
-	P        *project.Project // the project and its build base, X-dev
-	Data     string           // the folder of the data copy, X
+	P        *project.Project // the project and its build base, X-one
 	NoCommit bool             // init: do everything but the commit
 
 	// Dir is the folder of the copy of the .cf and the snapshot; empty:

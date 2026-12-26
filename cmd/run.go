@@ -67,8 +67,9 @@ func newRunCmd(a *app) *cobra.Command {
 --thick: без него клиент её не запускает и ждёт до --timeout.
 
 Регламентные задания клиент файловой базы не выполняет (/AllowExecuteScheduledJobs
--Off), --jobs их разрешает. Без -b – база X проекта. Рабочие базы (role: prod) и
-серверные базы без роли – отказ.
+-Off), --jobs их разрешает. Без -b – копия с данными X, если она
+есть, иначе база проекта X-one. Рабочие базы (role: prod) и серверные базы
+без роли – отказ.
 
 База через агента (agent: в настройках): клиента запускает агент на сервере
 (операция enterprise.run, ключу нужно право act), обработка --execute уходит на
@@ -100,6 +101,7 @@ allow-prod-writes.`,
 				return err
 			}
 			if b.Agent != nil {
+				a.standsIn(c, b)
 				return a.agentRun(c, b, o)
 			}
 			if o.allowProd {
@@ -108,6 +110,7 @@ allow-prod-writes.`,
 			if err := a.dataCheck(b, true); err != nil {
 				return err
 			}
+			a.standsIn(c, b)
 			r, cn, err := a.runnerConn(c, b, "")
 			if err != nil {
 				return err

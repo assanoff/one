@@ -4,7 +4,7 @@
 
 // Package project carries out our flow on one project: a configuration
 // kept in git as a Designer XML dump (Configuration.xml at the root) and
-// its build base, X-dev. Files go into the base (Deploy), the base into
+// its build base, X-one. Files go into the base (Deploy), the base into
 // files (Export), a .cf is released from a commit (Release).
 package project
 
@@ -30,7 +30,7 @@ import (
 type Project struct {
 	Root    string       // the working tree, Configuration.xml in it
 	Name    string       // conf\<Name>, and the prefix of a .cf released
-	Base    *config.Base // the build base, X-dev
+	Base    *config.Base // the build base, X-one
 	Conn    platform.Conn
 	Runner  *platform.Runner
 	Out     io.Writer // progress; nil = discard

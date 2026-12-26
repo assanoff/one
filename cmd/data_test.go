@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,5 +143,74 @@ func TestRefusedBeforeStdin(t *testing.T) {
 				t.Errorf("exit %d, want %d", code, ExitRefused)
 			}
 		})
+	}
+}
+
+// TestStandsIn: with no copy with data the commands on data take the
+// project's own base and say so once; not with --json, whose errors are
+// alone on standard error, and not for a base named.
+func TestStandsIn(t *testing.T) {
+	ops := fakeAgent(t)
+	const line = "==> база shop-one (копии с данными shop нет)\n"
+	code := filepath.Join(t.TempDir(), "code.bsl")
+	if err := os.WriteFile(code, []byte("Результат = 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"query", "ВЫБРАТЬ 1"},
+		{"metadata", "Catalogs"},
+		{"exec", code},
+		{"call", "М.Ф"},
+		{"run", "--command", "x"},
+		{"base", "dump", "-n"},
+	} {
+		for flag, want := range map[string]int{"": 1, "--json": 0, "-q": 0, "--base=shop-one": 0} {
+			call := slices.Clone(args)
+			if flag != "" {
+				call = append(call, flag)
+			}
+			code, _, stderr := run(t, call...)
+			if code != ExitOK || strings.Count(stderr, line) != want {
+				t.Errorf("one %q: exit %d, the line %d times, want %d\n%s", call, code, strings.Count(stderr, line), want, stderr)
+			}
+		}
+	}
+	for _, op := range ops() {
+		if !strings.HasSuffix(op, " shop-one") {
+			t.Errorf("operation %s, not on shop-one", op)
+		}
+	}
+}
+
+// TestNoOldBase: a base X-dev is not taken for X-one, by any command, nor
+// is X-one made in its place without a word.
+func TestNoOldBase(t *testing.T) {
+	h := emptyHome(t)
+	makeBase(t, h, "shop-dev")
+	dt := filepath.Join(h, "shop.dt")
+	if err := os.WriteFile(dt, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(h, "conf", "shop"))
+	for _, args := range [][]string{
+		{"deploy"},
+		{"cfg", "check"},
+		{"query", "ВЫБРАТЬ 1"},
+		{"mcp", "serve"},
+		{"run", "--command", "x"},
+		{"base", "open"},
+		{"base", "open", "--designer"},
+		{"base", "dump"},
+		{"base", "restore", dt, "--yes"},
+		{"base", "rm", "shop-one", "--yes"},
+	} {
+		code, _, stderr := run(t, args...)
+		if code != ExitNotFound || !strings.Contains(stderr, "переименуйте каталог в shop-one") ||
+			!strings.Contains(stderr, "projects.shop.dev: shop-dev") {
+			t.Errorf("one %q: exit %d\n%s", args, code, stderr)
+		}
+	}
+	if code, _, stderr := run(t, "query", "-b", "shop", "ВЫБРАТЬ 1"); code != ExitNotFound || strings.Contains(stderr, "shop-one") {
+		t.Errorf("-b shop fell back: exit %d\n%s", code, stderr)
 	}
 }

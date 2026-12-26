@@ -36,7 +36,7 @@ func home(t *testing.T, projects ...string) *Config {
 
 func TestResolveConventions(t *testing.T) {
 	c := home(t, "shop")
-	env := "ONE_IB_PATH=D:\\bases\\shop-dev\nONE_USER=admin\nONE_PASSWORD=\"x\"\nONE_CHECK_MODES=Server\n"
+	env := "ONE_IB_PATH=D:\\bases\\shop-one\nONE_USER=admin\nONE_PASSWORD=\"x\"\nONE_CHECK_MODES=Server\n"
 	if err := os.WriteFile(filepath.Join(c.Conf, "shop", ".env"), []byte(env), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestResolveConventions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dev.Name != "shop-dev" || dev.File != `D:\bases\shop-dev` || dev.User != "admin" || dev.Role != RoleDev {
+	if dev.Name != "shop-one" || dev.File != `D:\bases\shop-one` || dev.User != "admin" || dev.Role != RoleDev {
 		t.Errorf("dev = %+v", dev)
 	}
 	if pw, _ := dev.Password.Value(); pw != "x" || dev.Password.String() != ".env проекта" {
@@ -257,7 +257,7 @@ func TestNoBuiltInFolders(t *testing.T) {
 			t.Errorf("Need(%s) = %v, want %q", tc.key, err, tc.want)
 		}
 	}
-	if _, err := c.Resolve("shop-dev", t.TempDir(), KindDev); !errors.Is(err, ErrUnset) ||
+	if _, err := c.Resolve("shop-one", t.TempDir(), KindDev); !errors.Is(err, ErrUnset) ||
 		!strings.Contains(err.Error(), "ONE_IB_PATH в .env проекта") {
 		t.Errorf("a base by the conventions with no home: %v", err)
 	}
@@ -276,5 +276,114 @@ func TestNoBuiltInFolders(t *testing.T) {
 	h := &Config{Home: `C:\1C\bases`}
 	if err := h.Fill(); err != nil || h.Conf != `C:\1C\bases\conf` {
 		t.Errorf("conf from home = %q, %v", h.Conf, err)
+	}
+}
+
+// TestOneBase: a project has one base, X-one, and the commands on data take
+// it unless there is a copy with data X; what the configuration names is
+// taken, there or not.
+func TestOneBase(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		bases         []string // in home
+		project       *ProjectSpec
+		described     string // in bases
+		base, instead string
+	}{
+		{"nothing", nil, nil, "", "shop-one", "shop"},
+		{"its own", []string{"shop-one"}, nil, "", "shop-one", "shop"},
+		{"both", []string{"shop-one", "shop"}, nil, "", "shop", ""},
+		{"a described copy that is not there", []string{"shop-one"}, nil, "shop", "shop", ""},
+		{"a named copy that is not there", []string{"shop-one"}, &ProjectSpec{Data: "shop-live"}, "", "shop-live", ""},
+		{"X itself named, not there", []string{"shop-one"}, &ProjectSpec{Data: "shop"}, "", "shop", ""},
+		{"its own under another name", []string{"shop-dev"}, &ProjectSpec{Dev: "shop-dev"}, "", "shop-dev", "shop"},
+		{"the old name is not taken", []string{"shop-dev"}, nil, "", "shop-one", "shop"},
+	} {
+		c := home(t, "shop")
+		for _, b := range tc.bases {
+			makeBase(t, c.Home, b)
+		}
+		if tc.project != nil {
+			c.Projects = map[string]*ProjectSpec{"shop": tc.project}
+		}
+		if tc.described != "" {
+			c.Bases = map[string]*BaseSpec{tc.described: {File: filepath.Join(c.Home, tc.described)}}
+		}
+		dir := filepath.Join(c.Conf, "shop")
+		b, err := c.Resolve("", dir, KindData)
+		if err != nil || b.Name != tc.base || b.Instead != tc.instead {
+			t.Errorf("%s: %+v, %v; want %s instead of %q", tc.name, b, err, tc.base, tc.instead)
+		}
+		if b, err := c.Resolve("shop", dir, KindData); err != nil || b.Instead != "" ||
+			(tc.project == nil || tc.project.Data != "shop-live") && b.Name != "shop" {
+			t.Errorf("%s: -b shop = %+v, %v", tc.name, b, err)
+		}
+	}
+
+	// A name the configuration gives a base keeps its place in the project.
+	c := home(t, "shop")
+	c.Projects = map[string]*ProjectSpec{"shop": {Dev: "shop-dev"}}
+	if b, err := c.Resolve("shop-dev", ".", KindData); err != nil || b.Role != RoleDev || b.Project != "shop" {
+		t.Errorf("-b shop-dev, the project's own base = %+v, %v", b, err)
+	}
+}
+
+// TestOldDev: with X-one missing and X-dev there the error gives both ways
+// out; when the configuration or .env say where the base is, it does not.
+func TestOldDev(t *testing.T) {
+	hint := func(c *Config) string {
+		t.Helper()
+		b, err := c.Resolve("", filepath.Join(c.Conf, "shop"), KindDev)
+		if err != nil {
+			return err.Error()
+		}
+		err = c.NoBase(b)
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("NoBase = %v", err)
+		}
+		return err.Error()
+	}
+	c := home(t, "shop")
+	c.File = `C:\cfg\config.yaml`
+	if s := hint(c); strings.Contains(s, "shop-dev") || !strings.Contains(s, "one base list") {
+		t.Errorf("no old base: %s", s)
+	}
+	makeBase(t, c.Home, "shop-dev")
+	if s := hint(c); !strings.Contains(s, filepath.Join(c.Home, "shop-dev")) ||
+		!strings.Contains(s, "переименуйте каталог в shop-one или назовите её в "+c.File+": projects.shop.dev: shop-dev") {
+		t.Errorf("the old folder: %s", s)
+	}
+	c.Projects = map[string]*ProjectSpec{"shop": {Dev: "shop-build"}}
+	if s := hint(c); strings.Contains(s, "shop-dev") {
+		t.Errorf("a base the configuration names: %s", s)
+	}
+	c.Projects = nil
+	env := filepath.Join(c.Conf, "shop", ".env")
+	if err := os.WriteFile(env, []byte("ONE_IB_PATH=D:\\bases\\x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s := hint(c); strings.Contains(s, "shop-dev") {
+		t.Errorf("a base .env names: %s", s)
+	}
+
+	c = home(t, "shop")
+	c.Bases = map[string]*BaseSpec{"shop-dev": {File: `D:\bases\shop`}}
+	if s := hint(c); !strings.Contains(s, "переименуйте bases.shop-dev в bases.shop-one или назовите") {
+		t.Errorf("the old name described: %s", s)
+	}
+	c.Home = ""
+	if s := hint(c); !strings.Contains(s, "не задан home") || !strings.Contains(s, "projects.shop.dev: shop-dev") {
+		t.Errorf("the old name described, no home: %s", s)
+	}
+}
+
+// makeBase makes an empty file that passes for the file base name in home.
+func makeBase(t *testing.T, home, name string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(home, name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, name, "1Cv8.1CD"), nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

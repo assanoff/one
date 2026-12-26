@@ -39,8 +39,9 @@ func newBaseCmd(a *app) *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "Базы, с которыми работает one",
-		Long: `Базы из настроек и базы проектов по соглашениям (X-dev, X). Пароли не
-показываются – только откуда они берутся (env:, file:, .env проекта).`,
+		Long: `Базы из настроек и базы проектов по соглашениям: X-one и копия с данными X,
+если она есть. Пароли не показываются – только откуда они берутся (env:,
+file:, .env проекта).`,
 		Example: `  one base list
   one base list --json`,
 		Args: args(0, 0),
@@ -89,7 +90,11 @@ func (a *app) bases() ([]baseRow, error) {
 		return rows, nil //nolint:nilerr // no projects folder: only the configured bases
 	}
 	for _, cp := range ps {
-		for _, k := range []config.Kind{config.KindDev, config.KindData} {
+		kinds := []config.Kind{config.KindDev}
+		if a.cfg.HasData(cp) {
+			kinds = append(kinds, config.KindData)
+		}
+		for _, k := range kinds {
 			b, err := a.cfg.BaseOf(cp, k)
 			if err != nil {
 				return nil, err
@@ -214,7 +219,7 @@ func newConfigCmd(a *app) *cobra.Command {
 		Long: `Порядок: флаги > переменные ONE_<КЛЮЧ> > файл настроек > умолчание. Файл –
 --config, $ONE_CONFIG или ~/.config/one/config.yaml.
 
-  home       каталог файловых баз X-dev и X           ONE_HOME       нет умолчания
+  home       каталог файловых баз проектов (X-one)    ONE_HOME       нет умолчания
   conf       каталог проектов                         ONE_CONF       <home>/conf
   artifacts  каталог выпусков .cf (one release)       ONE_ARTIFACTS  нет умолчания
   prod-dir   каталог .cf рабочих баз (init, pull)     ONE_PROD_DIR   нет; --prod-dir

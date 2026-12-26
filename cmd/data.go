@@ -28,16 +28,16 @@ import (
 )
 
 // dataBase is the base a data command works on: the one -b names, else the
-// project's data base X. change says the command runs code or writes: then
+// project's copy with data X, else its own base X-one. change says the command runs code or writes: then
 // a prod base is refused, and so is a server base whose role nobody stated,
 // since it may be prod. Reading prod goes through the base's agent: one
 // does not reach the prod servers itself.
-func (a *app) dataBase(name string, change bool) (*config.Base, error) {
-	return a.dataBaseOf(name, config.KindData, change)
+func (a *app) dataBase(c *cobra.Command, name string, change bool) (*config.Base, error) {
+	return a.dataBaseOf(c, name, config.KindData, change)
 }
 
 // dataBaseOf is dataBase with the project's base of kind when -b is empty.
-func (a *app) dataBaseOf(name string, kind config.Kind, change bool) (*config.Base, error) {
+func (a *app) dataBaseOf(c *cobra.Command, name string, kind config.Kind, change bool) (*config.Base, error) {
 	b, err := a.cfg.Resolve(name, ".", kind)
 	if err != nil {
 		return nil, err
@@ -45,6 +45,7 @@ func (a *app) dataBaseOf(name string, kind config.Kind, change bool) (*config.Ba
 	if err := a.dataCheck(b, change); err != nil {
 		return nil, err
 	}
+	a.standsIn(c, b)
 	return b, nil
 }
 
@@ -69,7 +70,7 @@ func (a *app) dataCheck(b *config.Base, change bool) error {
 			"опишите её в %s с role: data, dev или scratch", b.Name, a.cfg.File)
 	}
 	if b.File != "" && !ib.IsBase(b.File) {
-		return config.NotFound("нет файловой базы %s (%s): проверьте путь – one base list", b.File, b.Source)
+		return a.cfg.NoBase(b)
 	}
 	return nil
 }

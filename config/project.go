@@ -13,7 +13,8 @@ import (
 )
 
 // Project is a configuration kept in git as a Designer XML dump, with its
-// three bases: Dev to build in, Data with a copy of prod's data, Prod.
+// bases: Dev, its own, to develop, test and release in; Data, a copy with
+// prod's data it may have besides; Prod.
 type Project struct {
 	Name       string
 	Dir        string
@@ -23,7 +24,8 @@ type Project struct {
 	CF         string // the prod .cf: a path or a name in prod-dir; "" = <Name>.cf in prod-dir
 	CheckModes []string
 
-	env map[string]string // the project's .env, read once
+	dataSet bool              // the configuration names Data: it is not optional
+	env     map[string]string // the project's .env, read once
 }
 
 // Env is a key of the project's .env, the settings of its build base; ""
@@ -51,7 +53,7 @@ func (c *Config) Project(name string) *Project {
 	if s := c.Projects[name]; s != nil {
 		p.Dir = cmp.Or(s.Dir, p.Dir)
 		p.Dev = cmp.Or(s.Dev, p.Dev)
-		p.Data = cmp.Or(s.Data, p.Data)
+		p.Data, p.dataSet = cmp.Or(s.Data, p.Data), s.Data != ""
 		p.Prod = cmp.Or(s.Prod, p.Prod)
 		p.CF = s.CF
 		p.CheckModes = s.CheckModes
@@ -68,7 +70,7 @@ func (c *Config) Project(name string) *Project {
 // conventional is the project name in dir with the bases the conventions
 // give it.
 func conventional(name, dir string) *Project {
-	return &Project{Name: name, Dir: dir, Dev: name + "-dev", Data: name, Prod: name + "-prod"}
+	return &Project{Name: name, Dir: dir, Dev: name + "-one", Data: name, Prod: name + "-prod"}
 }
 
 // loadEnv reads the project's .env; its ONE_CHECK_MODES count when the

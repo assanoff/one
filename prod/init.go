@@ -20,15 +20,13 @@ import (
 
 // Init deploys a project from the prod .cf:
 //
-//  1. the file bases X-dev and X, if they are not there;
-//  2. the .cf is copied into .one/prod and loaded into X-dev (from the .cf,
+//  1. the file base X-one, if it is not there;
+//  2. the .cf is copied into .one/prod and loaded into X-one (from the .cf,
 //     not from XML: the roles are not widened), the database is updated;
-//  3. X is a copy of the X-dev just made, an empty base for a copy of prod's
-//     data; an X that exists is never touched;
-//  4. git init, .gitignore and .gitattributes, a full dump of X-dev;
-//  5. the first commit «init: prod <date> (<file>.cf)», unless NoCommit.
+//  3. git init, .gitignore and .gitattributes, a full dump of X-one;
+//  4. the first commit «init: prod <date> (<file>.cf)», unless NoCommit.
 //
-// After it X-dev matches git. A run that was cut short goes on from where it
+// After it X-one matches git. A run that was cut short goes on from where it
 // stopped; with everything done but the commit it makes the commit.
 func Init(ctx context.Context, j *Job) error {
 	p := j.P
@@ -67,18 +65,6 @@ func Init(ctx context.Context, j *Job) error {
 		return err
 	}
 
-	switch _, err := os.Stat(filepath.Join(j.Data, "1Cv8.1CD")); {
-	case err == nil:
-		p.Say("База %s уже есть, не трогаю", j.Data)
-	case p.Preview:
-		p.Say("База %s будет копией %s", j.Data, p.Base.File)
-	default:
-		p.Say("База %s – копия %s", j.Data, p.Base.File)
-		if _, err := fileflow.Copy(filepath.Join(p.Base.File, "1Cv8.1CD"), filepath.Join(j.Data, "1Cv8.1CD")); err != nil {
-			return err
-		}
-	}
-
 	if !git.IsRepo(p.Root) && !p.Preview {
 		if err := git.Init(ctx, p.Root); err != nil {
 			return err
@@ -109,7 +95,7 @@ func Init(ctx context.Context, j *Job) error {
 	if err := fileflow.ReplaceBytes(done, []byte(st.Date+" "+st.SHA1+"\n"), 0o644); err != nil {
 		return err
 	}
-	p.Say("Развёрнуто: %s, %s, %s", p.Base.File, j.Data, p.Root)
+	p.Say("Развёрнуто: %s, %s", p.Base.File, p.Root)
 	return j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", st.Date, j.Src.Name()))
 }
 

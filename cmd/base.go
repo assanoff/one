@@ -55,7 +55,7 @@ func (a *app) existing(name string, kind config.Kind) (*config.Base, error) {
 		return nil, err
 	}
 	if !ib.IsBase(b.File) {
-		return nil, config.NotFound("нет файловой базы %s (%s): проверьте имя – one base list", b.File, b.Source)
+		return nil, a.cfg.NoBase(b)
 	}
 	return b, nil
 }
@@ -90,11 +90,11 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 		Short: "Новая файловая база: пустая, из .cf или из .dt",
 		Long: `Создаёт файловую базу (CREATEINFOBASE): пустую или, с --from, из файла
 конфигурации .cf или выгрузки .dt. Имя – база из настроек или по соглашению
-(X-dev, X в каталоге баз), либо путь к каталогу. Каталог, где база уже есть,
+(X-one, X в каталоге баз), либо путь к каталогу. Каталог, где база уже есть,
 не трогает.`,
 		Example: `  one base create C:\Temp\try --from shop-20261215-123556-5634642.cf
   one base create C:\Temp\copy --from shop.dt
-  one base create shop-dev -n`,
+  one base create shop-one -n`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			b, err := a.fileBase(operands[0], config.KindDev)
@@ -136,7 +136,7 @@ COM-соединение) не копирует, и пока идёт копия
 Пользователи у копии те же, что у исходной базы. Чтобы one открыл её под
 учётной записью исходной: -b <из>@<в>, например -b shop@C:\Temp\shop-copy.`,
 		Example: `  one base copy shop C:\Temp\shop-copy
-  one base copy shop-dev C:\Temp\shop-dev
+  one base copy shop-one C:\Temp\shop-one
   one base copy shop C:\Temp\shop-copy -n`,
 		Args: args(2, 2),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -180,10 +180,10 @@ func newBaseRmCmd(a *app) *cobra.Command {
 		Short: "Удалить файловую базу (только роли dev и scratch)",
 		Long: `Удаляет файловую базу: файлы платформы в её каталоге (1Cv8.1CD, журнал,
 индексы) и сам каталог, если в нём больше ничего нет. Только базы с ролью
-dev (X-dev) или scratch – копии данных и рабочие не удаляет. Открытую базу
+dev (X-one) или scratch – копии данных и рабочие не удаляет. Открытую базу
 не удаляет. Без терминала нужен --yes.`,
 		Example: `  one base rm shop-copy --yes
-  one base rm shop-dev -n`,
+  one base rm shop-one -n`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			b, err := a.existing(operands[0], config.KindDev)
@@ -225,11 +225,12 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "dump",
 		Short: "Выгрузка файловой базы в .dt",
-		Long: `Выгружает базу в файл .dt (/DumpIB). Без -b – база данных X проекта, без -o –
-файл <база>-<дата>-<время>.dt в текущем каталоге. База с agent: в настройках
+		Long: `Выгружает базу в файл .dt (/DumpIB). Без -b – копия с данными X
+проекта, если она есть, иначе X-one; без -o – файл <база>-<дата>-<время>.dt
+в текущем каталоге. База с agent: в настройках
 выгружается на своём сервере агентом (право act, на проде – prod-act), .dt
 скачивается; файловая база агента должна быть закрыта.`,
-		Example: `  one base dump -b shop-dev -o C:\Temp\shop-dev.dt
+		Example: `  one base dump -b shop-one -o C:\Temp\shop-one.dt
   one base dump -b shop -n`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -240,6 +241,7 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 					return err
 				}
 			}
+			a.standsIn(c, b)
 			if out == "" {
 				out = fmt.Sprintf("%s-%s.dt", b.Name, time.Now().Format("20060102-150405"))
 			}
@@ -266,14 +268,15 @@ func newBaseRestoreCmd(a *app) *cobra.Command {
 		Short: "Загрузка .dt в файловую базу",
 		Long: `Загружает выгрузку .dt в файловую базу (/RestoreIB): её конфигурация, данные
 и пользователи заменяются содержимым файла. Нет базы – создаётся из файла.
-Без -b – база данных X проекта. Рабочие базы не меняет; поверх
-существующей базы без терминала нужен --yes.
+Без -b – копия с данными X проекта, если она есть, иначе сама база проекта
+X-one: правки в ней, которых ещё нет в файлах, пропадут. Рабочие базы не
+меняет; поверх существующей базы без терминала нужен --yes.
 
 Копия рабочей базы – с её обменами и регламентными заданиями: прежде чем
 открывать её клиентом, переключите обмены на заглушки (например, one exec со
 своим кодом).`,
 		Example: `  one base restore C:\1C\backup\shop.dt -b C:\1C\bases\shop-copy
-  one base restore shop.dt -b shop --yes
+  one base restore shop.dt -b shop --yes      копия с данными рядом с shop-one
   one base restore shop.dt -b shop -n`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -284,6 +287,10 @@ func newBaseRestoreCmd(a *app) *cobra.Command {
 			if err := b.Writable(false); err != nil {
 				return err
 			}
+			if b.Instead != "" && !ib.IsBase(b.File) {
+				return a.cfg.NoBase(b) // -b makes a new base, a guess does not
+			}
+			a.standsIn(c, b)
 			file, err := filepath.Abs(operands[0])
 			if err != nil {
 				return err
@@ -323,14 +330,14 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 		Short: "Открыть базу для человека: клиент или Конфигуратор",
 		Long: `Запускает 1С и не ждёт её: по умолчанию клиент в режиме, который задан в
 конфигурации; --thin – тонкий клиент, --thick – толстый клиент обычного
-приложения, --designer – Конфигуратор. Без -b – база X проекта, с
---designer – X-dev. Пользователь и пароль – из настроек базы. Рабочие базы
-не открывает.
+приложения, --designer – Конфигуратор. Без -b – копия с данными X
+проекта, если она есть, иначе X-one; с --designer – всегда X-one.
+Пользователь и пароль – из настроек базы. Рабочие базы не открывает.
 
 Клиент файловой базы сам выполняет регламентные задания; копия рабочих
 данных слала бы по обменам на настоящие адреса. Поэтому клиент запускается с
 /AllowExecuteScheduledJobs -Off; --jobs разрешает их.`,
-		Example: `  one base open -b shop
+		Example: `  one base open
   one base open --designer
   one base open -b shop-copy --thick -n`,
 		Args: args(0, 0),
@@ -346,6 +353,7 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 			if b.Role == config.RoleProd {
 				return config.Refused("%s – рабочая база (role: prod): one её не открывает", b.Name)
 			}
+			a.standsIn(c, b)
 			r, cn, err := a.runnerConn(c, b, "")
 			if err != nil {
 				return err

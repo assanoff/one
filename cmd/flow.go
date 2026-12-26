@@ -22,7 +22,7 @@ func newDeployCmd(a *app) *cobra.Command {
 	var o project.DeployOptions
 	c := &cobra.Command{
 		Use:   "deploy",
-		Short: "Файлы проекта → основная конфигурация X-dev, проверка модулей",
+		Short: "Файлы проекта → основная конфигурация X-one, проверка модулей",
 		Long: `Загружает в основную конфигурацию базы объекты, которыми она отличается от
 рабочего дерева, каждый объект целиком. Что в базе на самом деле, one
 узнаёт выгрузкой в .one\base: первый раз полной, дальше – только объектов,
@@ -58,7 +58,7 @@ func newDeployCmd(a *app) *cobra.Command {
 		},
 	}
 	f := c.Flags()
-	f.StringVarP(&base, "base", "b", "", "база вместо X-dev проекта")
+	f.StringVarP(&base, "base", "b", "", "база вместо X-one проекта")
 	f.BoolVar(&o.Full, "full", false, "полная загрузка вместо частичной")
 	f.BoolVar(&o.Overwrite, "overwrite", false, "загружать поверх правок, сделанных в самой базе")
 	f.BoolVar(&o.UpdateDB, "update-db", false, "обновить конфигурацию базы данных")
@@ -74,7 +74,7 @@ func newReleaseCmd(a *app) *cobra.Command {
 		Use:   "release [файл.cf|каталог]",
 		Short: "Выпускает .cf из коммита: загрузка, обновление БД, сверка с git",
 		Long: `.cf выпускается только из коммита: при незакоммиченных изменениях команда
-откажется ещё до загрузки. Изменения загружаются в X-dev, конфигурация БД
+откажется ещё до загрузки. Изменения загружаются в X-one, конфигурация БД
 обновляется, права ролей базы сравниваются с git (полная загрузка из XML в
 8.3.27 может их расширить).
 
@@ -132,7 +132,7 @@ cfg export и коммит, не нужны – one deploy --overwrite. Код 1
 		},
 	}
 	f := c.Flags()
-	f.StringVarP(&base, "base", "b", "", "база вместо X-dev проекта")
+	f.StringVarP(&base, "base", "b", "", "база вместо X-one проекта")
 	f.BoolVar(&o.NoCheck, "no-check", false, "не проверять модули при загрузке")
 	return c
 }

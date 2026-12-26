@@ -89,7 +89,7 @@ func conn(b *config.Base) (platform.Conn, error) {
 }
 
 // project is the project of the current folder with the base -b names or,
-// without -b, the project's X-dev. need says the command works on the
+// without -b, the project's X-one. need says the command works on the
 // project files and cannot do without one.
 func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Project, error) {
 	cp, err := a.cfg.FindProject(".")
@@ -120,7 +120,7 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		return nil, config.Refused("%s – файл .cf, а команде нужна база", b.Name)
 	}
 	if b.File != "" && !a.preview && !ib.IsBase(b.File) {
-		return nil, config.NotFound("нет файловой базы %s (%s)", b.File, b.Source)
+		return nil, a.cfg.NoBase(b)
 	}
 	root, name := "", b.Name
 	if cp != nil {
@@ -139,6 +139,15 @@ func (a *app) notInProject(command string, others ...string) error {
 	ways := append([]string{"перейдите в каталог проекта (" + where + ")"}, others...)
 	return config.NotFound("текущий каталог не в проекте – %s или укажите его: one -C <каталог> %s",
 		strings.Join(ways, ", "), command)
+}
+
+// standsIn says which base a command took when the project has no copy with
+// data and none was named. Not with --json: the error there is JSON, alone
+// on standard error.
+func (a *app) standsIn(c *cobra.Command, b *config.Base) {
+	if b.Instead != "" && !a.json {
+		say(a, c, "база %s (копии с данными %s нет)", b.Name, b.Instead)
+	}
 }
 
 // newProject is the project named name in the folder root ("" – no

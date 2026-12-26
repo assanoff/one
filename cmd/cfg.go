@@ -22,7 +22,7 @@ func newCfgCmd(a *app) *cobra.Command {
 		Use:   "cfg",
 		Short: "Основная конфигурация базы: выгрузка, загрузка, проверка",
 		Long: `Команды над основной конфигурацией одной базы. Внутри каталога проекта –
-база X-dev проекта, другая – через -b: имя из настроек, строка соединения
+база X-one проекта, другая – через -b: имя из настроек, строка соединения
 (File=...; или Srvr=...;Ref=...;) или каталог файловой базы.`,
 	}
 	c.AddCommand(newCfgExportCmd(a), newCfgCheckCmd(a), newCfgDumpCmd(a), newCfgLoadCmd(a),
@@ -46,7 +46,7 @@ func newCfgExportCmd(a *app) *cobra.Command {
 По умолчанию инкрементально (по ConfigDumpInfo.xml); --full выгружает всё
 заново, сначала удалив файлы конфигурации (.git, .env, README не трогаются).
 При незакоммиченных изменениях откажется: выгрузка их перезапишет.`,
-		Example: `  one cfg export              изменённое в X-dev → файлы
+		Example: `  one cfg export              изменённое в X-one → файлы
   one cfg export --full       всё заново
   one cfg export -n           показать команду`,
 		Args: args(0, 0),
@@ -109,7 +109,7 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 		Short: "Основная конфигурация базы → файл .cf",
 		Long: `/DumpCfg. Для .cf, который пойдёт в рабочую базу, есть one release: он
 выпускает .cf только из коммита и сверяет права ролей.`,
-		Example: `  one cfg dump C:\Temp\shop-dev.cf
+		Example: `  one cfg dump C:\Temp\shop-one.cf
   one cfg dump -b shop C:\Temp\shop-data.cf
   one cfg dump -b shop-prod shop.cf           через агента на сервере`,
 		Args: args(1, 1),
@@ -156,7 +156,7 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 База через агента (agent: в настройках): .cf уходит на агента, и тот
 загружает его на сервере (операция cfg.load, ключу нужно право act). На
 рабочую базу .cf доставляет one push: бэкап, запрет входа, сверка с git.`,
-		Example: `  one cfg load --update-db prod.cf     .cf прода в X-dev
+		Example: `  one cfg load --update-db prod.cf     .cf прода в X-one
   one cfg load -b shop-test art.cf     через агента на сервере
   one cfg load -b shop -n art.cf       что будет сделано`,
 		Args: args(1, 1),
@@ -205,7 +205,7 @@ FullDump – сравнить нельзя (другая база или выг�
 export во временный каталог. Ничего не меняет. Объекты – в stdout, по одному
 в строке.`,
 		Example: `  one cfg changes
-  one cfg changes -b shop-dev --json`,
+  one cfg changes -b shop-one --json`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
@@ -273,7 +273,7 @@ func newCfgRolesCmd(a *app) *cobra.Command {
 учёта порядка строк. Полная загрузка из XML в 8.3.27 может расширить права
 (InteractiveDeleteMarked → Update, Edit); one release делает эту сверку сам.`,
 		Example: `  one cfg roles
-  one cfg roles -b shop-dev`,
+  one cfg roles -b shop-one`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
