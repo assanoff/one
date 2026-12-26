@@ -98,7 +98,9 @@ type Account struct {
 
 // ServeArgs is what one.exe is called with to run the agent in dir: the
 // command line of the service.
-func ServeArgs(dir string) []string { return []string{"agent", "serve", "--agent-dir", dir} }
+func ServeArgs(dir string) []string {
+	return []string{"agent", "serve", "--agent-dir", dir}
+}
 
 // LoadConfig reads agent.yaml from dir and fills in the defaults.
 func LoadConfig(dir string) (*Config, error) {
