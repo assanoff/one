@@ -214,3 +214,29 @@ bases:
 		t.Errorf("a password in the file: exit %d", code)
 	}
 }
+
+// TestListsInPipe: the lists of bases and of platforms are tab-separated
+// outside a terminal, the mark of the default platform a column of its own.
+func TestListsInPipe(t *testing.T) {
+	h := emptyHome(t)
+	for _, f := range []string{"8.3.25.1/bin/1cv8c.exe", "8.3.27.2/bin/1cv8.exe"} {
+		path := filepath.Join(h, "1cv8", filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("ProgramFiles", h)
+	t.Setenv("ProgramFiles(x86)", h)
+	bin := func(v string) string { return filepath.Join(h, "1cv8", v, "bin") }
+	want := "8.3.25.1\t\tthin\t" + bin("8.3.25.1") + "\n8.3.27.2\t*\tdesigner\t" + bin("8.3.27.2") + "\n"
+	if code, out, stderr := run(t, "platform", "list"); code != ExitOK || out != want {
+		t.Errorf("platform list: exit %d\n%q\nwant\n%q\n%s", code, out, want, stderr)
+	}
+	code, out, stderr := run(t, "base", "list")
+	if line, _, _ := strings.Cut(out, "\n"); code != ExitOK || strings.Count(line, "\t") != 3 {
+		t.Errorf("base list: exit %d\n%q\n%s", code, out, stderr)
+	}
+}

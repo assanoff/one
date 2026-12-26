@@ -10,7 +10,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
@@ -53,7 +52,7 @@ func newBaseCmd(a *app) *cobra.Command {
 			if a.json {
 				return printJSON(c, rows)
 			}
-			tw := tabwriter.NewWriter(c.OutOrStdout(), 0, 0, 2, ' ', 0)
+			tw := columns(c.OutOrStdout())
 			for _, r := range rows {
 				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Name, r.Role, r.Connection, r.Source)
 			}
@@ -117,6 +116,8 @@ func newPlatformCmd(a *app) *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "Версии платформы и что в них есть (designer, thin, com, ibcmd, rac, ras)",
+		Long: `Столбцы: версия, * у той, которую one берёт по умолчанию, что в ней есть,
+каталог.`,
 		Example: `  one platform list
   one platform list --json`,
 		Args: args(0, 0),
@@ -130,13 +131,13 @@ func newPlatformCmd(a *app) *cobra.Command {
 			if a.json {
 				return printJSON(c, rows)
 			}
-			tw := tabwriter.NewWriter(c.OutOrStdout(), 0, 0, 2, ' ', 0)
+			tw := columns(c.OutOrStdout())
 			for _, r := range rows {
 				mark := ""
 				if r.Default {
 					mark = "*"
 				}
-				_, _ = fmt.Fprintf(tw, "%s%s\t%s\t%s\n", r.Version, mark, strings.Join(r.Tools, ","), r.Bin)
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Version, mark, strings.Join(r.Tools, ","), r.Bin)
 			}
 			return tw.Flush()
 		},
