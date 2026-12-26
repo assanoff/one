@@ -29,7 +29,8 @@ func newClusterCmd(a *app) *cobra.Command {
 session list без -b показывает рабочую базу проекта (X-prod). Завершение
 сеансов и запрет входа меняют базу, поэтому её всегда называют (-b), а
 рабочую – ещё и с --allow-prod. Это операции агента с правом act (на проде –
-prod-act и allow-prod-writes); -n показывает, что будет сделано.`,
+prod-act; allow-prod-writes агента их не касается). -n показывает, что будет
+сделано.`,
 	}
 	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список, завершение"}
 	session.AddCommand(newClusterSessionListCmd(a), newClusterSessionKillCmd(a))

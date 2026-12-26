@@ -192,10 +192,12 @@ one agent trust srv1 https://1c.example.com:3230       # сверить отпе
 
 ## Безопасность
 
-- Базы с `role: prod` one напрямую не меняет. Через агента – только `push`, `run`,
-  `cluster lock`, `cluster unlock` и `cluster session kill` с `--allow-prod`, правом
-  `prod-act` и `allow-prod-writes`; `exec` и `call` на рабочей базе не выполняются
-  никогда. Команды `cluster`, которые меняют базу, сами её не выбирают: нужен `-b`.
+- Базы с `role: prod` one напрямую не меняет. Через агента – только `push` и `run` с
+  `--allow-prod`, правом `prod-act` и `allow-prod-writes`; `exec` и `call` на рабочей
+  базе не выполняются никогда.
+- `cluster lock`, `cluster unlock` и `cluster session kill` сами базу не выбирают: нужен
+  `-b`, а на рабочей базе – `--allow-prod` и право `prod-act`. Настройка
+  `allow-prod-writes` их не касается: она про конфигурацию и запуск обработок.
 - Пароли в настройках – только ссылки (`env:`, `file:`), в выводе и логах – `***`.
   1cv8 получает пароль в командной строке: иначе платформа не умеет.
 - `.cf` выпускается только из коммита и только когда права ролей совпадают с git.
