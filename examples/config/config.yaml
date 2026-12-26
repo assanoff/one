@@ -1,0 +1,55 @@
+# Настройки one: ~/.config/one/config.yaml (или --config, $ONE_CONFIG).
+# Обязательных ключей нет. Для работы с проектом обычно хватает home и artifacts.
+
+# Каталоги. Каждый можно задать и переменной: ONE_HOME, ONE_CONF, ONE_ARTIFACTS, ONE_PROD_DIR.
+home: C:\1C\bases             # файловые базы проектов: C:\1C\bases\shop-one
+conf: C:\1C\bases\conf        # проекты (git); по умолчанию <home>\conf
+artifacts: C:\1C\artifacts    # сюда one release кладёт .cf
+prod-dir: C:\1C\prod          # .cf рабочих баз для one init и one pull: shop.cf
+
+platform: ""                  # версия (8.3.27) или путь к 1cv8.exe; пусто – самая новая
+timeout: 2h                   # предел одного запуска платформы; так же ONE_PLATFORM, ONE_TIMEOUT
+
+# Базы. Имя – то, что пишут в -b. Базу проекта shop-one описывать не нужно:
+# one найдёт её в home, а пользователя возьмёт из .env проекта.
+bases:
+  shop-one:                              # файловая база
+    file: C:\1C\bases\shop-one
+    user: admin
+    password: env:SHOP_ONE_PASSWORD      # только ссылка: env:ИМЯ или file:ПУТЬ
+    role: dev                            # dev, data, scratch или prod
+    check-modes: [ThinClient, Server, ExternalConnection]   # режимы проверки модулей
+
+  shop-test:                             # серверная база
+    server: 1c.example.com:1541          # кластер
+    ref: shop_test                       # имя базы в кластере
+    user: admin
+    password: file:C:\1C\secrets\shop-test.txt
+    role: data                           # без роли one не выполняет в серверной базе код
+    platform: 8.3.27                     # своя версия платформы
+    project: shop                        # к какому проекту относится
+
+  shop-prod:                             # рабочая база: читают и обновляют через агента
+    agent: srv1                          # в agent.yaml на сервере – под тем же именем
+    role: prod
+
+  crm-main:
+    agent: srv1
+    role: prod
+
+# Проекты – только если имена не по соглашению. Справа – что было бы без настройки.
+projects:
+  crm:
+    dir: C:\work\crm-config              # <conf>\crm
+    dev: crm-build                       # crm-one
+    data: crm-copy                       # crm
+    prod: crm-main                       # crm-prod
+    cf: crm-release.cf                   # crm.cf в prod-dir
+    check-modes: [ThinClient, Server]
+
+# Агенты на серверах 1С. Этот раздел пишет one agent trust.
+agents:
+  srv1:
+    url: https://1c.example.com:3230
+    fingerprint: 3F:A2:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00
+    key: env:ONE_AGENT_KEY_SRV1          # ссылка на ключ, не сам ключ

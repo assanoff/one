@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "shop": {
+      "type": "stdio",
+      "command": "one",
+      "args": ["mcp", "serve", "-b", "shop-one"]
+    }
+  }
+}

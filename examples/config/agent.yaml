@@ -1,0 +1,39 @@
+# Настройки агента: C:\ProgramData\one\agent.yaml на сервере 1С. Заготовку пишет one agent init.
+# Пароли – только ссылками: file:ПУТЬ (от каталога агента) или env:ИМЯ.
+
+listen: :3230                            # адрес и порт HTTPS
+allow-from:                              # откуда принимать запросы; пустым быть не может
+  - 127.0.0.1/32
+  - 192.0.2.0/24                         # сеть или один адрес
+platform: 8.3.27.2342                    # по умолчанию самая новая с Конфигуратором
+allow-prod-writes: false                 # true – разрешить one push и one run на рабочих базах
+
+cluster:                                 # для сеансов и запрета входа: rac через ras
+  ras: localhost:1545
+  rac: C:\Program Files\1cv8\8.3.27.2342\bin\rac.exe   # по умолчанию рядом с 1cv8.exe
+  name: Локальный кластер                # если ras знает несколько
+  user: admin                            # администратор кластера, если он есть
+  password: file:secrets\cluster.txt
+
+limits:
+  connections: 1                         # COM-соединений на базу; пока только 1
+  idle-close: 5m                         # закрыть соединение после стольких минут без вызовов
+  queue-wait: 30s                        # сколько вызов ждёт свободную базу
+  rows: 1000                             # строк в ответе не больше
+  timeout: 60s                           # предел одного вызова
+
+bases:                                   # агент обслуживает только перечисленные базы
+  shop-prod:                             # серверная база
+    ref: shop                            # имя в кластере
+    server: localhost                    # кластер; localhost по умолчанию
+    role: prod                           # роль не указана – считается prod
+    data:                                # кем читать данные; пользователь по умолчанию ro
+      user: ro
+      password: file:secrets\ro.txt
+    admin:                               # кем запускать Конфигуратор и запрещать вход
+      user: admin
+      password: file:secrets\shop-admin.txt
+
+  shop-test:                             # файловая база
+    file: C:\1C\bases\shop-test
+    role: data
