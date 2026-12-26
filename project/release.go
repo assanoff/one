@@ -99,9 +99,6 @@ func (p *Project) Release(ctx context.Context, o ReleaseOptions) (string, error)
 		if err != nil {
 			return "", err
 		}
-		if pl.Full != "" {
-			p.Say("Частичной загрузкой не обойтись: %s", pl.Full)
-		}
 		// Committed files one took for loaded: a sync, not new code, so no
 		// module check.
 		reload := DeployOptions{UpdateDB: true, NoCheck: true}

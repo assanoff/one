@@ -29,9 +29,10 @@ type projectStatus struct {
 
 type devStatus struct {
 	Base    string   `json:"base"`
-	Synced  bool     `json:"synced"`         // the base has the working tree
-	Full    string   `json:"full,omitempty"` // why the next deploy loads everything
-	Objects []string `json:"objects"`        // what the next deploy loads
+	Synced  bool     `json:"synced"`          // the base has the working tree
+	Full    string   `json:"full,omitempty"`  // why the next deploy loads everything
+	Merge   string   `json:"merge,omitempty"` // why it goes through a scratch base
+	Objects []string `json:"objects"`         // what the next deploy loads
 }
 
 type prodStatus struct {
@@ -114,7 +115,7 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 	if err != nil {
 		return s, err
 	}
-	s.Dev = devStatus{Base: dev.Name, Synced: pl.Empty(), Full: pl.Full, Objects: pl.Objects}
+	s.Dev = devStatus{Base: dev.Name, Synced: pl.Empty(), Full: pl.Full, Merge: pl.Merge, Objects: pl.Objects}
 	if s.Dev.Objects == nil {
 		s.Dev.Objects = []string{}
 	}
@@ -149,6 +150,8 @@ func printStatus(w io.Writer, s projectStatus) {
 		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; мимо one – увидит one deploy)\n", s.Dev.Base)
 	case s.Dev.Full != "":
 		_, _ = fmt.Fprintf(w, "    %s: %s – one deploy сверит базу с рабочим деревом\n", s.Dev.Base, s.Dev.Full)
+	case s.Dev.Merge != "":
+		_, _ = fmt.Fprintf(w, "    %s: %s – one deploy загрузит через служебную базу\n", s.Dev.Base, s.Dev.Merge)
 	default:
 		_, _ = fmt.Fprintf(w, "    %s: загрузить объектов %d (one deploy): %s\n",
 			s.Dev.Base, len(s.Dev.Objects), strings.Join(s.Dev.Objects, ", "))

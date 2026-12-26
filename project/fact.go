@@ -77,7 +77,7 @@ type diff struct {
 	load  []string // files to load: changed in the tree, or what the base lacks of git
 	old   []string // of load, those the base has older (or none) while the file did not change
 	edits []string // edits made in the base itself: a version git never had, or a file only there
-	gone  string   // a file deleted from the tree since the last sync that the base still has
+	gone  []string // files deleted from the tree since the last sync that the base still has
 }
 
 // classify sorts the files that differ between the trees base and work. A
@@ -103,9 +103,9 @@ func (p *Project) classify(ctx context.Context, s *git.Repo, base, work string, 
 		switch {
 		case Noise(ctx, s, f, b, w):
 		case w == "":
-			if _, found := slices.BinarySearch(saved, f); found && d.gone == "" {
-				d.gone = f
-			} else if !found {
+			if _, found := slices.BinarySearch(saved, f); found {
+				d.gone = append(d.gone, f)
+			} else {
 				d.edits = append(d.edits, f)
 			}
 		case at.IsZero() || p.changedSince(f, at):
@@ -140,6 +140,11 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 	if err != nil {
 		return nil, err
 	}
+	if empty, err := noObjects(p.snapDir("files")); err != nil {
+		return nil, err
+	} else if empty {
+		return &Plan{Full: "в базе " + p.Base.Name + " ещё нет конфигурации", fact: true}, nil
+	}
 	at, ok := p.state().valid(p.Target())
 	var saved []string
 	if ok {
@@ -163,23 +168,18 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 			_, _ = fmt.Fprintln(p.Out, firstLines(d.old, 20))
 		}
 	}
-	if d.gone != "" {
-		return &Plan{Full: "удалены файлы, например " + d.gone, fact: true}, nil
-	}
-	for _, f := range d.edits { // overwrite
-		if !slices.Contains(d.load, f) {
-			if _, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(f))); err != nil {
-				return &Plan{Full: "в базе есть файлы, которых нет в рабочем дереве, например " + f, fact: true}, nil
-			}
-			d.load = append(d.load, f)
-		}
-	}
 	files, err := configFiles(p.Root)
 	if err != nil {
 		return nil, err
 	}
+	extra := missing(d.edits, files) // of edits here, which overwrite loses
+	for _, f := range d.edits {
+		if !slices.Contains(extra, f) {
+			d.load = append(d.load, f)
+		}
+	}
 	slices.Sort(d.load)
-	pl := p.planOf(d.load, files)
+	pl := p.planOf(d.load, slices.Concat(d.gone, extra), files)
 	pl.fact = true
 	return pl, nil
 }

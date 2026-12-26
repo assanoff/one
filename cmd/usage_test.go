@@ -26,6 +26,7 @@ func TestWrongCall(t *testing.T) {
 		{"base copy shop", "нужно указать <из> <в>, а есть только shop\nвызов: one base copy <из> <в>\n"},
 		{"deploy extra", "лишний аргумент extra: команда работает без аргументов\nвызов: one deploy\n"},
 		{"completion bash x", "лишний аргумент x"},
+		{"deploy --full --merge", "--full и --merge вместе нельзя: нужен один из них\nвызов: one deploy\n"},
 		{"deploy --bogus", "нет флага --bogus\nвызов: one deploy\nсправка: one deploy -h\n"},
 		{"deploy -full", "нет флага -f (в -full)\n"},
 		{"push -z", "нет флага -z\n"},

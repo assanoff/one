@@ -311,7 +311,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 			for _, path := range r.Prod {
 				p.Line("    %s", path)
 			}
-			p.Say("Затем частичная загрузка этих объектов в %s и обновление конфигурации БД", p.Base.Name)
+			p.Say("Затем загрузка этих объектов в %s, как в one deploy, и обновление конфигурации БД", p.Base.Name)
 			return nil
 		}
 		for _, path := range r.Prod {

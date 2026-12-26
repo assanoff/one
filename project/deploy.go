@@ -18,20 +18,26 @@ import (
 
 // Plan is what a deploy loads.
 type Plan struct {
-	Full    string   `json:"full,omitempty"` // why everything is loaded
-	Objects []string `json:"objects"`        // metadata objects of a partial load
-	Files   []string `json:"files"`          // their files
+	Full    string   `json:"full,omitempty"`    // why everything is loaded from XML
+	Merge   string   `json:"merge,omitempty"`   // why the change is built in a scratch base (merge.go)
+	Objects []string `json:"objects"`           // metadata objects to load
+	Files   []string `json:"files"`             // their files
+	Deleted []string `json:"deleted,omitempty"` // files the tree has no more
 
+	root bool // Configuration.xml, or something of Ext/ deleted
 	fact bool // made by what the base holds, not by the times of the files
 }
 
 // Empty reports that there is nothing to load.
-func (pl *Plan) Empty() bool { return pl.Full == "" && len(pl.Objects) == 0 }
+func (pl *Plan) Empty() bool {
+	return pl.Full == "" && !pl.root && len(pl.Objects)+len(pl.Deleted) == 0
+}
 
 // Plan finds what changed since the last load or dump. A partial load works
 // per metadata object: its description and all of its files go together.
-// Everything is loaded when asked (full), on the first load into this base,
-// when files were deleted, or when Configuration.xml changed.
+// Everything is loaded when asked (full) and on the first load into this
+// base. What a load from XML would widen the roles with goes through a
+// merge: a change of Configuration.xml or of a role, files deleted.
 func (p *Project) Plan(full bool) (*Plan, error) {
 	if full {
 		return &Plan{Full: "задан --full"}, nil
@@ -48,9 +54,6 @@ func (p *Project) Plan(full bool) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if f := firstMissing(saved, files); f != "" {
-		return &Plan{Full: fmt.Sprintf("удалены файлы, например %s", f)}, nil
-	}
 	var changed []string
 	for _, f := range files {
 		st, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(f)))
@@ -61,53 +64,66 @@ func (p *Project) Plan(full bool) (*Plan, error) {
 			changed = append(changed, f)
 		}
 	}
-	return p.planOf(changed, files), nil
+	return p.planOf(changed, missing(saved, files), files), nil
 }
 
 // planFiles is the load of the files given, as Plan makes it for the files
-// changed: a partial one of their objects, or a full one when a file is the
-// configuration's own or is gone from the tree.
+// changed; those the tree does not have are to be deleted.
 func (p *Project) planFiles(changed []string) (*Plan, error) {
 	files, err := configFiles(p.Root)
 	if err != nil {
 		return nil, err
 	}
-	if f := firstMissing(changed, files); f != "" {
-		return &Plan{Full: "нет в рабочем дереве " + f}, nil
-	}
-	return p.planOf(changed, files), nil
+	return p.planOf(changed, missing(changed, files), files), nil
 }
 
-// firstMissing is the first of list that files, sorted, lack; "" if none.
-func firstMissing(list, files []string) string {
+// missing are the files of list that files, sorted, lack.
+func missing(list, files []string) []string {
+	var gone []string
 	for _, f := range list {
 		if _, found := slices.BinarySearch(files, f); !found {
-			return f
+			gone = append(gone, f)
 		}
 	}
-	return ""
+	return gone
 }
 
-// planOf is the load of the changed files among files. A module or a
-// property of the configuration itself, a file of Ext/, is an object here:
-// the platform loads it alone, without Configuration.xml.
-func (p *Project) planOf(changed, files []string) *Plan {
-	pl := &Plan{}
-	for _, f := range changed {
-		if !strings.Contains(f, "/") {
-			pl.Full = "изменён " + f
-			return pl
+// planOf is the load of the files changed among files, and of those gone
+// from the tree. A module or a property of the configuration itself, a file
+// of Ext/, is an object here: the platform loads it alone, without
+// Configuration.xml.
+func (p *Project) planOf(changed, gone, files []string) *Plan {
+	pl := &Plan{Deleted: gone}
+	var keys []string
+	role := ""
+	for _, f := range slices.Concat(changed, gone) {
+		kind, rest, inFolder := strings.Cut(f, "/")
+		if !inFolder {
+			pl.root = true
+			continue
 		}
-	}
-	for _, f := range changed {
-		kind, rest, _ := strings.Cut(f, "/")
 		obj, _, _ := strings.Cut(rest, "/")
 		key := kind + "/" + strings.TrimSuffix(obj, ".xml")
-		if !slices.Contains(pl.Objects, key) {
-			pl.Objects = append(pl.Objects, key)
+		if kind == "Roles" && role == "" {
+			role = key
+		}
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
 	}
-	for _, key := range pl.Objects {
+	for _, f := range gone {
+		pl.root = pl.root || strings.HasPrefix(f, "Ext/")
+	}
+	switch {
+	case pl.root && len(gone) == 0:
+		pl.Merge = "изменён Configuration.xml"
+	case len(gone) > 0:
+		pl.Merge = "удалены файлы, например " + gone[0]
+	case role != "":
+		pl.Merge = "изменена роль " + role
+	}
+	for _, key := range keys {
+		had := len(pl.Files)
 		if _, found := slices.BinarySearch(files, key+".xml"); found {
 			pl.Files = append(pl.Files, key+".xml")
 		}
@@ -116,13 +132,17 @@ func (p *Project) planOf(changed, files []string) *Plan {
 				pl.Files = append(pl.Files, f)
 			}
 		}
+		if len(pl.Files) > had { // else deleted whole
+			pl.Objects = append(pl.Objects, key)
+		}
 	}
 	return pl
 }
 
 // DeployOptions are the switches of Deploy.
 type DeployOptions struct {
-	Full     bool // load everything
+	Full     bool // load everything from XML
+	Merge    bool // build the change in a scratch base whatever it is
 	UpdateDB bool // update the database configuration after the load
 	NoCheck  bool // skip the module check
 	Extended bool // extended module check
@@ -153,6 +173,9 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.Merge && pl.Full == "" && pl.Merge == "" && !pl.Empty() {
+		pl.Merge = mergeAsked
+	}
 	if !o.Full && p.Preview {
 		p.Say("План по времени файлов: на деле one сначала выгрузит изменённые объекты базы и сверит их с рабочим деревом")
 	}
@@ -173,27 +196,11 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 		}
 		return nil
 	}
-	load := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
-	if pl.Full != "" {
-		p.Say("Полная загрузка: %s", pl.Full)
-	} else {
-		p.Say("Частичная загрузка: объектов %d, файлов %d", len(pl.Objects), len(pl.Files))
-		for _, o := range pl.Objects {
-			p.Line("%s", o)
-		}
-		list := p.oneDir("state", "load-list.txt")
-		lines := make([]string, len(pl.Files))
-		for i, f := range pl.Files {
-			lines[i] = filepath.Join(winPath(p.Root), filepath.FromSlash(f))
-		}
-		if !p.Preview {
-			if err := writeList(list, lines); err != nil {
-				return err
-			}
-		}
-		load = append(load, "-listFile", list, "-partial")
+	load := p.deployXML
+	if pl.Merge != "" {
+		load = p.deployMerge
 	}
-	if err := p.load(ctx, load); err != nil {
+	if err := load(ctx, pl); err != nil {
 		return err
 	}
 	p.Done("Загружено в основную конфигурацию базы %s", p.Base.Name)
@@ -207,6 +214,38 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 	}
 	p.Say("База данных не обновлялась: one deploy --update-db или F7 в Конфигураторе")
 	return nil
+}
+
+// deployXML loads the plan from XML into the base: everything, or the files
+// of its objects.
+func (p *Project) deployXML(ctx context.Context, pl *Plan) error {
+	load := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
+	if pl.Full != "" {
+		p.Say("Полная загрузка из XML: %s. Платформа 8.3.27 может расширить при ней права ролей: "+
+			"сверить их с git – one cfg roles", pl.Full)
+		return p.load(ctx, load)
+	}
+	p.Say("Частичная загрузка: объектов %d, файлов %d", len(pl.Objects), len(pl.Files))
+	for _, o := range pl.Objects {
+		p.Line("%s", o)
+	}
+	list := p.oneDir("state", "load-list.txt")
+	if err := p.loadList(list, pl.Files); err != nil {
+		return err
+	}
+	return p.load(ctx, append(load, "-listFile", list, "-partial"))
+}
+
+// loadList writes the list of the files of the tree to load.
+func (p *Project) loadList(list string, files []string) error {
+	if p.Preview {
+		return nil
+	}
+	lines := make([]string, len(files))
+	for i, f := range files {
+		lines[i] = filepath.Join(winPath(p.Root), filepath.FromSlash(f))
+	}
+	return writeList(list, lines)
 }
 
 // UpdateDB updates the database configuration: /UpdateDBCfg.

@@ -115,7 +115,7 @@ func TestClassify(t *testing.T) {
 	if want := []string{"Catalogs/Edit.xml", "Catalogs/Extra.xml"}; !slices.Equal(d.edits, want) {
 		t.Errorf("edits = %q, want %q", d.edits, want)
 	}
-	if d.gone != "Catalogs/Gone.xml" {
+	if !slices.Equal(d.gone, []string{"Catalogs/Gone.xml"}) {
 		t.Errorf("gone = %q", d.gone)
 	}
 

@@ -1,0 +1,310 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package project
+
+import (
+	"bytes"
+	"context"
+	"encoding/xml"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/spf13/fileflow"
+
+	"github.com/assanoff/one/git"
+	"github.com/assanoff/one/platform"
+)
+
+// With Configuration.xml in the list a load from XML, a partial one too,
+// reads every file of the tree, and 8.3.27 rewrites what it reads: roles
+// get rights git does not have (InteractiveDeleteMarked -> Update, Edit).
+// A new object, a deleted one, a property of the configuration cannot come
+// without Configuration.xml. Such a change is built in a scratch base:
+//
+//  1. the tree is loaded from XML there and dumped into second.cf, its
+//     roles widened;
+//  2. the configuration of the project's base is loaded in its place, and
+//     second.cf is merged into it by settings that name every object: the
+//     changed ones are taken, all the rest is left alone;
+//  3. the changed objects are loaded over it from XML, without
+//     Configuration.xml: a merge writes some of them in other words;
+//  4. what came out is dumped into the snapshot of the base (fact.go) and
+//     compared with the tree.
+//
+// Only a build equal to the tree goes into the project's base, as a .cf. A
+// role read from XML can be widened itself, so changed roles are built the
+// same way, by the steps 3 and 4 alone.
+
+// mergeAsked is the reason of a plan built in a scratch base only because
+// it was asked for.
+const mergeAsked = "задан --merge"
+
+// deployMerge builds the plan in a scratch base and loads the .cf of it
+// into the base of the project, which nothing changes before that.
+func (p *Project) deployMerge(ctx context.Context, pl *Plan) error {
+	why := pl.Merge
+	if why != mergeAsked {
+		why += ". Прямая загрузка из XML может расширить права ролей"
+	}
+	p.Say("Через служебную базу: %s", why)
+	for _, o := range pl.Objects {
+		p.Line("%s", o)
+	}
+	for _, f := range pl.Deleted {
+		p.Line("%s – удалён", f)
+	}
+	dir := p.oneDir("merge")
+	if !p.Preview {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir) //nolint:errcheck // the next build clears it
+	}
+	cf, err := p.build(ctx, pl, dir)
+	if err != nil {
+		return fmt.Errorf("%w\nбаза %s не изменена", err, p.Base.Name)
+	}
+	if err := p.LoadCfg(ctx, cf, false); err != nil || p.Preview {
+		return err
+	}
+	if err := p.SaveState(); err != nil {
+		return err
+	}
+	// The snapshot is the build, and a .cf keeps the versions of objects.
+	versions, err := os.ReadFile(p.snapDir("files", dumpInfoName))
+	if err != nil {
+		return err
+	}
+	return fileflow.ReplaceBytes(p.state().dumpInfo(), versions, 0o644)
+}
+
+// build makes in dir the .cf of the project's base with the plan in it,
+// equal to the working tree.
+func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, error) {
+	scratch := platform.Conn{File: filepath.Join(dir, "base")}
+	baseCF, second, built := filepath.Join(dir, "base.cf"), filepath.Join(dir, "second.cf"), filepath.Join(dir, "build.cf")
+	settings, list := filepath.Join(dir, "settings.xml"), filepath.Join(dir, "load-list.txt")
+	merging := pl.root || len(pl.Deleted) > 0
+	if merging && !p.Preview {
+		data, err := p.mergeSettings(pl)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(settings, data, 0o644); err != nil {
+			return "", err
+		}
+	}
+	if _, err := p.Runner.CreateInfobase(ctx, scratch.File, ""); err != nil {
+		return "", fmt.Errorf("служебная база не создана: %w", err)
+	}
+	type step struct {
+		conn platform.Conn
+		name string
+		opts []string
+	}
+	tree := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
+	var steps []step
+	if merging {
+		steps = append(steps, step{scratch, "merge-tree", tree}, step{scratch, "merge-second", []string{"/DumpCfg", second}})
+	}
+	steps = append(steps,
+		step{p.Conn, "merge-from", []string{"/DumpCfg", baseCF}},
+		step{scratch, "merge-to", []string{"/LoadCfg", baseCF}})
+	if merging {
+		steps = append(steps, step{scratch, "merge", []string{
+			"/MergeCfg", second, "-Settings", settings, "-ClearUnresolvedRefs", "-force",
+		}})
+	}
+	if len(pl.Files) > 0 {
+		if err := p.loadList(list, pl.Files); err != nil {
+			return "", err
+		}
+		steps = append(steps, step{scratch, "merge-objects", append(slices.Clone(tree), "-listFile", list, "-partial")})
+	}
+	for _, s := range steps {
+		if _, err := p.Runner.Designer(ctx, s.conn, s.name, s.opts...); err != nil {
+			return "", fmt.Errorf("правка не собрана: %w", err)
+		}
+	}
+	p.Say("Сверка сборки с рабочим деревом")
+	files := p.snapDir("files")
+	dump, _ := DumpToFiles(files)
+	if _, err := p.Runner.Designer(ctx, scratch, "merge-dump", dump...); err != nil {
+		if !p.Preview {
+			_ = os.RemoveAll(files) // broken halfway, as in trees
+		}
+		return "", fmt.Errorf("сборка не выгружена: %w", err)
+	}
+	if !p.Preview {
+		if err := p.verifyBuild(ctx); err != nil {
+			return "", err
+		}
+	}
+	if _, err := p.Runner.Designer(ctx, scratch, "merge-cf", "/DumpCfg", built); err != nil {
+		return "", fmt.Errorf("сборка не выгружена в .cf: %w", err)
+	}
+	return built, nil
+}
+
+// verifyBuild refuses a build, dumped into the snapshot, that differs from
+// the working tree in anything but the noise of a dump. The base of the
+// project equals the tree in all the plan does not name, so a build equal
+// to it has the changes of the plan and no others.
+func (p *Project) verifyBuild(ctx context.Context) error {
+	built, err := WriteTree(ctx, p.snap(p.snapDir("files"), "index"))
+	if err != nil {
+		return err
+	}
+	s := p.snap(p.Root, "work.index")
+	work, err := WriteTree(ctx, s)
+	if err != nil {
+		return err
+	}
+	paths, err := realDiff(ctx, s, built, work)
+	if err != nil {
+		return err
+	}
+	if len(paths) == 0 {
+		p.Say("Сборка равна рабочему дереву, права ролей не расширены")
+		return nil
+	}
+	hint := "если правка верна, сделайте её в Конфигураторе %s и выгрузите: one cfg export"
+	if slices.ContainsFunc(paths, func(f string) bool { return strings.HasPrefix(f, "Roles/") }) {
+		hint = "права роли, прочитанной из XML, платформа дополняет сама, без Конфигуратора их не загрузить: " +
+			"верните файл роли из git, загрузите остальное (one deploy), измените роль в Конфигураторе %s " +
+			"и выгрузите: one cfg export"
+	}
+	return refused("сборка не равна рабочему дереву (файлов: %d):\n%s\n"+hint+"\nчто собралось – в %s",
+		len(paths), firstLines(paths, 20), p.Base.Name, p.snapDir("files"))
+}
+
+// realDiff are the configuration files that differ between two trees, the
+// noise of a dump left out.
+func realDiff(ctx context.Context, s *git.Repo, a, b string) ([]string, error) {
+	paths, err := ConfigDiff(ctx, s, a, b)
+	if err != nil || len(paths) == 0 {
+		return nil, err
+	}
+	ab, err := LsTree(ctx, s, a)
+	if err != nil {
+		return nil, err
+	}
+	bb, err := LsTree(ctx, s, b)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(paths, func(f string) bool {
+		return Noise(ctx, s, f, ab[f], bb[f])
+	}), nil
+}
+
+// mdObject is a metadata object of a configuration: Catalog, Товары.
+type mdObject struct{ Kind, Name string }
+
+// readConfiguration is the name of the configuration dumped into root and
+// the objects its Configuration.xml lists.
+func readConfiguration(root string) (name string, objects []mdObject, err error) {
+	var doc struct {
+		Name    string `xml:"Configuration>Properties>Name"`
+		Objects struct {
+			List []struct {
+				XMLName xml.Name
+				Name    string `xml:",chardata"`
+			} `xml:",any"`
+		} `xml:"Configuration>ChildObjects"`
+	}
+	if err := readXML(filepath.Join(root, "Configuration.xml"), &doc); err != nil {
+		return "", nil, err
+	}
+	for _, o := range doc.Objects.List {
+		objects = append(objects, mdObject{Kind: o.XMLName.Local, Name: strings.TrimSpace(o.Name)})
+	}
+	return strings.TrimSpace(doc.Name), objects, nil
+}
+
+func readXML(file string, v any) error {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	if err := xml.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), v); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	return nil
+}
+
+// noObjects reports a configuration, dumped into root, of a base just made:
+// it has no objects but the language, and nothing to merge into.
+func noObjects(root string) (bool, error) {
+	_, objects, err := readConfiguration(root)
+	return err == nil && !slices.ContainsFunc(objects, func(o mdObject) bool {
+		return o.Kind != "Language"
+	}), err
+}
+
+// objectOf is the metadata object of a plan's one, Catalogs/Товары.
+func (p *Project) objectOf(key string) (mdObject, error) {
+	var doc struct {
+		Object struct{ XMLName xml.Name } `xml:",any"`
+	}
+	file := filepath.Join(p.Root, filepath.FromSlash(key)+".xml")
+	if err := readXML(file, &doc); err != nil {
+		return mdObject{}, err
+	}
+	_, name, _ := strings.Cut(key, "/")
+	return mdObject{Kind: doc.Object.XMLName.Local, Name: name}, nil
+}
+
+// mergeSettings is the file of /MergeCfg -Settings for the plan. It names
+// every object of the working tree: what a merge is not told about it
+// takes from the second configuration, and that one has the roles widened.
+// The configuration itself is taken when Configuration.xml changed or
+// something is to be deleted, which is a change of it.
+func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
+	name, objects, err := readConfiguration(p.Root)
+	if err != nil {
+		return nil, err
+	}
+	take := map[mdObject]bool{{"Configuration", name}: pl.root}
+	for _, key := range pl.Objects {
+		if strings.HasPrefix(key, "Ext/") {
+			continue // of the configuration itself
+		}
+		o, err := p.objectOf(key)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(objects, o) {
+			return nil, refused("%s.xml есть, а в Configuration.xml такого объекта нет: "+
+				"добавьте <%s>%s</%s> в ChildObjects", key, o.Kind, o.Name, o.Kind)
+		}
+		take[o] = true
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<?xml version="1.0" encoding="UTF-8"?>
+<Settings xmlns="http://v8.1c.ru/8.3/config/merge/settings" version="1.2" platformVersion="8.3.11">
+	<Parameters>
+		<ConfigurationsRelation>ConfigurationsNotRelated</ConfigurationsRelation>
+		<AllowMainConfigurationObjectDeletion>%t</AllowMainConfigurationObjectDeletion>
+	</Parameters>
+	<Objects>
+`, len(pl.Deleted) > 0)
+	for _, o := range append([]mdObject{{"Configuration", name}}, objects...) {
+		rule := "DoNotMerge"
+		if take[o] {
+			rule = "GetFromSecondConfiguration"
+		}
+		fmt.Fprintf(&b, "\t\t<Object fullNameInSecondConfiguration=\"%s.%s\">\n"+
+			"\t\t\t<MergeRule>%s</MergeRule>\n\t\t</Object>\n", o.Kind, o.Name, rule)
+	}
+	b.WriteString("\t</Objects>\n</Settings>\n")
+	return []byte(b.String()), nil
+}

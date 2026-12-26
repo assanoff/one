@@ -89,7 +89,7 @@ func TestPlan(t *testing.T) {
 	}
 
 	later(t, p.Root, "Configuration.xml")
-	if pl, _ := p.Plan(false); pl.Full != "изменён Configuration.xml" {
+	if pl, _ := p.Plan(false); pl.Full != "" || pl.Merge != "изменён Configuration.xml" {
 		t.Errorf("Configuration.xml changed: %+v", pl)
 	}
 
@@ -99,7 +99,7 @@ func TestPlan(t *testing.T) {
 	if err := os.Remove(filepath.Join(p.Root, "Catalogs", "Цены.xml")); err != nil {
 		t.Fatal(err)
 	}
-	if pl, _ := p.Plan(false); !strings.Contains(pl.Full, "удалены файлы") {
+	if pl, _ := p.Plan(false); pl.Full != "" || !strings.Contains(pl.Merge, "удалены файлы") {
 		t.Errorf("a file deleted: %+v", pl)
 	}
 
@@ -130,9 +130,6 @@ func TestPlanOf(t *testing.T) {
 	pl, _ = p.planFiles([]string{"Ext/Splash/Picture.png"})
 	if want := []string{"Ext/Splash.xml", "Ext/Splash/Picture.png"}; !slices.Equal(pl.Files, want) {
 		t.Errorf("the splash of the configuration: %+v", pl)
-	}
-	if pl, _ := p.planFiles([]string{"Catalogs/Старый.xml"}); !strings.Contains(pl.Full, "нет в рабочем дереве") {
-		t.Errorf("a file gone from the tree: %+v", pl)
 	}
 }
 
