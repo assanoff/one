@@ -55,7 +55,7 @@ func Install(exe, dir, account string) error {
 		Description:      "one agent: данные, выгрузки и кластер 1С по HTTPS для one и ИИ-агентов",
 		StartType:        mgr.StartAutomatic,
 		ServiceStartName: account,
-	}, "agent", "serve", "--dir", dir)
+	}, ServeArgs(dir)...)
 	if err != nil {
 		_ = eventlog.Remove(ServiceName)
 		return adminHint(err)

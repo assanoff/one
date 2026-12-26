@@ -96,12 +96,16 @@ type Account struct {
 	Password string `yaml:"password,omitempty"` // file:PATH (from the agent's folder) or env:NAME
 }
 
+// ServeArgs is what one.exe is called with to run the agent in dir: the
+// command line of the service.
+func ServeArgs(dir string) []string { return []string{"agent", "serve", "--agent-dir", dir} }
+
 // LoadConfig reads agent.yaml from dir and fills in the defaults.
 func LoadConfig(dir string) (*Config, error) {
 	path := filepath.Join(dir, ConfigFile)
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return nil, config.NotFound("нет %s: one agent init --dir %s", path, dir)
+		return nil, config.NotFound("нет %s: one agent init --agent-dir %s", path, dir)
 	}
 	if err != nil {
 		return nil, err

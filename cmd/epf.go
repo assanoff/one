@@ -98,7 +98,7 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 должен быть пуст или не существовать: разбор поверх старых файлов оставил
 бы удалённые из обработки модули и формы.`,
 		Example: `  one epf unpack ЗагрузкаЦен.epf
-  one epf unpack C:\Temp\Отчёт.erf -d src\Отчёт`,
+  one epf unpack C:\Temp\Отчёт.erf -o src\Отчёт`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			file, err := filepath.Abs(operands[0])
@@ -115,7 +115,7 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 				return err
 			}
 			if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
-				return config.Refused("каталог %s не пуст – укажите другой -d или очистите его", dir)
+				return config.Refused("каталог %s не пуст – укажите другой -o или очистите его", dir)
 			}
 			r, state, err := a.epfRunner(c)
 			if err != nil {
@@ -139,7 +139,7 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 			return a.printPath(c, "dir", dir)
 		},
 	}
-	c.Flags().StringVarP(&dir, "dir", "d", "", "каталог для файлов (по умолчанию по имени файла)")
+	c.Flags().StringVarP(&dir, "output", "o", "", "каталог для файлов (по умолчанию по имени файла)")
 	return c
 }
 

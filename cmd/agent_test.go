@@ -10,6 +10,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/assanoff/one/agent"
 )
 
 func TestParseExpires(t *testing.T) {
@@ -63,7 +68,7 @@ func TestSetAgent(t *testing.T) {
 func TestAgentExitCodes(t *testing.T) {
 	h := emptyHome(t)
 	dir := filepath.Join(h, "agent")
-	code, out, errOut := run(t, "agent", "init", "--dir", dir)
+	code, out, errOut := run(t, "agent", "init", "--agent-dir", dir)
 	if code != ExitOK || len(strings.TrimSpace(out)) != 95 {
 		t.Fatalf("init = %d, %q, %s", code, out, errOut)
 	}
@@ -71,18 +76,18 @@ func TestAgentExitCodes(t *testing.T) {
 		args []string
 		code int
 	}{
-		{[]string{"agent", "init", "--dir", dir}, ExitRefused},
-		{[]string{"agent", "user", "add", "bob", "--dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "Bob", "--bases", "*", "--dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "bob", "--scope", "root", "--bases", "*", "--dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--expires", "soon", "--dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--dir", dir}, ExitOK},
-		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--dir", dir}, ExitRefused},
-		{[]string{"agent", "user", "revoke", "nobody", "--dir", dir}, ExitNotFound},
-		{[]string{"agent", "user", "revoke", "bob", "--dir", dir}, ExitOK},
-		{[]string{"agent", "user", "rotate", "bob", "--dir", dir}, ExitOK},
-		{[]string{"agent", "user", "list", "--dir", filepath.Join(h, "none")}, ExitNotFound},
-		{[]string{"agent", "serve", "--dir", filepath.Join(h, "none")}, ExitNotFound},
+		{[]string{"agent", "init", "--agent-dir", dir}, ExitRefused},
+		{[]string{"agent", "user", "add", "bob", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "user", "add", "Bob", "--bases", "*", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "user", "add", "bob", "--scope", "root", "--bases", "*", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--expires", "soon", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--agent-dir", dir}, ExitOK},
+		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--agent-dir", dir}, ExitRefused},
+		{[]string{"agent", "user", "revoke", "nobody", "--agent-dir", dir}, ExitNotFound},
+		{[]string{"agent", "user", "revoke", "bob", "--agent-dir", dir}, ExitOK},
+		{[]string{"agent", "user", "rotate", "bob", "--agent-dir", dir}, ExitOK},
+		{[]string{"agent", "user", "list", "--agent-dir", filepath.Join(h, "none")}, ExitNotFound},
+		{[]string{"agent", "serve", "--agent-dir", filepath.Join(h, "none")}, ExitNotFound},
 		{[]string{"agent", "trust", "srv1", "http://a"}, ExitUsage},
 		{[]string{"agent", "trust", "Srv", "https://a"}, ExitUsage},
 		{[]string{"agent", "trust", "srv1", "https://a", "--key", "plain"}, ExitUsage},
@@ -91,8 +96,50 @@ func TestAgentExitCodes(t *testing.T) {
 			t.Errorf("one %s = %d, want %d: %s", strings.Join(tc.args, " "), code, tc.code, errOut)
 		}
 	}
-	code, out, _ = run(t, "agent", "user", "list", "--dir", dir)
+	code, out, _ = run(t, "agent", "user", "list", "--agent-dir", dir)
 	if code != ExitOK || !strings.Contains(out, "bob") || !strings.Contains(out, "действует") {
 		t.Errorf("user list = %d:\n%s", code, out)
+	}
+}
+
+// TestDirIsGlobal: -C/--dir works in every command, no command has a flag
+// of its own under its name or the name of another global flag; the agent
+// takes its folder from --agent-dir, and so does the service.
+func TestDirIsGlobal(t *testing.T) {
+	root := NewRootCmd()
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+			if g := root.PersistentFlags().Lookup(f.Name); g != nil && f != g {
+				t.Errorf("%s has its own --%s", c.CommandPath(), f.Name)
+			}
+			if f.Shorthand != "" && f.Name != "help" && root.PersistentFlags().ShorthandLookup(f.Shorthand) != nil {
+				t.Errorf("%s has its own -%s", c.CommandPath(), f.Shorthand)
+			}
+		})
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(root)
+
+	c, rest, err := root.Find(agent.ServeArgs(`D:\one-agent`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ParseFlags(rest); err != nil {
+		t.Fatal(err)
+	}
+	if dir := c.Flag("agent-dir"); c.CommandPath() != "one agent serve" || dir.Value.String() != `D:\one-agent` {
+		t.Errorf("the service runs %s with --agent-dir %s", c.CommandPath(), dir.Value)
+	}
+
+	h := emptyHome(t)
+	t.Chdir(h)
+	if code, out, stderr := run(t, "agent", "init", "-C", h, "--agent-dir", "srv"); code != ExitOK {
+		t.Fatalf("exit %d: %s%s", code, out, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(h, "srv", agent.ConfigFile)); err != nil {
+		t.Errorf("--agent-dir is not taken from the folder of -C: %v", err)
 	}
 }

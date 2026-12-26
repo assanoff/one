@@ -48,14 +48,14 @@ HTTPS с ключом; ключи выдаются только на серве�
 	return c
 }
 
-// agentDir adds --dir, the agent's folder. It hides the global -C/--dir in
-// these commands: on a server there is no project to change into.
+// agentDir adds --agent-dir, the agent's folder; the global -C/--dir is
+// another thing, the folder one works in.
 func agentDir(c *cobra.Command, dir *string) {
 	def := os.Getenv("ONE_AGENT_DIR")
 	if def == "" {
 		def = agent.DefaultDir()
 	}
-	c.Flags().StringVar(dir, "dir", def, "каталог агента: agent.yaml, пользователи, аудит, файлы ($ONE_AGENT_DIR)")
+	c.Flags().StringVar(dir, "agent-dir", def, "каталог агента: agent.yaml, пользователи, аудит, файлы ($ONE_AGENT_DIR)")
 	c.PreRunE = func(*cobra.Command, []string) error {
 		var err error
 		*dir, err = filepath.Abs(*dir)
@@ -132,7 +132,7 @@ func newAgentServeCmd(a *app) *cobra.Command {
 запуск, остановка и ошибки – ещё и в журнал Windows (Приложение, источник
 one-agent): его видно, даже если agent.log не открылся.`,
 		Example: `  one agent serve
-  one agent serve --dir D:\one-agent --listen 127.0.0.1:3230`,
+  one agent serve --agent-dir D:\one-agent --listen 127.0.0.1:3230`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			serve := func(ctx context.Context, log *slog.Logger, ready func(string)) error {
@@ -175,8 +175,8 @@ func newAgentInstallCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "install",
 		Short: "служба Windows one-agent с автозапуском; нужны права администратора",
-		Long: `install ставит службу one-agent: one.exe agent serve --dir <каталог>, запуск
-вместе с Windows, перезапуск через минуту после сбоя; регистрирует источник
+		Long: `install ставит службу one-agent: one.exe agent serve --agent-dir <каталог>,
+запуск вместе с Windows, перезапуск через минуту после сбоя; регистрирует источник
 one-agent журнала Windows, запускает службу и ждёт до 30 с, пока она не
 начнёт принимать запросы. Не начала – код 1: служба остаётся установленной,
 а в ошибке – её события из журнала и конец agent.log.
@@ -195,7 +195,7 @@ one-agent журнала Windows, запускает службу и ждёт д
 				return err
 			}
 			if a.preview {
-				say(a, c, "служба %s: %s agent serve --dir %s", agent.ServiceName, exe, dir)
+				say(a, c, "служба %s: %s %s", agent.ServiceName, exe, strings.Join(agent.ServeArgs(dir), " "))
 				return nil
 			}
 			if err := agent.Install(exe, dir, account); err != nil {
@@ -375,7 +375,7 @@ func newAgentUserCmd(a *app) *cobra.Command {
 // agentUsers are the users of the agent in dir, an absolute path.
 func agentUsers(dir string) (*agent.Users, error) {
 	if !fileflow.Exists(filepath.Join(dir, agent.ConfigFile)) {
-		return nil, config.NotFound("агент в %s не настроен: one agent init --dir %s", dir, dir)
+		return nil, config.NotFound("агент в %s не настроен: one agent init --agent-dir %s", dir, dir)
 	}
 	return agent.OpenUsers(filepath.Join(dir, agent.UsersFile)), nil
 }
