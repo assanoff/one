@@ -55,6 +55,7 @@ func newStatusCmd(a *app) *cobra.Command {
 		Example: `  one status                  текущий проект или все
   one status shop crm
   one status --all --json`,
+		Args:              allOrNamed(&all),
 		ValidArgsFunction: a.complete(a.projectNames),
 		RunE: func(c *cobra.Command, names []string) error {
 			ps, err := a.projects(names, all, true)

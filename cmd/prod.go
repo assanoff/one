@@ -67,7 +67,7 @@ func (a *app) projects(names []string, all, fallbackAll bool) ([]*config.Project
 			return []*config.Project{cp}, nil
 		}
 		if !fallbackAll {
-			return nil, usageError{errors.New("укажите проекты или --all (текущий каталог не в проекте)")}
+			return nil, a.notInProject("pull", "назовите проекты (one pull <проект>...), задайте --all")
 		}
 		all = true
 	}
@@ -204,6 +204,7 @@ func newPullCmd(a *app) *cobra.Command {
 		Example: `  one pull                    сверить текущий проект с продом
   one pull --all --json       все проекты, отчёт в JSON
   one pull --apply shop       перенести правки прода shop в рабочее дерево`,
+		Args:              allOrNamed(&all),
 		ValidArgsFunction: a.complete(a.projectNames),
 		RunE: func(c *cobra.Command, names []string) error {
 			ps, err := a.projects(names, all, false)

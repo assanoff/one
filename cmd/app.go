@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -94,8 +95,7 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		return nil, err
 	}
 	if cp == nil && need {
-		return nil, config.NotFound("текущий каталог не в проекте – перейдите в каталог проекта (%s\\<проект>) "+
-			"или укажите его: one -C <каталог> %s", a.cfg.Conf, c.Name())
+		return nil, a.notInProject(strings.TrimPrefix(c.CommandPath(), "one "))
 	}
 	var b *config.Base
 	switch {
@@ -125,6 +125,18 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		root, name = cp.Dir, filepath.Base(cp.Dir)
 	}
 	return a.newProject(c, b, root, name)
+}
+
+// notInProject is the error of a command run outside a project; others are
+// the ways it has besides being in one.
+func (a *app) notInProject(command string, others ...string) error {
+	where := "git с XML-выгрузкой конфигурации"
+	if a.cfg.Conf != "" {
+		where = filepath.Join(a.cfg.Conf, "<проект>")
+	}
+	ways := append([]string{"перейдите в каталог проекта (" + where + ")"}, others...)
+	return config.NotFound("текущий каталог не в проекте – %s или укажите его: one -C <каталог> %s",
+		strings.Join(ways, ", "), command)
 }
 
 // newProject is the project named name in the folder root ("" – no

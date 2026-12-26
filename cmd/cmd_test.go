@@ -70,6 +70,26 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
+// TestNotInProject: every command that needs a project answers a folder of
+// none with exit 4 and the call that would do, naming no folder no one set.
+func TestNotInProject(t *testing.T) {
+	h := emptyHome(t)
+	t.Chdir(t.TempDir())
+	conf := filepath.Join(h, "conf", "<проект>")
+	for _, conf := range []string{conf, "git с XML-выгрузкой конфигурации"} {
+		for _, call := range []string{
+			"deploy", "release", "pull", "push", "cfg export", "cfg changes", "cfg roles",
+		} {
+			code, _, stderr := run(t, strings.Fields(call)...)
+			if code != ExitNotFound || !strings.Contains(stderr, "текущий каталог не в проекте") ||
+				!strings.Contains(stderr, "("+conf+")") || !strings.Contains(stderr, "one -C <каталог> "+call+"\n") {
+				t.Errorf("one %s: exit %d\n%s", call, code, stderr)
+			}
+		}
+		t.Setenv("ONE_HOME", "") // and so no conf
+	}
+}
+
 // TestUnsetFolders: with no folder set, a command that needs one fails
 // with exit 2 and says how to set it; --prod-dir sets prod-dir.
 func TestUnsetFolders(t *testing.T) {

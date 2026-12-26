@@ -62,8 +62,7 @@ allow-prod-writes.
 				return err
 			}
 			if cp == nil {
-				return config.NotFound("текущий каталог не в проекте – перейдите в каталог проекта (%s\\<проект>) "+
-					"или укажите его: one -C <каталог> push", a.cfg.Conf)
+				return a.notInProject("push")
 			}
 			name := cp.Prod
 			if len(names) == 1 {

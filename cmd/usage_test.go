@@ -34,6 +34,8 @@ func TestWrongCall(t *testing.T) {
 		{"ext apply", "нужен флаг --name"},
 		{"base open --thin --thick", "--thin и --thick вместе нельзя"},
 		{"base open --designer --jobs", "--designer и --jobs вместе нельзя"},
+		{"status --all shop", "--all и имена проектов (shop) вместе нельзя: нужно одно из двух\nвызов: one status [--all | <проект>...]\n"},
+		{"pull shop crm --all", "--all и имена проектов (shop, crm) вместе нельзя"},
 		{"stauts", "нет команды one stauts; есть похожая: one status\nсправка: one -h\n"},
 		{"stauts --all", "нет команды one stauts;"},
 		{"stauts -h", "нет команды one stauts;"},
@@ -97,7 +99,7 @@ func TestWrongCallJSON(t *testing.T) {
 // TestArgsChecked: every command that runs checks its arguments itself, so
 // that no English text of cobra gets out.
 func TestArgsChecked(t *testing.T) {
-	free := map[string]bool{"one help": true, "one status": true, "one pull": true, "one cluster session kill": true}
+	free := map[string]bool{"one help": true, "one cluster session kill": true}
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		if c.HasParent() && c.Args == nil && !free[c.CommandPath()] {

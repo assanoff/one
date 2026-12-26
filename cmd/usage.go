@@ -49,6 +49,16 @@ func args(least, most int) cobra.PositionalArgs {
 	}
 }
 
+// allOrNamed checks the arguments of a command that takes projects or --all.
+func allOrNamed(all *bool) cobra.PositionalArgs {
+	return func(c *cobra.Command, names []string) error {
+		if *all && len(names) > 0 {
+			return wrongCall(c, "--all и имена проектов (%s) вместе нельзя: нужно одно из двух", strings.Join(names, ", "))
+		}
+		return nil
+	}
+}
+
 // alsoCheck adds a check of the flags to the check of the arguments.
 func alsoCheck(c *cobra.Command, check func() error) {
 	count := c.Args
