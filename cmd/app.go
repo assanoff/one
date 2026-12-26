@@ -6,6 +6,8 @@ package cmd
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"os"
@@ -157,11 +159,15 @@ func (a *app) newProject(c *cobra.Command, b *config.Base, root, name string) (*
 	return p, nil
 }
 
-// printJSON writes v to stdout as JSON.
+// printJSON writes v to stdout as JSON, a list with nothing in it as [], not
+// null.
 func printJSON(c *cobra.Command, v any) error {
-	enc := json.NewEncoder(c.OutOrStdout())
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	out, err := jsonv2.Marshal(v, json.DefaultOptionsV1(), jsonv2.FormatNilSliceAsNull(false), jsontext.WithIndent("  "))
+	if err != nil {
+		return err
+	}
+	_, err = c.OutOrStdout().Write(append(out, '\n'))
+	return err
 }
 
 // stateDir is where one keeps what belongs to no project: logs.

@@ -217,9 +217,6 @@ export во временный каталог. Ничего не меняет. �
 				return err
 			}
 			if a.json {
-				if lines == nil {
-					lines = []string{}
-				}
 				return printJSON(c, lines)
 			}
 			if len(lines) == 0 && !a.preview {
