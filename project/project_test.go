@@ -110,7 +110,7 @@ func TestPlan(t *testing.T) {
 }
 
 func TestPlanOf(t *testing.T) {
-	p := tree(t, files...)
+	p := tree(t, append(files, "Ext/Splash.xml", "Ext/Splash/Picture.png")...)
 	pl, err := p.planFiles([]string{"Catalogs/Товары/Ext/ObjectModule.bsl", "Catalogs/Цены.xml"})
 	if err != nil {
 		t.Fatal(err)
@@ -123,8 +123,13 @@ func TestPlanOf(t *testing.T) {
 		!slices.Equal(pl.Files, want) {
 		t.Errorf("two objects: %+v", pl)
 	}
-	if pl, _ := p.planFiles([]string{"Ext/ManagedApplicationModule.bsl"}); pl.Full == "" {
-		t.Errorf("the configuration's own module loads partially: %+v", pl)
+	own := []string{"Ext/ManagedApplicationModule.bsl"}
+	if pl, _ := p.planFiles(own); pl.Full != "" || !slices.Equal(pl.Objects, own) || !slices.Equal(pl.Files, own) {
+		t.Errorf("the configuration's own module: %+v", pl)
+	}
+	pl, _ = p.planFiles([]string{"Ext/Splash/Picture.png"})
+	if want := []string{"Ext/Splash.xml", "Ext/Splash/Picture.png"}; !slices.Equal(pl.Files, want) {
+		t.Errorf("the splash of the configuration: %+v", pl)
 	}
 	if pl, _ := p.planFiles([]string{"Catalogs/Старый.xml"}); !strings.Contains(pl.Full, "нет в рабочем дереве") {
 		t.Errorf("a file gone from the tree: %+v", pl)

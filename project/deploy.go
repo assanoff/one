@@ -31,8 +31,7 @@ func (pl *Plan) Empty() bool { return pl.Full == "" && len(pl.Objects) == 0 }
 // Plan finds what changed since the last load or dump. A partial load works
 // per metadata object: its description and all of its files go together.
 // Everything is loaded when asked (full), on the first load into this base,
-// when files were deleted, or when Configuration.xml or the configuration's
-// own modules (Ext/) changed.
+// when files were deleted, or when Configuration.xml changed.
 func (p *Project) Plan(full bool) (*Plan, error) {
 	if full {
 		return &Plan{Full: "задан --full"}, nil
@@ -89,11 +88,13 @@ func firstMissing(list, files []string) string {
 	return ""
 }
 
-// planOf is the load of the changed files among files.
+// planOf is the load of the changed files among files. A module or a
+// property of the configuration itself, a file of Ext/, is an object here:
+// the platform loads it alone, without Configuration.xml.
 func (p *Project) planOf(changed, files []string) *Plan {
 	pl := &Plan{}
 	for _, f := range changed {
-		if !strings.Contains(f, "/") || strings.HasPrefix(f, "Ext/") {
+		if !strings.Contains(f, "/") {
 			pl.Full = "изменён " + f
 			return pl
 		}
@@ -107,11 +108,11 @@ func (p *Project) planOf(changed, files []string) *Plan {
 		}
 	}
 	for _, key := range pl.Objects {
-		if _, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(key)+".xml")); err == nil {
+		if _, found := slices.BinarySearch(files, key+".xml"); found {
 			pl.Files = append(pl.Files, key+".xml")
 		}
 		for _, f := range files {
-			if strings.HasPrefix(f, key+"/") {
+			if f == key || strings.HasPrefix(f, key+"/") {
 				pl.Files = append(pl.Files, f)
 			}
 		}
