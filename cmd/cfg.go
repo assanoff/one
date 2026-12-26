@@ -270,8 +270,9 @@ func newCfgRolesCmd(a *app) *cobra.Command {
 		Use:   "roles",
 		Short: "Права ролей базы совпадают с файлами проекта?",
 		Long: `Роли выгружаются из базы и сравниваются с Roles/*/Ext/Rights.xml проекта без
-учёта порядка строк. Полная загрузка из XML в 8.3.27 может расширить права
-(InteractiveDeleteMarked → Update, Edit); one release делает эту сверку сам.`,
+учёта порядка объектов и прав. Полная загрузка из XML в 8.3.27 может
+расширить права (InteractiveDeleteMarked → Update, Edit); one release делает
+эту сверку сам.`,
 		Example: `  one cfg roles
   one cfg roles -b shop-one`,
 		Args: args(0, 0),

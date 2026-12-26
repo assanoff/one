@@ -82,8 +82,8 @@ type diff struct {
 
 // classify sorts the files that differ between the trees base and work. A
 // file is loaded when it changed since the last sync (at; zero: there is
-// none), or when the base has a version git had before or lacks it. Order
-// only differences are noise. What is left is an edit in the base.
+// none), or when the base has a version git had before or lacks it. The
+// noise of a dump is no difference. What is left is an edit in the base.
 func (p *Project) classify(ctx context.Context, s *git.Repo, base, work string, at time.Time, saved []string) (*diff, error) {
 	paths, err := ConfigDiff(ctx, s, base, work)
 	if err != nil || len(paths) == 0 {

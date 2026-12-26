@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -52,9 +53,9 @@ func LsTree(ctx context.Context, s *git.Repo, rev string) (map[string]string, er
 
 // Noise reports whether two blobs of the file f say the same in other
 // words, which is not an edit: in XML only, for in a module the order of
-// lines is the code. The platform writes the lines of a .cf in another
-// order and with other indentation, and what it once read from XML in
-// other words than what was made in the Designer (plainXML).
+// lines is the code. The platform writes some elements in an order of its
+// own (unordered), and what it once read from XML in other words than what
+// was made in the Designer (plainXML).
 func Noise(ctx context.Context, s *git.Repo, f, a, b string) bool {
 	if a == "" || b == "" || !strings.HasSuffix(f, ".xml") {
 		return false
@@ -64,54 +65,93 @@ func Noise(ctx context.Context, s *git.Repo, f, a, b string) bool {
 	return errA == nil && errB == nil && sameXML(plainXML(da), plainXML(db))
 }
 
+// unordered are the elements whose order means nothing: in whatever order
+// they are loaded from XML, 8.3.27 dumps them in its own. The end of the
+// path to an element. Anywhere else (values of an enumeration, attributes,
+// commands, items of a form, objects of the configuration) the platform
+// keeps the order, and users see it: another order is an edit.
+var unordered = []string{
+	"Rights/object", "Rights/restrictionTemplate",
+	"object/right", "right/restrictionByCondition", "restrictionByCondition/field",
+	"Type/Type", "Type/TypeSet", "valueType/Type", "valueType/TypeSet",
+	"CommandParameterType/Type",
+	"EventSubscription/Properties/Source/Type", "EventSubscription/Properties/Source/TypeSet",
+	"InternalInfo/GeneratedType", "InternalInfo/ContainedObject",
+	"StandardAttributes/StandardAttribute",
+	"Document/Properties/RegisterRecords/Item",
+	"CommonAttribute/Properties/Content/Item",
+	"ExchangePlanContent/Item",
+	"CalculationTypePredefinedItems/Item",
+	"UsedMobileApplicationFunctionalities/functionality",
+	"ClientApplicationInterface/panelDef", "Style/Item",
+	"Events/Event", "CommandSet/ExcludedCommand",
+	"UseAlways/Field", "Save/Field", "Columns/AdditionalColumns",
+	"appearance/item", "appearance/item/item", "outputParameters/item", "AppearanceTemplate/item",
+	// A spreadsheet: rows, columns and areas have their numbers inside.
+	"document/rowsItem", "columns/columnsItem", "document/namedItem",
+	"document/merge", "document/verticalUnmerge", "document/horizontalUnmerge",
+}
+
 // sameXML compares two XML files without the indentation and the order of
-// the elements inside their parent, which is how the platform writes a .cf
-// (the types of an attribute, the objects of a role). A value that went to
-// another parent, a right to another object, is a difference. A file that
-// cannot be read is the same as none.
+// the unordered elements. A value that went to another parent, a right to
+// another object, is a difference. A file that cannot be read is the same
+// as none.
 func sameXML(a, b []byte) bool {
 	ca, errA := canonical(a)
 	cb, errB := canonical(b)
 	return errA == nil && errB == nil && ca == cb
 }
 
-// canonical is the XML with the elements of every parent sorted and the
-// blanks between them dropped.
+// canonical is the XML with the unordered elements of every parent sorted,
+// after the others, and the blanks between elements dropped.
 func canonical(data []byte) (string, error) {
 	type element struct {
-		open     string
-		text     strings.Builder
-		children []string
+		path, attr   string
+		text         strings.Builder
+		kept, sorted []string
 	}
 	d := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff"))))
 	stack := []*element{{}}
 	for {
 		token, err := d.Token()
+		top := stack[len(stack)-1]
 		if errors.Is(err, io.EOF) {
-			if len(stack[0].children) != 1 || strings.TrimSpace(stack[0].text.String()) != "" {
+			if len(top.kept) != 1 || strings.TrimSpace(top.text.String()) != "" {
 				return "", errors.New("not an XML document")
 			}
-			return stack[0].children[0], nil
+			return top.kept[0], nil
 		}
 		if err != nil {
 			return "", err
 		}
-		top := stack[len(stack)-1]
 		switch t := token.(type) {
 		case xml.StartElement:
-			stack = append(stack, &element{open: fmt.Sprintf("%q", t.Attr) + t.Name.Space + " " + t.Name.Local})
+			name := t.Name.Local
+			for _, a := range t.Attr {
+				if name == "PredefinedData" && a.Name.Local == "type" {
+					name = a.Value // of accounts, of calculation types: not ordered alike
+				}
+			}
+			stack = append(stack, &element{path: top.path + "/" + name, attr: fmt.Sprintf("%s %q", t.Name.Space, t.Attr)})
 		case xml.CharData:
 			top.text.Write(t)
 		case xml.EndElement:
 			text := top.text.String()
-			if len(top.children) > 0 {
+			if len(top.kept)+len(top.sorted) > 0 {
 				text = strings.TrimSpace(text)
 			}
-			slices.Sort(top.children)
+			slices.Sort(top.sorted)
+			one := fmt.Sprintf("<%s %s %q %s%s>", path.Base(top.path), top.attr, text,
+				strings.Join(top.kept, ""), strings.Join(top.sorted, ""))
 			stack = stack[:len(stack)-1]
 			parent := stack[len(stack)-1]
-			parent.children = append(parent.children,
-				fmt.Sprintf("<%s %q %s>", top.open, text, strings.Join(top.children, "")))
+			if slices.ContainsFunc(unordered, func(end string) bool {
+				return strings.HasSuffix(top.path, "/"+end)
+			}) {
+				parent.sorted = append(parent.sorted, one)
+			} else {
+				parent.kept = append(parent.kept, one)
+			}
 		}
 	}
 }

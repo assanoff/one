@@ -5,6 +5,7 @@
 package project
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -156,6 +157,59 @@ func TestDefaultCheckModes(t *testing.T) {
 	if got := defaultCheckModes(p.Root); got[0] != "ThinClient" {
 		t.Errorf("managed: %q", got)
 	}
+}
+
+// TestOrder: order is noise only where the platform sets its own.
+func TestOrder(t *testing.T) {
+	for _, path := range unordered {
+		if a, b := swapped(path); !sameXML(a, b) {
+			t.Errorf("%s: the order of the platform is an edit", path)
+		}
+	}
+	for _, path := range []string{
+		"Enum/ChildObjects/EnumValue",
+		"Catalog/ChildObjects/Attribute",
+		"Catalog/ChildObjects/TabularSection",
+		"Catalog/ChildObjects/Command",
+		"Configuration/ChildObjects/Catalog",
+		"Form/ChildItems/InputField",
+		"Form/Attributes/Attribute",
+		"Form/Commands/Command",
+		"Attribute/Columns/Column",
+		"InputField/ChoiceList/item",
+		"Subsystem/Properties/Content/Item",
+		"Sequence/Properties/RegisterRecords/Item",
+		"CatalogPredefinedItems/Item",
+		"row/c",           // cells of a spreadsheet
+		"document/format", // a cell names its format by the number
+		"document/drawing",
+	} {
+		if a, b := swapped(path); sameXML(a, b) {
+			t.Errorf("%s: another order is not seen", path)
+		}
+	}
+	// Predefined items are named by their type.
+	items := func(kind, one, two string) []byte {
+		return fmt.Appendf(nil, `<PredefinedData xmlns:xsi="i" xsi:type="%s"><Item>%s</Item><Item>%s</Item></PredefinedData>`, kind, one, two)
+	}
+	for kind, same := range map[string]bool{"CalculationTypePredefinedItems": true, "CatalogPredefinedItems": false} {
+		if sameXML(items(kind, "1", "2"), items(kind, "2", "1")) != same {
+			t.Errorf("%s: want %t", kind, same)
+		}
+	}
+}
+
+// swapped are two elements at the end of the path in one order and in the
+// other.
+func swapped(path string) (a, b []byte) {
+	names := strings.Split(path, "/")
+	last := names[len(names)-1]
+	var open, end string
+	for _, n := range names[:len(names)-1] {
+		open, end = open+"<"+n+">\n", "</"+n+">\n"+end
+	}
+	one, two := "<"+last+">1</"+last+">\n", "<"+last+">2</"+last+">\n"
+	return []byte(open + one + two + end), []byte(open + two + one + end)
 }
 
 // TestSameXML: the platform changes the order of elements, not whose they
