@@ -125,7 +125,7 @@ prod-dir), иначе X.cf в prod-dir (--prod-dir, ONE_PROD_DIR или prod-dir
   one init shop --prod-dir C:\1C\prod    .cf прода из этого каталога
   one init --no-commit shop              всё, кроме коммита
   one init -n shop                       что будет сделано`,
-		Args:              args(cobra.MinimumNArgs(1)),
+		Args:              args(1, -1),
 		ValidArgsFunction: a.complete(a.prodNames),
 		RunE: func(c *cobra.Command, names []string) error {
 			errs := make([]error, len(names))

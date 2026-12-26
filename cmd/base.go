@@ -95,7 +95,7 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 		Example: `  one base create C:\Temp\try --from shop-20261215-123556-5634642.cf
   one base create C:\Temp\copy --from shop.dt
   one base create shop-dev -n`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			b, err := a.fileBase(operands[0], config.KindDev)
 			if err != nil {
@@ -138,7 +138,7 @@ COM-соединение) не копирует, и пока идёт копия
 		Example: `  one base copy shop C:\Temp\shop-copy
   one base copy shop-dev C:\Temp\shop-dev
   one base copy shop C:\Temp\shop-copy -n`,
-		Args: args(cobra.ExactArgs(2)),
+		Args: args(2, 2),
 		RunE: func(c *cobra.Command, operands []string) error {
 			from, err := a.existing(operands[0], config.KindData)
 			if err != nil {
@@ -184,7 +184,7 @@ dev (X-dev) или scratch – копии данных и рабочие не у
 не удаляет. Без терминала нужен --yes.`,
 		Example: `  one base rm shop-copy --yes
   one base rm shop-dev -n`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			b, err := a.existing(operands[0], config.KindDev)
 			if err != nil {
@@ -231,7 +231,7 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 скачивается; файловая база агента должна быть закрыта.`,
 		Example: `  one base dump -b shop-dev -o C:\Temp\shop-dev.dt
   one base dump -b shop -n`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, err := a.cfg.Resolve(base, ".", config.KindData)
 			viaAgent := err == nil && b.Agent != nil
@@ -275,7 +275,7 @@ func newBaseRestoreCmd(a *app) *cobra.Command {
 		Example: `  one base restore C:\1C\backup\shop.dt -b C:\1C\bases\shop-copy
   one base restore shop.dt -b shop --yes
   one base restore shop.dt -b shop -n`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			b, err := a.fileBase(base, config.KindData)
 			if err != nil {
@@ -319,7 +319,7 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 	var base string
 	var designer, thin, thick, jobs bool
 	c := &cobra.Command{
-		Use:   "open",
+		Use:   "open [--thin | --thick | --designer]",
 		Short: "Открыть базу для человека: клиент или Конфигуратор",
 		Long: `Запускает 1С и не ждёт её: по умолчанию клиент в режиме, который задан в
 конфигурации; --thin – тонкий клиент, --thick – толстый клиент обычного
@@ -333,7 +333,7 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 		Example: `  one base open -b shop
   one base open --designer
   one base open -b shop-copy --thick -n`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			kind, mode, opts := config.KindData, "ENTERPRISE", runOpts{thick: thick, jobs: jobs}.args("")
 			if designer {
@@ -367,8 +367,8 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 	f.BoolVar(&thin, "thin", false, "тонкий клиент")
 	f.BoolVar(&jobs, "jobs", false, "разрешить клиенту выполнять регламентные задания")
 	f.BoolVar(&thick, "thick", false, "толстый клиент, обычное приложение")
-	c.MarkFlagsMutuallyExclusive("designer", "thin", "thick")
-	c.MarkFlagsMutuallyExclusive("designer", "jobs")
+	exclusive(c, "designer", "thin", "thick")
+	exclusive(c, "designer", "jobs")
 	return c
 }
 

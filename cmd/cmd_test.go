@@ -22,7 +22,8 @@ func run(t *testing.T, args ...string) (int, string, string) {
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)
-	code := Report(root, root.ExecuteContext(t.Context()))
+	c, err := root.ExecuteContextC(t.Context())
+	code := Report(c, err, args)
 	return code, out.String(), errOut.String()
 }
 

@@ -49,7 +49,7 @@ func newCfgExportCmd(a *app) *cobra.Command {
 		Example: `  one cfg export              изменённое в X-dev → файлы
   one cfg export --full       всё заново
   one cfg export -n           показать команду`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
 			if err != nil {
@@ -83,7 +83,7 @@ func newCfgCheckCmd(a *app) *cobra.Command {
 		Example: `  one cfg check
   one cfg check --extended
   one cfg check --modes Server,ThinClient`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, false)
 			if err != nil {
@@ -112,7 +112,7 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 		Example: `  one cfg dump C:\Temp\shop-dev.cf
   one cfg dump -b shop C:\Temp\shop-data.cf
   one cfg dump -b shop-prod shop.cf           через агента на сервере`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			file, err := filepath.Abs(operands[0])
 			if err != nil {
@@ -159,7 +159,7 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 		Example: `  one cfg load --update-db prod.cf     .cf прода в X-dev
   one cfg load -b shop-test art.cf     через агента на сервере
   one cfg load -b shop -n art.cf       что будет сделано`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			if b, err := a.cfg.Resolve(base, ".", config.KindDev); err == nil && base != "" && b.Agent != nil {
 				return a.agentLoad(c, b, operands[0], updateDB)
@@ -206,7 +206,7 @@ export во временный каталог. Ничего не меняет. �
 в строке.`,
 		Example: `  one cfg changes
   one cfg changes -b shop-dev --json`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
 			if err != nil {
@@ -277,7 +277,7 @@ func newCfgRolesCmd(a *app) *cobra.Command {
 (InteractiveDeleteMarked → Update, Edit); one release делает эту сверку сам.`,
 		Example: `  one cfg roles
   one cfg roles -b shop-dev`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
 			if err != nil {

@@ -75,7 +75,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 one agent trust на своей машине.`,
 		Example: `  one agent init
   one agent init --listen :3230 --host 1c.example.com --host 192.0.2.10`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			for _, f := range []string{agent.ConfigFile, agent.CertFile} {
 				if fileflow.Exists(filepath.Join(dir, filepath.FromSlash(f))) {
@@ -133,7 +133,7 @@ func newAgentServeCmd(a *app) *cobra.Command {
 one-agent): его видно, даже если agent.log не открылся.`,
 		Example: `  one agent serve
   one agent serve --dir D:\one-agent --listen 127.0.0.1:3230`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			serve := func(ctx context.Context, log *slog.Logger, ready func(string)) error {
 				cfg, err := agent.LoadConfig(dir)
@@ -185,7 +185,7 @@ one-agent журнала Windows, запускает службу и ждёт д
 другой (--account) дайте доступ к каталогу агента.`,
 		Example: `  one agent install
   one agent install --account "NT AUTHORITY\NetworkService"`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if _, err := agent.LoadConfig(dir); err != nil {
 				return err
@@ -214,7 +214,7 @@ func newAgentUninstallCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "uninstall",
 		Short: "остановить и удалить службу и источник журнала; каталог агента остаётся",
-		Args:  args(cobra.NoArgs),
+		Args:  args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if a.preview {
 				say(a, c, "остановить и удалить службу %s", agent.ServiceName)
@@ -248,7 +248,7 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "слушает ли агент, отпечаток сертификата, базы, соединения, последние операции",
-		Args:  args(cobra.NoArgs),
+		Args:  args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			cfg, err := agent.LoadConfig(dir)
 			if err != nil {
@@ -400,7 +400,7 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 		Example: `  one agent user add alice --scope read,act --bases '*'
   one agent user add bot --scope read --bases '*-prod' --expires 90d
   one agent user add prometheus --scope metrics`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)
 			if err != nil {
@@ -464,7 +464,7 @@ func newAgentUserListCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "list",
 		Short: "пользователи: права, базы, срок, последний вызов",
-		Args:  args(cobra.NoArgs),
+		Args:  args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			users, err := agentUsers(dir)
 			if err != nil {
@@ -521,7 +521,7 @@ func newAgentUserRevokeCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "revoke <имя>",
 		Short: "отозвать ключ – сразу; новый ключ – user rotate",
-		Args:  args(cobra.ExactArgs(1)),
+		Args:  args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)
 			if err != nil {
@@ -547,7 +547,7 @@ func newAgentUserRotateCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "rotate <имя>",
 		Short: "новый ключ пользователю; старый перестаёт работать",
-		Args:  args(cobra.ExactArgs(1)),
+		Args:  args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)
 			if err != nil {

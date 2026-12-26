@@ -39,7 +39,7 @@ func newExtListCmd(a *app) *cobra.Command {
 напрямую не открывает.`,
 		Example: `  one ext list -b shop
   one ext list -b shop-dev --json`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, err := a.dataBaseOf(base, config.KindDev, false)
 			if err != nil {
@@ -99,7 +99,7 @@ UUID собственных объектов расширения остаютс
 		Example: `  one ext build C:\1C\ext\src --for C:\1C\projects\shop
   one ext build C:\1C\ext\src --for shop-dev --users api -o C:\Temp\ext-shop
   one ext build C:\1C\ext\src --for shop --open`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			if forWhat == "" {
 				return usageError{fmt.Errorf("укажите --for: каталог выгрузки конфигурации или базу")}
@@ -249,7 +249,7 @@ func newExtLoadCmd(a *app) *cobra.Command {
 		Example: `  one ext load C:\Temp\ext-shop -b shop-dev --update-db
   one ext load Доработки.cfe --name Доработки -b C:\Temp\shop-dev
   one ext load build\Доработки -n`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			src, err := filepath.Abs(operands[0])
 			if err != nil {
@@ -283,13 +283,13 @@ func newExtLoadCmd(a *app) *cobra.Command {
 func newExtApplyCmd(a *app) *cobra.Command {
 	var base, name string
 	c := &cobra.Command{
-		Use:   "apply",
+		Use:   "apply --name <имя>",
 		Short: "Обновить базу данных для расширения",
 		Long: `/UpdateDBCfg -Extension: изменения загруженного расширения вступают в силу.
 Рабочие базы не меняет.`,
 		Example: `  one ext apply --name Доработки -b shop-dev
   one ext apply --name Доработки -n`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, false)
 			if err != nil {
@@ -303,7 +303,7 @@ func newExtApplyCmd(a *app) *cobra.Command {
 	}
 	baseFlag(c, &base)
 	c.Flags().StringVar(&name, "name", "", "имя расширения")
-	_ = c.MarkFlagRequired("name")
+	required(c, "name")
 	return c
 }
 
@@ -316,7 +316,7 @@ func newExtExportCmd(a *app) *cobra.Command {
 все расширения базы, каждое в свой подкаталог.`,
 		Example: `  one ext export C:\Temp\ext --name Доработки -b shop
   one ext export C:\Temp\exts -b shop-dev`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			dir, err := filepath.Abs(operands[0])
 			if err != nil {
@@ -341,13 +341,13 @@ func newExtRmCmd(a *app) *cobra.Command {
 	var base, name string
 	var yes bool
 	c := &cobra.Command{
-		Use:   "rm",
+		Use:   "rm --name <имя>",
 		Short: "Удалить расширение из базы",
 		Long: `Удаляет расширение --name из базы вместе с данными, которые оно хранило.
 Рабочие базы не меняет. Без терминала нужен --yes.`,
 		Example: `  one ext rm --name Доработки -b C:\Temp\shop-copy --yes
   one ext rm --name Доработки -n`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, false)
 			if err != nil {
@@ -365,6 +365,6 @@ func newExtRmCmd(a *app) *cobra.Command {
 	baseFlag(c, &base)
 	c.Flags().StringVar(&name, "name", "", "имя расширения")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "удалить без вопроса")
-	_ = c.MarkFlagRequired("name")
+	required(c, "name")
 	return c
 }

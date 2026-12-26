@@ -187,7 +187,7 @@ func newVersionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "version",
 		Short:   "Версия one",
-		Args:    cobra.NoArgs,
+		Args:    args(0, 0),
 		Example: "  one version\n  one version --json",
 		RunE: func(c *cobra.Command, _ []string) error {
 			if c.Flag("json").Value.String() == "true" {

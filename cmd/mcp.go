@@ -45,7 +45,7 @@ info, query, metadata, describe – те же, что у агента (/mcp/<б�
 		Example: `  one mcp serve -b shop
   one mcp serve -b shop-dev --write
   claude mcp add shop -- one mcp serve -b shop`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if limit < 1 || limit > mcpserver.MaxLimit {
 				return usageError{fmt.Errorf("--limit %d: нужно от 1 до %d", limit, mcpserver.MaxLimit)}

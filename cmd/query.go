@@ -50,7 +50,7 @@ func newQueryCmd(a *app) *cobra.Command {
   one query -b shop -p Код=00-001234 "ВЫБРАТЬ Ссылка ИЗ Справочник.Номенклатура ГДЕ Код = &Код"
   one query -p 'Начало:={"type":"Date","id":"2026-12-01T00:00:00"}' - < запрос.txt
   one query --json --limit 0 "ВЫБРАТЬ Код ИЗ Справочник.Валюты" | jq '.rows[].Код'`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			switch {
 			case a.json:
@@ -176,7 +176,7 @@ func newMetadataCmd(a *app) *cobra.Command {
 		Example: `  one metadata Справочники
   one metadata Document --contains заказ
   one metadata -b shop CommonModules --json`,
-		Args:      args(cobra.ExactArgs(1)),
+		Args:      args(1, 1),
 		ValidArgs: data.Kinds(),
 		RunE: func(c *cobra.Command, operands []string) error {
 			if _, err := data.Kind(operands[0]); err != nil {
@@ -227,7 +227,7 @@ Catalog.Номенклатура.
 ` + dataLong,
 		Example: `  one describe Справочник.Номенклатура
   one describe -b shop РегистрНакопления.ТоварыНаСкладах --json`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			b, err := a.dataBase(base, false)
 			if err != nil {

@@ -77,7 +77,7 @@ allow-prod-writes.`,
   one run -b shop-copy --execute C:\1C\epf\загрузка.epf --timeout 15m
   one run -b shop-test --execute проверка.epf     через агента на сервере
   one run -n --command "ПроверкаОбменов"          что будет запущено`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if o.command == "" && o.execute == "" {
 				return usageError{errors.New("нужен --command (параметр запуска) или --execute (обработка)")}

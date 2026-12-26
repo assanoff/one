@@ -120,7 +120,7 @@ func newClusterSessionListCmd(a *app) *cobra.Command {
 		Example: `  one cluster session list -b shop-prod
   one cluster session list -b shop-prod --app 1CV8C,WebClient
   one cluster session list -b shop-prod --blocking   кто кого ждёт`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.agentBase(base, "список сеансов")
 			if err != nil {
@@ -273,7 +273,7 @@ func newClusterLockCmd(a *app) *cobra.Command {
 войдёт никто, снять запрет – one cluster unlock. Время – 2026-12-19T22:00.`,
 		Example: `  one cluster lock -b shop-prod --message "Обновление до 23:00" --code upd --jobs
   one cluster lock -b shop-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.agentBase(base, "запрет входа")
 			if err != nil {
@@ -305,7 +305,7 @@ func newClusterUnlockCmd(a *app) *cobra.Command {
 		Use:     "unlock",
 		Short:   "Снова разрешает вход в базу (и регламентные задания с --jobs)",
 		Example: `  one cluster unlock -b shop-prod --jobs`,
-		Args:    args(cobra.NoArgs),
+		Args:    args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.agentBase(base, "снятие запрета")
 			if err != nil {

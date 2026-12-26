@@ -44,7 +44,7 @@ func newBaseCmd(a *app) *cobra.Command {
 показываются – только откуда они берутся (env:, file:, .env проекта).`,
 		Example: `  one base list
   one base list --json`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			rows, err := a.bases()
 			if err != nil {
@@ -119,7 +119,7 @@ func newPlatformCmd(a *app) *cobra.Command {
 		Short: "Версии платформы и что в них есть (designer, thin, com, ibcmd, rac, ras)",
 		Example: `  one platform list
   one platform list --json`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			ps := platform.Installed(platform.Roots())
 			def, _ := platform.PickDesigner(ps, a.cfg.Platform)
@@ -164,7 +164,7 @@ comcntr.dll платформы. Windows знает его, только когд
 Команда печатает готовые строки regsvr32 для всех установленных версий.`,
 		Example: `  one platform com
   one platform com --json`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			s := comStatus{ProgID: data.ProgID, Registered: platform.Connector(data.ProgID), Installed: []string{}}
 			if s.Registered != "" {
@@ -225,7 +225,7 @@ func newConfigCmd(a *app) *cobra.Command {
 каталог, которого никто не задал, команда, которой он нужен, просит задать.`,
 		Example: `  one config view
   one config view --json`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			file := a.cfg.File
 			if _, err := os.Stat(file); err != nil {

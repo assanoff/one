@@ -49,7 +49,7 @@ one. Рабочие базы (role: prod) и серверные базы без 
   one exec -p Файл=C:\Temp\цены.xml -p 'Объекты:=[{"type":"CatalogRef.Номенклатура","id":"7f3c…"}]' загрузка.bsl
   one exec -b shop-test --rollback проверка.bsl   через агента на сервере
   one exec -n --rollback проверка.bsl        что будет сделано`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			ps, err := parseParams(params)
 			if err != nil {
@@ -120,7 +120,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 		Example: `  one call ОбщегоНазначения.ТекущаяДатаСеанса
   one call -b shop-dev Справочники.Валюты.НайтиПоКоду '"398"'
   one call -n ОбменДанными.Проверить '{"type":"CatalogRef.Узлы","id":"7f3c…"}'`,
-		Args: args(cobra.MinimumNArgs(1)),
+		Args: args(1, -1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			callArgs := make([]any, 0, len(operands)-1)
 			for i, s := range operands[1:] {

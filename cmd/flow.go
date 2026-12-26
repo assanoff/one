@@ -39,7 +39,7 @@ func newDeployCmd(a *app) *cobra.Command {
 		Example: `  one deploy                  загрузить изменения и проверить модули
   one deploy --update-db      то же и обновить конфигурацию базы данных
   one deploy -n               какие объекты будут загружены`,
-		Args: args(cobra.NoArgs),
+		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
 			if err != nil {
@@ -92,7 +92,7 @@ cfg export и коммит, не нужны – one deploy --full. Код 1, е�
 		Example: `  one release                           .cf в каталог выпусков (artifacts)
   one release C:\1C\artifacts\shop-fix.cf в этот файл
   one release -n                        что будет сделано`,
-		Args: args(cobra.MaximumNArgs(1)),
+		Args: args(0, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			p, err := a.project(c, base, true)
 			if err != nil {

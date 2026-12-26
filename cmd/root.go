@@ -85,9 +85,7 @@ func NewRootCmd() *cobra.Command {
 		}
 		return pflag.NormalizedName(name)
 	})
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return usageError{err}
-	})
+	root.SetFlagErrorFunc(flagError)
 
 	root.AddGroup(
 		&cobra.Group{ID: "flow", Title: "Проект (git с XML-выгрузкой):"},

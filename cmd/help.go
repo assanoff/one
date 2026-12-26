@@ -7,7 +7,7 @@ package cmd
 import "github.com/spf13/cobra"
 
 // usageTemplate is cobra's own, in Russian, with the documentation at the end.
-const usageTemplate = `Использование:{{if .Runnable}}
+const usageTemplate = `Использование:{{if and .Runnable (not .HasAvailableSubCommands)}}
   {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
   {{.CommandPath}} <команда>{{end}}{{if gt (len .Aliases) 0}}
 
@@ -48,8 +48,26 @@ func russian(root *cobra.Command) {
 		switch c.Name() {
 		case "help":
 			c.Short = "Справка по любой команде"
+			c.RunE = help
 		case "completion":
 			c.Short = "Скрипт автодополнения для bash, zsh, fish, powershell"
+			for _, shell := range c.Commands() {
+				shell.Args = args(0, 0)
+			}
 		}
 	}
+	groups(root)
+}
+
+// help is the command help: the help of the command argv names.
+func help(c *cobra.Command, argv []string) error {
+	about, rest, err := c.Root().Find(argv)
+	switch {
+	case err != nil:
+		return unknownCommand(c.Root(), argv[0])
+	case len(rest) > 0 && about.HasSubCommands():
+		return unknownCommand(about, rest[0])
+	}
+	about.InitDefaultHelpFlag()
+	return about.Help()
 }

@@ -41,7 +41,7 @@ func newEpfBuildCmd(a *app) *cobra.Command {
 удалась.`,
 		Example: `  one epf build src\ЗагрузкаЦен
   one epf build src\ЗагрузкаЦен\ЗагрузкаЦен.xml -o C:\Temp\ЗагрузкаЦен.epf`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			root, ext, err := externalRoot(operands[0])
 			if err != nil {
@@ -99,7 +99,7 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 бы удалённые из обработки модули и формы.`,
 		Example: `  one epf unpack ЗагрузкаЦен.epf
   one epf unpack C:\Temp\Отчёт.erf -d src\Отчёт`,
-		Args: args(cobra.ExactArgs(1)),
+		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			file, err := filepath.Abs(operands[0])
 			if err != nil {

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -33,16 +32,6 @@ type usageError struct{ err error }
 func (e usageError) Error() string { return e.err.Error() }
 func (e usageError) Unwrap() error { return e.err }
 
-// args wraps a cobra argument check so that its error is a usage error.
-func args(check cobra.PositionalArgs) cobra.PositionalArgs {
-	return func(c *cobra.Command, a []string) error {
-		if err := check(c, a); err != nil {
-			return usageError{err}
-		}
-		return nil
-	}
-}
-
 // marked is an error that can say it is a usage error: the agent's answer
 // USAGE.
 type marked interface {
@@ -59,7 +48,7 @@ func exitCode(err error) int {
 		return ExitOK
 	case errors.Is(err, context.Canceled):
 		return ExitInterrupt
-	case usage, isCobraUsage(err), ok && m.Usage(),
+	case usage, ok && m.Usage(),
 		errors.Is(err, config.ErrUnset):
 		return ExitUsage
 	case errors.Is(err, config.ErrNotFound):
@@ -70,36 +59,25 @@ func exitCode(err error) int {
 	return ExitError
 }
 
-// isCobraUsage catches the mistakes cobra reports with plain errors.
-func isCobraUsage(err error) bool {
-	msg := err.Error()
-	for _, prefix := range []string{
-		"unknown command", "unknown flag", "unknown shorthand flag",
-		"required flag(s)", "if any flags in the group", // checked after parsing: flag groups
-		"at least one of the flags in the group",
-	} {
-		if strings.HasPrefix(msg, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
 // codes name the exit codes in the JSON form of an error.
 var codes = map[int]string{
 	ExitError: "FAILED", ExitUsage: "USAGE", ExitNotFound: "NOT_FOUND",
 	ExitRefused: "REFUSED", ExitInterrupt: "INTERRUPTED",
 }
 
-// Report prints the error a run of root returned, once, and gives the exit
-// code: as text, or as JSON when --json was given.
-func Report(root *cobra.Command, err error) int {
-	code := exitCode(err)
+// Report prints the error ExecuteContextC returned, once, and gives the exit
+// code: as text, or as JSON when --json was given. c is the command that
+// ran, argv what it was called with.
+func Report(c *cobra.Command, err error, argv []string) int {
 	if err == nil {
-		return code
+		return ExitOK
 	}
-	w := root.ErrOrStderr()
-	if f := root.PersistentFlags().Lookup("json"); f != nil && f.Value.String() == "true" {
+	if _, usage := errors.AsType[usageError](err); !usage && !c.HasParent() {
+		err = noCommand(c, err, argv)
+	}
+	code := exitCode(err)
+	w := c.ErrOrStderr()
+	if wantsJSON(c.Root(), argv) {
 		msg := map[string]any{"error": map[string]any{
 			"code": codes[code], "exit_code": code, "message": err.Error(),
 		}}
@@ -108,7 +86,7 @@ func Report(root *cobra.Command, err error) int {
 	}
 	_, _ = fmt.Fprintf(w, "one: %v\n", err)
 	if code == ExitUsage {
-		_, _ = fmt.Fprintln(w, "справка: one <команда> -h")
+		_, _ = fmt.Fprintln(w, "справка:", c.CommandPath(), "-h")
 	}
 	return code
 }

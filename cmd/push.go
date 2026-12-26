@@ -49,7 +49,7 @@ allow-prod-writes.
 		Example: `  one push --allow-prod                          HEAD → shop-prod
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
   one push -n --allow-prod                       план, ничего не меняя`,
-		Args:              args(cobra.MaximumNArgs(1)),
+		Args:              args(0, 1),
 		ValidArgsFunction: a.complete(a.agentBaseNames),
 		RunE: func(c *cobra.Command, names []string) error {
 			for _, o := range merge {

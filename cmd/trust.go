@@ -40,7 +40,7 @@ one agents.<имя>: url, fingerprint и key – ссылку на ключ, н�
 базы с agent: <имя> читаются через агента.`,
 		Example: `  one agent trust srv1 https://1c.example.com:3230
   one agent trust srv1 https://192.0.2.10:3230 --fingerprint 3F:A2:… --key env:ONE_AGENT_KEY_SRV1`,
-		Args: args(cobra.ExactArgs(2)),
+		Args: args(2, 2),
 		RunE: func(c *cobra.Command, argv []string) error {
 			name, raw := argv[0], argv[1]
 			if err := agentName(name); err != nil {

@@ -24,6 +24,6 @@ func main() {
 func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	root := cmd.NewRootCmd()
-	return cmd.Report(root, root.ExecuteContext(ctx))
+	c, err := cmd.NewRootCmd().ExecuteContextC(ctx)
+	return cmd.Report(c, err, os.Args[1:])
 }

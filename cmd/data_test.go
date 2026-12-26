@@ -137,7 +137,8 @@ func TestRefusedBeforeStdin(t *testing.T) {
 			root.SetArgs(args)
 			root.SetOut(&strings.Builder{})
 			root.SetErr(&strings.Builder{})
-			if code := Report(root, root.ExecuteContext(t.Context())); code != ExitRefused {
+			c, err := root.ExecuteContextC(t.Context())
+			if code := Report(c, err, args); code != ExitRefused {
 				t.Errorf("exit %d, want %d", code, ExitRefused)
 			}
 		})
