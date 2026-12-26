@@ -64,31 +64,34 @@
 
 ## Версии и выпуск one
 
+Выпускает [rel](https://pkg.go.dev/github.com/assanoff/cmd/rel), настройки – `.rel.yaml` в корне.
+Поставить: `go install github.com/assanoff/cmd/rel@latest`.
+
 - **Версия – тег `vX.Y.Z`** (semver) на коммите из `origin/master`. Собирать ничего не нужно:
   `go install github.com/assanoff/one@vX.Y.Z`, и `one version` печатает `vX.Y.Z`.
-- **Шаг версии – по сообщениям коммитов** (conventional commits): `feat:` – minor, `!` или
-  `BREAKING CHANGE` – major (ниже v1 – minor), остальное – patch.
-- **Команды – `make` поверх `scripts/release.sh`:**
+- **Шаг версии – по сообщениям коммитов** (conventional commits; one – программа без
+  публичного API, поэтому `suggest: [commits]`): `feat:` – minor, `!` или `BREAKING CHANGE` –
+  major (ниже v1 – minor), остальное – patch. Одни `chore`, `docs`, `test`, `ci`, `style` выпуска
+  не требуют: `rel next` пишет «no changes», `rel auto` останавливается.
+- **Команды:**
 
   | Команда | Что делает |
   |---|---|
-  | `make version` | последняя выпущенная версия |
-  | `make changes` | коммиты после неё |
-  | `make release-suggest` | версия, которую просят эти коммиты |
-  | `make release VERSION=vX.Y.Z` | тег этой версии и его push |
-  | `make release-auto` | тег и push версии из `release-suggest` |
-  | `make release-patch`, `release-minor`, `release-major` | тег и push следующей версии этого шага |
-  | `make check-clean`, `check-pushed`, `check-version`, `check-changes` | проверки выпуска по одной |
+  | `rel version` | последняя выпущенная версия |
+  | `rel changes` | коммиты после неё |
+  | `rel next` | версия, которую просят эти коммиты |
+  | `rel --dry-run auto` | все проверки выпуска и что будет сделано; `make check` не запускается, тег и push не делаются |
+  | `rel auto` | тег и push версии из `rel next` |
+  | `rel patch`, `rel minor`, `rel major` | тег и push следующей версии этого шага |
+  | `rel release vX.Y.Z` | тег и push заданной версии |
+  | `rel check [vX.Y.Z]` | все проверки выпуска, тег не ставится |
 
-- **Перед тегом скрипт проверяет:**
-  - дерево закоммичено;
-  - HEAD уже на `origin/master` (по последнему fetch или push, сам ничего не скачивает);
-  - версия ровно на шаг выше последней;
-  - после последнего тега есть коммиты (иначе `FORCE=1`);
-  - с v2 путь модуля оканчивается на `/vN`.
-
-  Затем `make check`, тег и push тега.
+- **Перед тегом rel проверяет:** дерево закоммичено; HEAD уже на `origin/master` (по последнему
+  fetch или push, сам ничего не скачивает); версия ровно на шаг выше последней; тега нет ни
+  локально, ни на удалённом; после последнего тега есть изменения (иначе `--force`); с v2 путь
+  модуля оканчивается на `/vN`. Затем `make check` (`verify` в `.rel.yaml`), тег и push тега.
 - **Сборка из рабочей копии с версией:** `make build VERSION=vX.Y.Z` или
   `make install VERSION=vX.Y.Z`. Без `VERSION` версию записывает Go: тег, если рабочая копия
   на нём и чистая, иначе псевдоверсию.
-- **Выпуск – решение человека.** Тег ставит и пушит только `make release*`, запущенный им.
+- **Выпуск – решение человека.** `rel auto|patch|minor|major|release` без `--dry-run` ставит и
+  пушит тег; запускает их только человек, после `rel --dry-run auto`.

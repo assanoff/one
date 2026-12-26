@@ -1,0 +1,16 @@
+# Settings of rel (github.com/assanoff/cmd/rel): how one is released.
+# rel changes | rel next | rel --dry-run auto | rel auto
+
+# What a commit must pass before it is tagged.
+verify:
+  - make check
+
+# one is a program with no public API to compare: the version step comes
+# from the conventional commits alone.
+suggest: [commits]
+
+message: "one {version}"
+
+# Printed once the tag is pushed.
+released:
+  - go install github.com/assanoff/one@{version}

@@ -203,4 +203,5 @@ Go, [cobra](https://github.com/spf13/cobra), [viper](https://github.com/spf13/vi
 [fileflow](https://github.com/spf13/fileflow), [go-ole](https://github.com/go-ole/go-ole),
 [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk). Интерфейс – по
 [CLI Style](https://cli.style/). Проверка: `make check`. Версии – теги `vX.Y.Z`, выпуск –
-`make release-suggest` и `make release-auto` (`scripts/release.sh`, [CLAUDE.md](CLAUDE.md)).
+[rel](https://pkg.go.dev/github.com/assanoff/cmd/rel) (`go install github.com/assanoff/cmd/rel@latest`):
+`rel changes`, `rel next`, `rel --dry-run auto`, `rel auto` ([CLAUDE.md](CLAUDE.md), `.rel.yaml`).
