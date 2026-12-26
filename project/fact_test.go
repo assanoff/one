@@ -37,7 +37,8 @@ func put(t *testing.T, root, f, text string, at time.Time) {
 // TestClassify: the base of the test lost an edit of git (Old), has an edit
 // of its own (Edit), only another order of lines (Order), an object of its
 // own (Extra) and one deleted from the tree (Gone); the tree changed one
-// file since the sync (Changed) and has one the base lacks (New).
+// file since the sync (Changed), only the order of lines of a module (Swap),
+// and has one the base lacks (New).
 func TestClassify(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()
@@ -69,6 +70,8 @@ func TestClassify(t *testing.T) {
 	put(t, root, "Catalogs/New.xml", "new\n", before)
 	commit("v2")
 	put(t, root, "Catalogs/Changed.xml", "changed\n", time.Now())
+	swap := "Catalogs/Swap/Ext/ObjectModule.bsl"
+	put(t, root, swap, "a\nb\n", time.Now())
 
 	p := &Project{Root: root, Name: "x"}
 	base := p.snapDir("files")
@@ -78,6 +81,7 @@ func TestClassify(t *testing.T) {
 	put(t, base, "Catalogs/Changed.xml", "Catalogs/Changed.xml\n", before)
 	put(t, base, "Catalogs/Same.xml", "Catalogs/Same.xml\n", before)
 	put(t, base, "Catalogs/Order.xml", "b\na\n", before)
+	put(t, base, swap, "b\na\n", before)
 	put(t, base, "Catalogs/Extra.xml", "only in the base\n", before)
 	put(t, base, "Catalogs/Gone.xml", "deleted from the tree\n", before)
 	if err := os.MkdirAll(p.snapDir("objects"), 0o755); err != nil {
@@ -102,7 +106,7 @@ func TestClassify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"Catalogs/Changed.xml", "Catalogs/New.xml", old}; !slices.Equal(d.load, want) {
+	if want := []string{"Catalogs/Changed.xml", "Catalogs/New.xml", old, swap}; !slices.Equal(d.load, want) {
 		t.Errorf("load = %q, want %q", d.load, want)
 	}
 	if want := []string{"Catalogs/New.xml", old}; !slices.Equal(d.old, want) {
@@ -120,7 +124,7 @@ func TestClassify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"Catalogs/Changed.xml", "Catalogs/Edit.xml", "Catalogs/New.xml", old}; !slices.Equal(d.load, want) {
+	if want := []string{"Catalogs/Changed.xml", "Catalogs/Edit.xml", "Catalogs/New.xml", old, swap}; !slices.Equal(d.load, want) {
 		t.Errorf("no state: load = %q, want %q", d.load, want)
 	}
 }

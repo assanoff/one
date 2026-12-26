@@ -54,6 +54,12 @@ func OrderOnly(ctx context.Context, s *git.Repo, a, b string) bool {
 	return errA == nil && errB == nil && slices.Equal(sortedLines(da), sortedLines(db))
 }
 
+// noise reports whether two blobs of the file f differ only in how the
+// platform writes XML. In a module the order of lines is the code.
+func noise(ctx context.Context, s *git.Repo, f, a, b string) bool {
+	return strings.HasSuffix(f, ".xml") && OrderOnly(ctx, s, a, b)
+}
+
 // OlderVersion is the commit of HEAD's history whose version of path is
 // blob, described; "" when git never had it. A base or a .cf with such a
 // version lost an edit (an old .cf over it); one git never had is a new
