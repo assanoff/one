@@ -32,7 +32,7 @@ var designerKeys = map[string][]string{
 	"/DumpIB":    nil,
 	"/CompareCfg": {
 		"-FirstConfigurationType", "-FirstFile", "-SecondConfigurationType", "-SecondFile",
-		"-ReportType", "-ReportFormat", "-ReportFile",
+		"-MappingRule", "-ReportType", "-ReportFormat", "-ReportFile",
 	},
 	"/LoadCfg":     nil,
 	"/MergeCfg":    {"-Settings"},

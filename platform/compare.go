@@ -23,6 +23,17 @@ const (
 	DBCfg   = "db"   // the one the database works by
 )
 
+// How a comparison finds the two versions of an object. By identifiers alone,
+// a renamed object is a changed one, and one deleted and made anew under the
+// same name is another object, as it is for the data of a base. By names,
+// what has no pair by its identifier is looked up by its name: for
+// configurations of different origin, whose identifiers are all different.
+// Not told, 8.3.27 does the second.
+const (
+	ByIDs   = "ByObjectIDs"
+	ByNames = "ByObjectNames"
+)
+
 // Comparison is how the second configuration differs from the first.
 type Comparison struct {
 	First  string `json:"first"`  // main, db or the name of a .cf
@@ -115,9 +126,21 @@ func (c *Comparison) Rows() []Row {
 // Compare compares two configurations of the base, or one with a .cf, with
 // /CompareCfg: the objects that differ, or with full each value too. It
 // changes nothing and does not need the base alone. With Preview there is
-// no report, and the Comparison is not Same. That two are the same is
-// checked (sameTwice).
+// no report, and the Comparison is not Same.
+//
+// The objects are paired by their identifiers, as the update of a database
+// pairs them: by names one deleted and made anew would be the same, and its
+// data would go without a word.
 func (r *Runner) Compare(ctx context.Context, conn Conn, step, first, second string, full bool) (*Comparison, error) {
+	return r.CompareBy(ctx, conn, step, first, second, ByIDs, full)
+}
+
+// CompareBy is Compare that pairs the objects by mapping, ByIDs or ByNames.
+// The platform now and then loses a part of the differences or all of them,
+// so no report is taken at its word: see sameTwice and repeated.
+func (r *Runner) CompareBy(ctx context.Context, conn Conn, step, first, second, mapping string, full bool) (
+	*Comparison, error,
+) {
 	dir := filepath.Join(cmp.Or(r.TempDir, os.TempDir()), "one-compare")
 	if !r.Preview {
 		var err error
@@ -126,12 +149,17 @@ func (r *Runner) Compare(ctx context.Context, conn Conn, step, first, second str
 		}
 		defer os.RemoveAll(dir) //nolint:errcheck // a temporary folder
 	}
-	c, err := r.compare(ctx, conn, step, dir, first, second, full)
+	c, err := r.compare(ctx, conn, step, dir, first, second, mapping, full)
 	if err != nil {
 		return nil, err
 	}
 	if c.Same {
-		if c, err = r.sameTwice(ctx, conn, step, dir, first, second, full); err != nil {
+		if c, err = r.sameTwice(ctx, conn, step, dir, first, second, mapping, full); err != nil {
+			return nil, err
+		}
+	}
+	if !c.Same && !r.Preview {
+		if c, err = r.repeated(ctx, conn, step, dir, first, second, mapping, full, c); err != nil {
 			return nil, err
 		}
 	}
@@ -142,11 +170,12 @@ func (r *Runner) Compare(ctx context.Context, conn Conn, step, first, second str
 // sameTwice checks the answer that two configurations are the same. Now and
 // then, a few times in a hundred, 8.3.27 writes the report of equal ones,
 // the legend alone, about different ones, and nothing else tells: not the
-// exit code, not the log. A report with differences is always right. So the
-// configurations of the base are dumped: equal ones are equal byte for
-// byte. Else the .cf are compared, more than once: configurations that say
-// the same may have different bytes.
-func (r *Runner) sameTwice(ctx context.Context, conn Conn, step, dir, first, second string, full bool) (*Comparison, error) {
+// exit code, not the log. So the configurations of the base are dumped:
+// equal ones are equal byte for byte. Else the .cf are compared, more than
+// once: configurations that say the same may have different bytes.
+func (r *Runner) sameTwice(ctx context.Context, conn Conn, step, dir, first, second, mapping string, full bool) (
+	*Comparison, error,
+) {
 	r.say("отличий нет – проверяю: изредка платформа отвечает так и о разных конфигурациях")
 	var sums []string
 	files := []string{first, second}
@@ -168,11 +197,34 @@ func (r *Runner) sameTwice(ctx context.Context, conn Conn, step, dir, first, sec
 	}
 	const again = 4
 	for try := 1; ; try++ {
-		c, err := r.compare(ctx, conn, step, dir, files[0], files[1], full)
+		c, err := r.compare(ctx, conn, step, dir, files[0], files[1], mapping, full)
 		if err != nil || !c.Same || try == again {
 			return c, err
 		}
 	}
+}
+
+// repeated compares again till a report comes a second time, and gives that
+// one. About once in a hundred runs 8.3.27 leaves lines out of a report, now
+// these and now those, and nothing tells of it.
+func (r *Runner) repeated(
+	ctx context.Context, conn Conn, step, dir, first, second, mapping string, full bool, c *Comparison,
+) (*Comparison, error) {
+	seen := []string{c.Report}
+	const again = 6
+	for range again {
+		c, err := r.compare(ctx, conn, step, dir, first, second, mapping, full)
+		switch {
+		case err != nil:
+			return nil, err
+		case c.Same: // a false answer: there was a report with differences
+		case slices.Contains(seen, c.Report):
+			return c, nil
+		default:
+			seen = append(seen, c.Report)
+		}
+	}
+	return nil, fmt.Errorf("платформа сравнила одни и те же конфигурации %d раз и каждый раз ответила по-разному", again+1)
 }
 
 func fileSum(path string) (string, error) {
@@ -187,13 +239,15 @@ func fileSum(path string) (string, error) {
 }
 
 // compare is one run of /CompareCfg, its report going through a file in dir.
-func (r *Runner) compare(ctx context.Context, conn Conn, step, dir, first, second string, full bool) (*Comparison, error) {
+func (r *Runner) compare(ctx context.Context, conn Conn, step, dir, first, second, mapping string, full bool) (
+	*Comparison, error,
+) {
 	file, kind := filepath.Join(dir, "report.txt"), "Brief"
 	if full {
 		kind = "Full"
 	}
 	opts := slices.Concat([]string{"/CompareCfg"}, side("First", first), side("Second", second),
-		[]string{"-ReportType", kind, "-ReportFormat", "txt", "-ReportFile", file})
+		[]string{"-MappingRule", mapping, "-ReportType", kind, "-ReportFormat", "txt", "-ReportFile", file})
 	c := &Comparison{}
 	if _, err := r.Designer(ctx, conn, step, opts...); err != nil || r.Preview {
 		return c, err

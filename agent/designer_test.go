@@ -226,7 +226,7 @@ func TestPush(t *testing.T) {
 	}
 	want := []string{
 		"/CompareCfg", "/DumpDBCfg", "/DumpCfg", // the same, and checked
-		"/DumpCfg", "/LoadCfg", "/CompareCfg", "/DumpCfg",
+		"/DumpCfg", "/LoadCfg", "/CompareCfg", "/CompareCfg", "/DumpCfg", // the report, twice
 	}
 	if !slices.Equal(f.keys, want) {
 		t.Errorf("push ran %q, want %q", f.keys, want)
@@ -242,7 +242,8 @@ func TestPush(t *testing.T) {
 	f = &fake1C{main: "чужое", db: "v1"}
 	_, err = ta.runFake(t, f, "push", file)
 	if !errors.Is(err, config.ErrRefused) || !strings.Contains(err.Error(), "***Справочник.Товары") ||
-		!strings.Contains(err.Error(), "one cfg rollback -b shop-one") || f.main != "чужое" || len(f.keys) != 1 {
+		!strings.Contains(err.Error(), "one cfg rollback -b shop-one") || f.main != "чужое" ||
+		!slices.Equal(f.keys, []string{"/CompareCfg", "/CompareCfg"}) {
 		t.Errorf("a push over changes nobody accepted = %v, ran %q", err, f.keys)
 	}
 	op, err = ta.runFake(t, f, "push", args{"file": "shop-one-push-1.cf", "overwrite": true})
@@ -285,7 +286,7 @@ func TestPushMerge(t *testing.T) {
 	}
 	want := []string{
 		"/CompareCfg", "/DumpDBCfg", "/DumpCfg", // the same, and checked
-		"/DumpCfg", "/MergeCfg", "/CompareCfg", "/DumpCfg",
+		"/DumpCfg", "/MergeCfg", "/CompareCfg", "/CompareCfg", "/DumpCfg", // the report, twice
 	}
 	if !slices.Equal(f.keys, want) {
 		t.Errorf("push --merge ran %q, want %q", f.keys, want)
@@ -316,7 +317,7 @@ func TestRollback(t *testing.T) {
 	if err != nil || f.main != "v1" || res == nil || res.Lost.Same || ta.file(res.Backup) != "v2" {
 		t.Errorf("rollback = %v, main %s, %+v", err, f.main, res)
 	}
-	if want := []string{"/CompareCfg", "/DumpCfg", "/RollbackCfg"}; !slices.Equal(f.keys, want) {
+	if want := []string{"/CompareCfg", "/CompareCfg", "/DumpCfg", "/RollbackCfg"}; !slices.Equal(f.keys, want) {
 		t.Errorf("rollback ran %q, want %q", f.keys, want)
 	}
 	f.keys = nil
