@@ -39,6 +39,7 @@ func TestHad(t *testing.T) {
 	at := time.Now()
 	commit := func(msg string, files map[string]string) {
 		t.Helper()
+		at = at.Add(time.Minute) // else git takes a file of the same size for the same
 		for f, text := range files {
 			put(t, root, f, text, at)
 		}
