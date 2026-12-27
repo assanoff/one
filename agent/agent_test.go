@@ -429,10 +429,25 @@ func TestFiles(t *testing.T) {
 	if rw.Code != http.StatusPartialContent || rw.Body.String() != "234" {
 		t.Errorf("range = %d %q", rw.Code, rw.Body)
 	}
+	const own, admins, pushed = "shop-one-1-db.cf", "shop-one-2-db.cf", "shop-one-3-after-push.cf"
+	for f, op := range map[string]*Op{
+		own:    {Op: "cfg.dump", User: "reader", Base: "shop-one"},
+		admins: {Op: "cfg.dump", User: "admin", Base: "shop-one"},
+		pushed: {Op: "push", User: "reader", Base: "shop-one"}, // made while the key had act
+	} {
+		op.Files = []string{f}
+		ta.s.ops.list = append(ta.s.ops.list, op)
+		ta.upload(t, f, "cf")
+	}
 	for _, tc := range []struct {
 		user, method, name string
 		status             int
 	}{
+		{"reader", "DELETE", own, 204},
+		{"reader", "DELETE", own, 404},
+		{"reader", "DELETE", admins, 403},
+		{"reader", "DELETE", pushed, 403},
+		{"prom", "DELETE", admins, 404}, // not on a base of its key
 		{"reader", "GET", "shop-prod-20261219-040002.cf", 404},
 		{"reader", "GET", ".shop-one-x.cf.part", 400},
 		{"reader", "GET", url.PathEscape(`..\agent.yaml`), 400},

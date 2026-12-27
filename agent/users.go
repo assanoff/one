@@ -28,7 +28,7 @@ import (
 
 // Scopes a key may have.
 const (
-	ScopeRead    = "read"     // data, lists, cfg.dump, files, audit
+	ScopeRead    = "read"     // data, lists, cfg.dump and deleting its .cf, files, audit
 	ScopeAct     = "act"      // operations that change something, not on prod
 	ScopeProdAct = "prod-act" // the same on prod
 	ScopeMetrics = "metrics"  // /metrics

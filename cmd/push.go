@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -39,13 +40,17 @@ func newPushCmd(a *app) *cobra.Command {
 одно и то же; без неё – рабочая база проекта (X-prod). На рабочую – только с
 --allow-prod, а агенту нужны права prod-act и allow-prod-writes.
 
+Сначала one сверяет базу с git, как one pull: конфигурацию базы данных, свежую, с
+её агента. Есть на базе правки, которых нет в git, – отказ (код 5), база не
+тронута: доставка их затёрла бы. С --merge мешают только правки в доставляемых
+объектах. Старая версия из git на базе доставке не мешает: терять там нечего.
+
 Новая конфигурация приходит в основную конфигурацию базы, а база данных работает
 по прежней, пока человек не примет новую: Конфигуратор, F7. Агент сам её не
 принимает, поэтому выгонять пользователей не нужно. По шагам он:
 
   1. сравнивает конфигурацию базы данных с основной. Отличия – чьи-то
-     непринятые правки: доставки нет, а отличия – в ответе. --overwrite
-     доставляет поверх;
+     непринятые правки: доставки нет, а отличия – в ответе;
   2. выгружает основную конфигурацию в <база>-<время>-before-push.cf;
   3. загружает .cf целиком или объединяет только объекты --merge: объект
      заменяется нашей версией целиком, новый – добавляется, остальные объекты
@@ -53,8 +58,11 @@ func newPushCmd(a *app) *cobra.Command {
   4. снова сравнивает: что изменит F7;
   5. выгружает основную конфигурацию в <база>-<время>-after-push.cf.
 
-Потом one сверяет этот .cf с git, как one pull: с --merge – только доставленные
-объекты. Отличия – код 1. Передумали до F7 – one cfg rollback.`,
+Потом one сверяет этот .cf с git: с --merge – только доставленные объекты.
+Отличия – код 1. Передумали до F7 – one cfg rollback.
+
+--overwrite доставляет поверх тех и других правок – не попавших в git и не
+принятых – и печатает, что именно затирает.`,
 		Example: `  one push --allow-prod                          HEAD → shop-prod
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
   one push -b shop-test                          то же, что one push shop-test
@@ -90,6 +98,11 @@ func newPushCmd(a *app) *cobra.Command {
 			if b.Role == config.RoleProd && !allowProd {
 				return config.Refused("%s – рабочая база (role: prod): доставка на неё – только с --allow-prod", b.Name)
 			}
+			unlock, err := a.lockProject(cp)
+			if err != nil {
+				return err
+			}
+			defer unlock()
 			ctx := c.Context()
 			commit, err := git.Open(cp.Dir).Head(ctx)
 			if err != nil {
@@ -110,6 +123,13 @@ func newPushCmd(a *app) *cobra.Command {
 				tag = "file"
 			}
 			if cf, err = filepath.Abs(cf); err != nil {
+				return err
+			}
+			before, err := a.beforePush(c, cp, b, cl, cf, merge, overwrite)
+			if err != nil {
+				if a.json && before != nil {
+					return errors.Join(printJSON(c, map[string]any{"before": before}), err)
+				}
 				return err
 			}
 			remote := fmt.Sprintf("%s-push-%s-%s.cf", b.Name, time.Now().Format("20060102-150405"), tag)
@@ -138,6 +158,10 @@ func newPushCmd(a *app) *cobra.Command {
 			if err := done.Decode(&res); err != nil {
 				return err
 			}
+			if a.quiet && res.Unaccepted != nil { // else the log has said it
+				_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: затёрты непринятые правки (--overwrite):\n%s\n",
+					b.Name, res.Unaccepted.Report)
+			}
 			if res.Backup != "" {
 				say(a, c, "прежняя основная конфигурация на агенте: %s", res.Backup)
 			}
@@ -146,19 +170,15 @@ func newPushCmd(a *app) *cobra.Command {
 			if err := cl.Download(ctx, res.CF, after); err != nil {
 				return err
 			}
-			snap, subject := "", prod.Prod // prod's: the snapshot one pull and one status use
-			if b.Name != cp.Prod {
-				snap, subject = filepath.Join(cp.Dir, ".one", "push", b.Name), prod.BaseSubject(b.Name)
-			}
-			r, err := a.pushCheck(c, cp, pushed{after: after, cf: cf, ofHead: tag == commit}, snap, subject, merge)
+			r, err := a.pushCheck(c, cp, b, pushed{after: after, cf: cf, ofHead: tag == commit}, merge)
 			if a.json {
 				return errors.Join(printJSON(c, map[string]any{
 					"op": done.ID, "backup": res.Backup, "cf": res.CF, "file": after,
-					"pending": res.Pending, "report": r,
+					"pending": res.Pending, "report": r, "before": before,
 				}), err)
 			}
 			if r != nil {
-				printReport(c.OutOrStdout(), r, subject)
+				printReport(c.OutOrStdout(), r, prod.MainSubject(b.Name))
 			}
 			a.sayPending(c, b, res.Pending)
 			return err
@@ -168,7 +188,7 @@ func newPushCmd(a *app) *cobra.Command {
 	f.StringVarP(&base, "base", "b", "", "база вместо X-prod проекта, то же, что аргумент")
 	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
 	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары); иначе – загрузка целиком")
-	f.BoolVar(&overwrite, "overwrite", false, "доставить поверх непринятых правок основной конфигурации")
+	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы: не попавшие в git и не принятые (F7)")
 	f.BoolVar(&allowProd, "allow-prod", false, "доставить на рабочую базу (role: prod)")
 	return c
 }
@@ -237,6 +257,179 @@ func objectDir(full string) (string, error) {
 	return data.Folder(kind) + "/" + name, nil
 }
 
+// lockProject keeps other runs of one off the project until unlock.
+func (a *app) lockProject(cp *config.Project) (unlock func(), err error) {
+	return (&project.Project{Root: cp.Dir, Name: cp.Name, Preview: a.preview}).Lock()
+}
+
+// snapshotOf is where the project keeps the snapshot of the base b (""
+// prod's, which one pull and one status use) and what to call the base.
+func snapshotOf(cp *config.Project, b *config.Base) (string, prod.Subject) {
+	if b.Name == cp.Prod {
+		return "", prod.Prod
+	}
+	return filepath.Join(cp.Dir, ".one", "push", b.Name), prod.BaseSubject(b.Name)
+}
+
+// beforePush compares the base with git before the .cf goes there, as one
+// pull does, and refuses the push when it would take away what git does not
+// have: edits made in the Designer and accepted there. An older version from
+// git is no loss. With merge only the objects delivered count: the others
+// stay as they are. What is edited by the files but the same as in cf to the
+// Designer (differing) is no edit. With overwrite the push goes on, and what
+// it takes away is said, -q or not.
+func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, cl *agent.Client,
+	cf string, merge []string, overwrite bool,
+) (*prod.Report, error) {
+	if a.preview {
+		what := "отказ"
+		if overwrite {
+			what = "будут показаны и затёрты (--overwrite)"
+		}
+		say(a, c, "до доставки: свежая конфигурация базы данных %s сверяется с git; правки, которых нет в git, – %s",
+			b.Name, what)
+		return nil, nil
+	}
+	snap, subject := snapshotOf(cp, b)
+	j, err := a.job(c, cp, a.dumpSource(c, b, cl))
+	if err != nil {
+		return nil, err
+	}
+	j.Dir, j.Of = snap, subject
+	failed := func(err error) error {
+		return fmt.Errorf("%s не сверена с git, доставки не было, база не тронута: %w", b.Name, err)
+	}
+	r, err := prod.Pull(c.Context(), j, false)
+	if err != nil {
+		return nil, failed(err)
+	}
+	edits := slices.Concat(r.Prod, r.Conflicts)
+	if len(merge) > 0 {
+		all := len(edits)
+		edits = delivered(edits, merge)
+		if n := all - len(edits); n > 0 {
+			say(a, c, "в других объектах %s отличий от git: %d, доставка их не тронет", b.Name, n)
+		}
+	}
+	if edits, err = j.Unknown(c.Context(), edits); err != nil {
+		return nil, failed(err)
+	}
+	if edits, err = a.lostTo(c, j.CF(), cf, edits); err != nil {
+		return nil, failed(err)
+	}
+	if r.Lost = edits; len(edits) == 0 {
+		say(a, c, "затирать нечего: всё, что заменит доставка, есть в git")
+		return r, nil
+	}
+	lines := lostLines(r, j.Files())
+	if overwrite {
+		_, _ = fmt.Fprintf(c.ErrOrStderr(), "==> %s правки, которых нет в git, доставка их затрёт (--overwrite):\n%s\nпатч: %s\n",
+			subject.In, strings.Join(lines, "\n"), r.Diff)
+		return r, nil
+	}
+	return r, config.Refused("%s правки, которых нет в git, доставка их затёрла бы; база не тронута:\n%s\nпатч: %s\n"+
+		"нужны – %s, коммит, one release и снова one push; не нужны – доставить поверх: --overwrite",
+		subject.In, strings.Join(firstN(lines, 40), "\n"), r.Diff, toGit(r, j.Files(), b.Name == cp.Prod))
+}
+
+// toGit is how to bring what the base has and git has not into the project.
+func toGit(r *prod.Report, files string, isProd bool) string {
+	switch {
+	case len(r.Conflicts) > 0:
+		return "перенести в файлы проекта руками, по патчу: часть правили и у нас"
+	case isProd:
+		return "one pull --apply"
+	}
+	return "взять эти файлы из " + files + " в проект, one deploy"
+}
+
+// lostLines are the objects of r.Lost, a line each, with what a person must
+// know to decide; files is the snapshot of the base.
+func lostLines(r *prod.Report, files string) []string {
+	type object struct{ n, gone, ours int }
+	objects := map[string]*object{}
+	for _, f := range r.Lost {
+		name := objectOf(f)
+		o := objects[name]
+		if o == nil {
+			o = &object{}
+			objects[name] = o
+		}
+		o.n++
+		if !fileflow.Exists(filepath.Join(files, filepath.FromSlash(f))) {
+			o.gone++
+		}
+		if slices.Contains(r.Conflicts, f) {
+			o.ours++
+		}
+	}
+	var lines []string
+	for _, name := range slices.Sorted(maps.Keys(objects)) {
+		o := objects[name]
+		l := fmt.Sprintf("  %s (%d)", name, o.n)
+		switch {
+		case o.gone == o.n:
+			l += " – на базе нет: удалён там или ещё не доставлен, git не знает"
+		case o.ours > 0:
+			l += " – правили и у нас"
+		}
+		lines = append(lines, l)
+	}
+	return lines
+}
+
+// lostTo are the files whose objects the Designer finds different in the
+// base's .cf and in the one to deliver; the others are the same in other
+// words. The files of the configuration itself are of no object: they stay.
+func (a *app) lostTo(c *cobra.Command, base, cf string, files []string) ([]string, error) {
+	var objects, lost, same []string
+	for _, f := range files {
+		if o := metaName(f); o != "" && !slices.Contains(objects, o) {
+			objects = append(objects, o)
+		}
+	}
+	if len(objects) == 0 {
+		return files, nil
+	}
+	differ, err := a.differing(c, base, cf, objects)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		switch o := metaName(f); {
+		case o == "" || slices.Contains(differ, o):
+			lost = append(lost, f)
+		case !slices.Contains(same, objectOf(f)):
+			same = append(same, objectOf(f))
+		}
+	}
+	if len(same) > 0 {
+		say(a, c, "записаны другими словами, для Конфигуратора они равны доставляемому .cf: %s", strings.Join(same, ", "))
+	}
+	return lost, nil
+}
+
+// metaName is the object a file belongs to as differing takes it,
+// Catalogs.Товары; "" for the files of the configuration itself.
+func metaName(file string) string {
+	if !strings.Contains(file, "/") || strings.HasPrefix(file, "Ext/") {
+		return ""
+	}
+	return strings.Replace(objectOf(file), "/", ".", 1)
+}
+
+// delivered are the files of the objects --merge names.
+func delivered(files, merge []string) []string {
+	var dirs []string
+	for _, o := range merge {
+		d, _ := objectDir(o)
+		dirs = append(dirs, d)
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool {
+		return !slices.Contains(dirs, objectOf(f))
+	})
+}
+
 // pushed is what a push delivered: the .cf, whether it is the one released
 // from HEAD, and the .cf of the base after.
 type pushed struct {
@@ -244,23 +437,18 @@ type pushed struct {
 	ofHead    bool
 }
 
-// pushCheck compares the base's .cf after a push with git, as one pull
-// does: the whole of it, or with merge only the objects delivered. snap is
-// the folder of the snapshot (empty: prod's), subject names the base.
-func (a *app) pushCheck(c *cobra.Command, cp *config.Project, d pushed, snap string, subject prod.Subject,
-	merge []string,
-) (*prod.Report, error) {
-	cf := d.after
+// pushCheck compares the main configuration of the base after a push with
+// git, as one pull does: the whole of it, or with merge only the objects
+// delivered. The report beforePush left stays: the database works by what it
+// tells of until F7.
+func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d pushed, merge []string) (*prod.Report, error) {
+	cf, subject := d.after, prod.MainSubject(b.Name)
 	j, err := a.job(c, cp, prod.Source{Path: cf})
 	if err != nil {
 		return nil, err
 	}
-	j.Dir, j.Of = snap, subject
-	unlock, err := j.P.Lock()
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
+	j.Dir, _ = snapshotOf(cp, b)
+	j.Of, j.NoReport = subject, true
 	r, err := prod.Pull(c.Context(), j, false)
 	if err != nil {
 		return nil, fmt.Errorf("доставлено, но сверка с git не сделана (.cf базы – %s): %w", cf, err)
@@ -275,25 +463,10 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, d pushed, snap str
 		say(a, c, "%s = git (%s)", subject.Name, r.Base)
 		return r, nil
 	}
-	var dirs []string
-	for _, o := range merge {
-		d, _ := objectDir(o)
-		dirs = append(dirs, d)
-	}
-	ours := func(p string) bool {
-		return slices.ContainsFunc(dirs, func(d string) bool {
-			return strings.HasPrefix(p, d+".") || strings.HasPrefix(p, d+"/")
-		})
-	}
-	var bad []string
-	for _, p := range slices.Concat(r.Prod, r.Conflicts, r.Ours, r.OldPaths()) {
-		if ours(p) {
-			bad = append(bad, p)
-		}
-	}
+	bad := delivered(slices.Concat(r.Prod, r.Conflicts, r.Ours, r.OldPaths()), merge)
 	if len(bad) > 0 {
 		list := strings.Join(bad, "\n  ")
-		differ, err := a.differing(c, d, merge)
+		differ, err := a.differing(c, d.after, d.cf, merge)
 		switch {
 		case err != nil:
 			return r, fmt.Errorf("файлы доставленных объектов отличаются от git:\n  %s\n"+
@@ -310,11 +483,11 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, d pushed, snap str
 	return r, nil
 }
 
-// differing are the objects delivered that the Designer finds different in
-// the .cf of the base after and in the .cf delivered. /MergeCfg writes a new
-// object in other words than a dump of the project has it (the standard
-// attributes spelled out), so files alone do not tell.
-func (a *app) differing(c *cobra.Command, d pushed, merge []string) ([]string, error) {
+// differing are those of the objects that the Designer finds different in
+// the .cf of the base, before or after a push, and in the .cf delivered.
+// /MergeCfg writes a new object in other words than a dump of the project
+// has it (the standard attributes spelled out), so files alone do not tell.
+func (a *app) differing(c *cobra.Command, base, cf string, objects []string) ([]string, error) {
 	r, dir, err := a.epfRunner(c)
 	if err != nil {
 		return nil, err
@@ -324,11 +497,11 @@ func (a *app) differing(c *cobra.Command, d pushed, merge []string) ([]string, e
 		return nil, err
 	}
 	defer unlock()
-	res, err := r.Compare(c.Context(), conn, "push-verify", d.after, d.cf, false)
+	res, err := r.Compare(c.Context(), conn, "push-verify", base, cf, false)
 	if err != nil {
 		return nil, err
 	}
-	return named(merge, res.Objects()), nil
+	return named(objects, res.Objects()), nil
 }
 
 // named are the objects, Catalog.Товары, a report of the Designer names:

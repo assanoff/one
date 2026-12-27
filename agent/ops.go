@@ -154,6 +154,16 @@ func (o *ops) get(id string) *Op {
 	return nil
 }
 
+// dumped reports whether a cfg.dump of user made the file name. The agent
+// remembers its operations until it stops; then nobody's dump is known.
+func (o *ops) dumped(user, name string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.ContainsFunc(o.list, func(x *Op) bool {
+		return x.Op == "cfg.dump" && x.User == user && slices.Contains(x.Files, name)
+	})
+}
+
 // snapshot copies the operations the filter picks, newest first.
 func (o *ops) snapshot(state, base string) []Op {
 	o.mu.Lock()

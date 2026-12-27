@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: cmd/push.go:271
+where: cmd/push.go:476
 added: 2026-12-27
 ---
 

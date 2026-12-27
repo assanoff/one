@@ -216,6 +216,8 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request, u *User) error 
 	return nil
 }
 
+// deleteFile takes act; a key with read may delete what a cfg.dump of its
+// own made: who only compares a base with git leaves nothing here.
 func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request, u *User) error {
 	f, err := s.file(u, r.PathValue("name"))
 	if err != nil {
@@ -223,6 +225,11 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request, u *User) err
 	}
 	c := noteCall(r)
 	c.base, c.detail = f.Base, f.Name
+	own := u.Can(ScopeRead) && s.ops.dumped(u.Name, f.Name)
+	if !own && !u.Can(ScopeAct) {
+		return errForbidden("у ключа %s нет права act: с правом read удалить можно только .cf "+
+			"своей операции cfg.dump", u.Name)
+	}
 	if err := os.Remove(filepath.Join(s.cfg.Path(FilesDir), f.Name)); err != nil {
 		return err
 	}

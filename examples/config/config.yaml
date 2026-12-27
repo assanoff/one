@@ -5,7 +5,7 @@
 home: C:\1C\bases             # файловые базы проектов: C:\1C\bases\shop-one
 conf: C:\1C\bases\conf        # проекты (git); по умолчанию <home>\conf
 artifacts: C:\1C\artifacts    # сюда one release кладёт .cf
-prod-dir: C:\1C\prod          # .cf рабочих баз для one init и one pull: shop.cf
+prod-dir: C:\1C\prod          # .cf рабочих баз без агента для one init и one pull: shop.cf
 
 platform: ""                  # версия (8.3.27) или путь к 1cv8.exe; пусто – самая новая
 timeout: 2h                   # предел одного запуска платформы; так же ONE_PLATFORM, ONE_TIMEOUT

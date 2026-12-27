@@ -184,7 +184,7 @@ func (s *Server) routes() []route {
 		{"GET", "/v1/files", ScopeRead, "файлы результатов: .cf, .dt", s.listFiles},
 		{"GET", "/v1/files/{name}", ScopeRead, "скачать файл (с докачкой)", s.getFile},
 		{"PUT", "/v1/files/{name}", "", "загрузить .cf (push, cfg.load, cfg.compare) или .epf (enterprise.run): <база>-…", s.putFile},
-		{"DELETE", "/v1/files/{name}", ScopeAct, "удалить файл", s.deleteFile},
+		{"DELETE", "/v1/files/{name}", "", "удалить файл: act, а .cf своей операции cfg.dump – и read", s.deleteFile},
 		{"GET", "/v1/audit", ScopeRead, "журнал вызовов: ?since=&user=&base=&limit=", s.getAudit},
 		{"GET", "/metrics", ScopeMetrics, "метрики агента для Prometheus", s.getMetrics},
 		{"POST", "/v1/login", "-", "вход в UI ключом", s.login},

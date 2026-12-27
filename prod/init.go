@@ -18,7 +18,7 @@ import (
 	"github.com/assanoff/one/project"
 )
 
-// Init deploys a project from the prod .cf:
+// Init deploys a project from the prod .cf, a file or a dump of the base:
 //
 //  1. the file base X-one, if it is not there;
 //  2. the .cf is copied into .one/prod and loaded into X-one (from the .cf,
@@ -30,12 +30,16 @@ import (
 // stopped; with everything done but the commit it makes the commit.
 func Init(ctx context.Context, j *Job) error {
 	p := j.P
-	p.Say("%s: инициализация из %s", p.Name, j.Src.Name())
+	p.Say("%s: инициализация из %s", p.Name, j.Src.where())
 	done := j.dir("init.done")
 	if data, err := os.ReadFile(done); err == nil {
-		date, _, _ := strings.Cut(strings.TrimSpace(string(data)), " ")
 		p.Say("Конфигурация уже развёрнута и выгружена (%s)", strings.TrimSpace(string(data)))
-		return j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", date, j.Src.Name()))
+		f := strings.SplitN(strings.TrimSpace(string(data)), " ", 3)
+		name := j.Src.Name()
+		if len(f) == 3 { // what it came from, maybe not what it would now
+			name = f[2]
+		}
+		return j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", f[0], name))
 	}
 	if p.Base.File == "" {
 		return config.Refused("init разворачивает только файловую базу, а %s – %s", p.Base.Name, p.Base.Connection())
@@ -92,7 +96,7 @@ func Init(ctx context.Context, j *Job) error {
 	if err := j.writeStamp(st); err != nil {
 		return err
 	}
-	if err := fileflow.ReplaceBytes(done, []byte(st.Date+" "+st.SHA1+"\n"), 0o644); err != nil {
+	if err := fileflow.ReplaceBytes(done, []byte(st.Date+" "+st.SHA1+" "+j.Src.Name()+"\n"), 0o644); err != nil {
 		return err
 	}
 	p.Say("Развёрнуто: %s, %s", p.Base.File, p.Root)

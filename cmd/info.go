@@ -223,7 +223,7 @@ func newConfigCmd(a *app) *cobra.Command {
   home       каталог файловых баз проектов (X-one)    ONE_HOME       нет умолчания
   conf       каталог проектов                         ONE_CONF       <home>/conf
   artifacts  каталог выпусков .cf (one release)       ONE_ARTIFACTS  нет умолчания
-  prod-dir   каталог .cf рабочих баз (init, pull)     ONE_PROD_DIR   нет; --prod-dir
+  prod-dir   каталог .cf рабочих баз без агента       ONE_PROD_DIR   нет; --prod-dir
   platform   версия платформы, --platform             ONE_PLATFORM   самая новая
   timeout    предел запуска платформы, --timeout      ONE_TIMEOUT    2h
   bases, projects                                     только в файле

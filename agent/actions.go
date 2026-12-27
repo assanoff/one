@@ -376,8 +376,8 @@ type PushResult struct {
 	CF      string               `json:"cf,omitempty"`
 	Pending *platform.Comparison `json:"pending,omitempty"`
 
-	// Unaccepted is what the push did not go over: the changes in the main
-	// configuration nobody has accepted.
+	// Unaccepted are the changes in the main configuration nobody has
+	// accepted: the push did not go over them, or did, told to.
 	Unaccepted *platform.Comparison `json:"unaccepted,omitempty"`
 }
 
@@ -409,6 +409,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 			"примите их (Конфигуратор, F7), верните (one cfg rollback -b %s%s) или доставьте поверх: --overwrite",
 			op.Base, brief(was), op.Base, allowProd(s.cfg.Bases[op.Base]))
 	default:
+		res.Unaccepted = was
 		what := "они будут заменены"
 		if a.mode == "merge" {
 			what = "в названных объектах они будут заменены, остальные останутся и примутся вместе с доставленным"

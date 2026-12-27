@@ -7,6 +7,7 @@ package cmd
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -79,7 +80,8 @@ func allowProdFlag(c *cobra.Command, p *bool) {
 }
 
 // agentOp runs an operation on the agent: its log goes to stderr as it
-// grows, Ctrl-C cancels it there. One that does not end done is an error.
+// grows, Ctrl-C cancels it there. One that does not end done is an error;
+// the operation comes with it, as it was last seen.
 func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
 	ctx := c.Context()
 	req.Base, req.Preview = b.Name, a.preview
@@ -93,10 +95,10 @@ func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req ag
 		cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = cl.Cancel(cctx, op.ID)
-		return nil, ctx.Err()
+		return op, ctx.Err()
 	}
 	if err != nil {
-		return nil, err
+		return op, err
 	}
 	return done, done.Failure(fmt.Sprintf("агент %s: %s %s", b.Agent.Name, req.Op, b.Name))
 }
@@ -108,11 +110,81 @@ func (a *app) agentFetch(c *cobra.Command, b *config.Base, cl *agent.Client, req
 	if err != nil || a.preview {
 		return err
 	}
+	return a.download(c, b, cl, done, file)
+}
+
+// download saves the file the operation made as file.
+func (a *app) download(c *cobra.Command, b *config.Base, cl *agent.Client, done *agent.Op, file string) error {
 	if len(done.Files) == 0 {
 		return fmt.Errorf("агент %s: выгрузка %s без файла", b.Agent.Name, b.Name)
 	}
 	say(a, c, "скачиваю %s", done.Files[0])
 	return cl.Download(c.Context(), done.Files[0], file)
+}
+
+// agentCF has the agent of b dump its configuration, main or db, and
+// downloads the .cf as file, whole or not at all; the name is the agent's.
+// There the dump is deleted whatever came of it, Ctrl-C too: every
+// comparison would leave a .cf on the server. With -n there is only the
+// operation's plan.
+func (a *app) agentCF(c *cobra.Command, b *config.Base, cl *agent.Client, which, file string) (string, error) {
+	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: "cfg.dump", Args: map[string]any{"which": which}})
+	if a.preview {
+		return "", err
+	}
+	defer a.dropDump(c, cl, done)
+	if err != nil {
+		return "", err
+	}
+	if err := a.download(c, b, cl, done, file); err != nil {
+		return "", err
+	}
+	return done.Files[0], nil
+}
+
+// dropDump deletes what the operation dumped into the agent's files, and
+// says what stayed there. One cancelled or lost sight of is waited for
+// first: its file may be done all the same.
+func (a *app) dropDump(c *cobra.Command, cl *agent.Client, op *agent.Op) {
+	if op == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Context()), 30*time.Second)
+	defer cancel()
+	if op.Finished == nil {
+		_ = cl.Cancel(ctx, op.ID)
+		done, err := cl.Follow(ctx, op.ID, io.Discard)
+		if err != nil {
+			say(a, c, "выгрузка могла остаться на агенте, операция %s: %v", op.ID, err)
+			return
+		}
+		op = done
+	}
+	for _, f := range op.Files {
+		if err := deleteDump(ctx, cl, f); err != nil {
+			say(a, c, "выгрузка осталась на агенте: %v", err)
+		}
+	}
+}
+
+// deleteDump deletes a file on the agent, again for a while: the agent may
+// still be sending the one whose download broke off, and Windows deletes no
+// open file.
+func deleteDump(ctx context.Context, cl *agent.Client, name string) error {
+	for try := 1; ; try++ {
+		err := cl.Delete(ctx, name)
+		switch {
+		case err == nil, errors.Is(err, config.ErrNotFound): // gone
+			return nil
+		case try == 10, errors.Is(err, config.ErrRefused):
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
 }
 
 // upload sends the local file to the agent's files as remote; with -n it

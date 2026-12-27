@@ -5,6 +5,8 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -90,5 +92,84 @@ func TestClusterProd(t *testing.T) {
 	}
 	if code, _, stderr := run(t, "cluster", "session", "list"); code != ExitOK {
 		t.Errorf("the sessions of the project's prod base: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestDumpDeleted: what cfg.dump made is deleted on the agent also when the
+// download breaks off and after Ctrl-C, and no part of it stays here.
+func TestDumpDeleted(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files string // what the agent answers for the file
+		stop  bool   // Ctrl-C while the dump runs
+		code  int
+	}{
+		{"whole", "0123456789", false, ExitOK},
+		{"broken off", "0123", false, ExitError},
+		{"stopped", "0123456789", true, ExitInterrupt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := emptyHome(t)
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			var calls []string
+			cancelled := false
+			mux := http.NewServeMux()
+			mux.HandleFunc("POST /v1/ops", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"id": "op_1", "state": "running"}`)
+			})
+			mux.HandleFunc("GET /v1/ops/op_1/log", func(_ http.ResponseWriter, r *http.Request) {
+				if tc.stop && !cancelled {
+					stop()
+					<-r.Context().Done()
+				}
+			})
+			mux.HandleFunc("DELETE /v1/ops/op_1", func(http.ResponseWriter, *http.Request) {
+				cancelled = true
+			})
+			mux.HandleFunc("GET /v1/ops/op_1", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"id": "op_1", "state": "done", "finished": "2026-12-27T10:00:00Z", "files": ["shop-prod-1.cf"]}`)
+			})
+			mux.HandleFunc("GET /v1/files/shop-prod-1.cf", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "10")
+				_, _ = io.WriteString(w, tc.files)
+			})
+			mux.HandleFunc("DELETE /v1/files/", func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.URL.Path)
+				w.WriteHeader(http.StatusNoContent)
+			})
+			srv := httptest.NewTLSServer(mux)
+			t.Cleanup(srv.Close)
+			file := filepath.Join(h, "one.yaml")
+			if err := os.WriteFile(file, []byte(`agents:
+  loc: {url: "`+srv.URL+`", fingerprint: "`+agent.Fingerprint(srv.Certificate().Raw)+`", key: "env:LOC_KEY"}
+bases:
+  shop-prod: {agent: loc, role: prod}
+`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("ONE_CONFIG", file)
+			t.Setenv("LOC_KEY", "one_x")
+
+			var errOut bytes.Buffer
+			root, args := NewRootCmd(), []string{"cfg", "dump", filepath.Join(h, "x.cf"), "-b", "shop-prod"}
+			root.SetOut(io.Discard)
+			root.SetErr(&errOut)
+			root.SetArgs(args)
+			c, err := root.ExecuteContextC(ctx)
+			if code := Report(c, err, args); code != tc.code {
+				t.Errorf("exit %d, want %d: %s", code, tc.code, &errOut)
+			}
+			if !slices.Equal(calls, []string{"/v1/files/shop-prod-1.cf"}) {
+				t.Errorf("deleted on the agent: %q", calls)
+			}
+			want := 0
+			if tc.code == ExitOK {
+				want = 1
+			}
+			if left, _ := filepath.Glob(filepath.Join(h, "x.cf*")); len(left) != want {
+				t.Errorf("here: %q", left)
+			}
+		})
 	}
 }

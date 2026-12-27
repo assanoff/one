@@ -36,7 +36,7 @@ one version
 ```yaml
 home: C:\1C\bases           # базы; проекты – в C:\1C\bases\conf
 artifacts: C:\1C\artifacts  # готовые .cf
-prod-dir: C:\1C\prod        # .cf рабочих баз
+prod-dir: C:\1C\prod        # .cf рабочих баз, если они без агента
 ```
 
 Положите `.cf` рабочей базы в `C:\1C\prod\shop.cf` и создайте проект:

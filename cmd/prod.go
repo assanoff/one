@@ -16,8 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/git"
+	"github.com/assanoff/one/platform"
 	"github.com/assanoff/one/prod"
 )
 
@@ -34,9 +36,61 @@ func (a *app) job(c *cobra.Command, cp *config.Project, src prod.Source) (*prod.
 	return &prod.Job{Src: src, P: p}, nil
 }
 
-// source is the prod .cf of a project: cf of the project in the file, or
-// <name>.cf in prod-dir.
-func (a *app) source(cp *config.Project) (prod.Source, error) {
+// source is where the configuration of the project's prod base comes from:
+// the base itself, when it is described with an agent, or a .cf file. Of a
+// base with an agent a file is taken only with --prod-dir on the command
+// line: it may be old, and nobody would know.
+func (a *app) source(c *cobra.Command, cp *config.Project) (prod.Source, error) {
+	if c.Flags().Changed("prod-dir") || !a.viaAgent(cp) {
+		return a.fileSource(cp)
+	}
+	b, err := a.cfg.BaseOf(cp, config.KindProd)
+	if err != nil {
+		return prod.Source{}, orFile(err)
+	}
+	cl, err := agentClient(b.Agent)
+	if err != nil {
+		return prod.Source{}, orFile(err)
+	}
+	src := a.dumpSource(c, b, cl)
+	dump := src.Dump.Fetch
+	src.Dump.Fetch = func(ctx context.Context, dst string) (string, error) {
+		name, err := dump(ctx, dst)
+		return name, orFile(err)
+	}
+	return src, nil
+}
+
+// viaAgent reports whether the prod base of the project is reached through
+// an agent.
+func (a *app) viaAgent(cp *config.Project) bool {
+	b := a.cfg.Bases[strings.ToLower(cp.Prod)]
+	return b != nil && b.Agent != ""
+}
+
+// dumpSource is the configuration the database of b works by, dumped by its
+// agent.
+func (a *app) dumpSource(c *cobra.Command, b *config.Base, cl *agent.Client) prod.Source {
+	return prod.Source{Dump: &prod.Dump{
+		Base: b.Name, Agent: b.Agent.Name,
+		Fetch: func(_ context.Context, dst string) (string, error) {
+			return a.agentCF(c, b, cl, platform.DBCfg, dst)
+		},
+	}}
+}
+
+// orFile adds to an error of the agent the way to do without it.
+func orFile(err error) error {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return fmt.Errorf("%w\nбез агента – только явно, из файла .cf: --prod-dir <каталог>. "+
+		"Сам one файл не берёт: он может быть старым", err)
+}
+
+// fileSource is the prod .cf of a project: cf of the project in the
+// configuration file, or <name>.cf in prod-dir.
+func (a *app) fileSource(cp *config.Project) (prod.Source, error) {
 	if cp.CF != "" {
 		path, err := a.cfg.ProdCF(cp.CF)
 		if err != nil {
@@ -101,22 +155,25 @@ func newInitCmd(a *app) *cobra.Command {
 	var noCommit bool
 	c := &cobra.Command{
 		Use:   "init <проект>...",
-		Short: "Разворачивает проекты из .cf прода: база X-one, <conf>\\X, первый коммит",
-		Long: `.cf прода проекта X – cf проекта X в файле настроек (путь или имя в
-prod-dir), иначе X.cf в prod-dir (--prod-dir, ONE_PROD_DIR или prod-dir в
-файле настроек). Проект создаётся в <conf>\X, его база – в <home>. Для каждого:
+		Short: "Разворачивает проекты из прода: база X-one, <conf>\\X, первый коммит",
+		Long: `Конфигурацию прода даёт сама рабочая база: если X-prod описана с agent:, её
+агент выгружает конфигурацию базы данных (ключу хватает права read). Нет agent:
+или задан --prod-dir – файл .cf: cf проекта X в файле настроек (путь или имя в
+prod-dir), иначе X.cf в prod-dir (--prod-dir, ONE_PROD_DIR или prod-dir в файле
+настроек). Проект создаётся в <conf>\X, его база – в <home>. Для каждого:
 
   1. файловая база X-one, если её нет;
-  2. .cf прода копируется в <conf>\X\.one\prod и загружается в X-one
+  2. .cf прода кладётся в <conf>\X\.one\prod и загружается в X-one
      (из .cf, не из XML: права ролей не расширяются), обновляется БД;
   3. git init, .gitignore, .gitattributes, полная выгрузка X-one;
-  4. первый коммит «init: prod <дата> (<файл>.cf)», если не --no-commit.
+  4. первый коммит «init: prod <дата> (<файл>.cf или <база>)», если не
+     --no-commit.
 
 Прерванная инициализация продолжается с того места, где остановилась; после
 --no-commit повторный запуск делает только коммит. Проект, где уже есть
 коммиты, init не трогает: сверка с продом – one pull.`,
-		Example: `  one init shop crm                      развернуть shop и crm из shop.cf и crm.cf
-  one init shop --prod-dir C:\1C\prod    .cf прода из этого каталога
+		Example: `  one init shop crm                      развернуть shop и crm
+  one init shop --prod-dir C:\1C\prod    из C:\1C\prod\shop.cf, не через агента
   one init --no-commit shop              всё, кроме коммита
   one init -n shop                       что будет сделано`,
 		Args:              args(1, -1),
@@ -135,9 +192,11 @@ prod-dir), иначе X.cf в prod-dir (--prod-dir, ONE_PROD_DIR или prod-dir
 }
 
 // prodDirFlag is --prod-dir of a command that reads the prod .cf; setup
-// binds it to the key prod-dir.
+// binds it to the key prod-dir. Given, it also says to do without the agent
+// (source).
 func prodDirFlag(c *cobra.Command) {
-	c.Flags().String("prod-dir", "", "каталог .cf рабочих баз (ONE_PROD_DIR, prod-dir в файле настроек)")
+	c.Flags().String("prod-dir", "", "взять .cf рабочей базы из этого каталога, а не через агента "+
+		"(без агента – ONE_PROD_DIR, prod-dir в файле настроек)")
 }
 
 func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
@@ -145,16 +204,16 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 	if err != nil {
 		return err
 	}
-	src, err := a.source(cp)
-	if err != nil {
-		return fmt.Errorf("%s: %w", cp.Name, err)
-	}
 	head, err := headOf(c.Context(), cp.Dir)
 	if err != nil {
 		return err
 	}
 	if head != "" {
 		return config.Refused("%s уже развёрнут (%s) – сверка с продом: one pull %s", cp.Name, cp.Dir, cp.Name)
+	}
+	src, err := a.source(c, cp)
+	if err != nil {
+		return fmt.Errorf("%s: %w", cp.Name, err)
 	}
 	j, err := a.job(c, cp, src)
 	if err != nil {
@@ -177,9 +236,16 @@ func newPullCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "pull [--all | <проект>...]",
 		Short: "Сверяет проекты с продом; --apply переносит правки прода в рабочее дерево",
-		Long: `.cf прода (prod-dir) грузится в отдельную базу .one\prod\base, выгружается
-в .one\prod\files и сравнивается с git. Находится коммит, ближе всего к
-проду (последний выпущенный), и отличия делятся на:
+		Long: `Конфигурацию прода даёт сама рабочая база: если X-prod описана с agent:, её
+агент выгружает конфигурацию базы данных – ту, по которой работают люди. Ключу
+хватает права read, сеансы не мешают, на агенте файл не остаётся. Агент не
+ответил или база открыта Конфигуратором – ошибка: файл вместо базы one берёт
+только с --prod-dir, он может быть старым. Нет agent: – файл .cf: cf проекта в
+файле настроек, иначе X.cf в prod-dir.
+
+.cf грузится в отдельную базу .one\prod\base, выгружается в .one\prod\files и
+сравнивается с git. Находится коммит, ближе всего к проду (последний
+выпущенный), и отличия делятся на:
 
   на проде, нет в git        правка прода;
   старая версия              файл прода равен прежней версии из git: наша
@@ -192,14 +258,20 @@ func newPullCmd(a *app) *cobra.Command {
                              перечисления, элементов формы – правка.
 
 Патч правок прода – .one\prod\prod.diff. Если .cf не менялся с прошлой
-сверки, сверка идёт по прошлой выгрузке. С -n отчёт есть только тогда: он
-читает прошлую выгрузку и ничего не пишет; --apply -n показывает шаги.
+сверки, сверка идёт по прошлой выгрузке.
+
+Через агента в отчёте есть и правки основной конфигурации, которые ещё не
+приняты (F7): люди по ним не работают, поэтому в сверку с git они не входят.
+
+С -n через агента – план без отчёта. С файлом отчёт есть, если файл не менялся:
+он читает прошлую выгрузку и ничего не пишет; --apply -n показывает шаги.
 
 --apply переносит правки прода в рабочее дерево и в X-one, без коммита:
 его делаете вы после git diff. Только при чистом дереве и без конфликтов.
 Без проектов – проект текущего каталога.`,
 		Example: `  one pull                    сверить текущий проект с продом
   one pull --all --json       все проекты, отчёт в JSON
+  one pull --prod-dir C:\1C\prod   с файлом C:\1C\prod\shop.cf, не через агента
   one pull --apply shop       перенести правки прода shop в рабочее дерево`,
 		Args:              allOrNamed(&all),
 		ValidArgsFunction: a.complete(a.projectNames),
@@ -219,6 +291,7 @@ func newPullCmd(a *app) *cobra.Command {
 					reports = append(reports, r)
 					if !a.json {
 						printReport(c.OutOrStdout(), r, prod.Prod)
+						printUnaccepted(c.OutOrStdout(), r.Unaccepted, cp.Prod)
 					}
 				}
 			}
@@ -244,9 +317,20 @@ func (a *app) pullOne(c *cobra.Command, cp *config.Project, apply bool) (*prod.R
 	if head == "" {
 		return nil, config.Refused("в %s нет коммитов – развернуть: one init %s", cp.Dir, cp.Name)
 	}
-	src, err := a.source(cp)
+	src, err := a.source(c, cp)
 	if err != nil {
 		return nil, err
+	}
+	var unaccepted *platform.Comparison
+	if src.Dump != nil {
+		dump := src.Dump.Fetch
+		src.Dump.Fetch = func(ctx context.Context, dst string) (string, error) {
+			name, err := dump(ctx, dst)
+			if err == nil {
+				unaccepted, err = a.unaccepted(c, cp)
+			}
+			return name, err
+		}
 	}
 	j, err := a.job(c, cp, src)
 	if err != nil {
@@ -257,7 +341,50 @@ func (a *app) pullOne(c *cobra.Command, cp *config.Project, apply bool) (*prod.R
 		return nil, err
 	}
 	defer unlock()
-	return prod.Pull(c.Context(), j, apply)
+	r, err := prod.Pull(c.Context(), j, apply)
+	if r != nil {
+		r.Unaccepted = unaccepted
+	}
+	return r, err
+}
+
+// unaccepted is what of the project's prod base waits for F7. The report
+// does without it: a comparison that failed is said, and only Ctrl-C is an
+// error.
+func (a *app) unaccepted(c *cobra.Command, cp *config.Project) (*platform.Comparison, error) {
+	b, err := a.cfg.BaseOf(cp, config.KindProd)
+	if err != nil {
+		return nil, err
+	}
+	res, err := a.agentCompare(c, b, platform.MainCfg, false, false)
+	if c.Context().Err() != nil {
+		return nil, c.Context().Err()
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: непринятые правки %s не проверены: %v\n", cp.Name, b.Name, err)
+	}
+	return res, nil
+}
+
+// printUnaccepted says what of the main configuration of the base waits for
+// F7; nothing when nobody knows.
+func printUnaccepted(w io.Writer, c *platform.Comparison, base string) {
+	switch {
+	case c == nil:
+		return
+	case c.Same:
+		_, _ = fmt.Fprintf(w, "    непринятых правок (F7) в %s нет\n", base)
+		return
+	}
+	_, _ = fmt.Fprintf(w, "    в основной конфигурации %s правки, не принятые F7, – в сверку не входят "+
+		"(подробно – one cfg compare -b %s):\n", base, base)
+	objects := c.Objects()
+	if len(objects) == 0 {
+		objects = []string{"сама конфигурация: свойства, модули приложения или порядок объектов"}
+	}
+	for _, o := range objects {
+		_, _ = fmt.Fprintf(w, "      %s\n", o)
+	}
 }
 
 // printReport prints a report of a comparison with git; s names what the
@@ -300,12 +427,7 @@ func printObjects(w io.Writer, title string, files []string) {
 	_, _ = fmt.Fprintf(w, "    %s (файлов: %d):\n", title, len(files))
 	counts := map[string]int{}
 	for _, f := range files {
-		parts := strings.SplitN(f, "/", 3)
-		o := parts[0]
-		if len(parts) > 1 {
-			o += "/" + parts[1]
-		}
-		counts[strings.TrimSuffix(o, ".xml")]++
+		counts[objectOf(f)]++
 	}
 	objs := make([]string, 0, len(counts))
 	for o := range counts {
@@ -315,6 +437,17 @@ func printObjects(w io.Writer, title string, files []string) {
 	for _, o := range objs {
 		_, _ = fmt.Fprintf(w, "      %s (%d)\n", o, counts[o])
 	}
+}
+
+// objectOf is the metadata object a file of a dump belongs to: Catalogs/X;
+// Configuration for its own file, Ext/… for its modules.
+func objectOf(file string) string {
+	parts := strings.SplitN(file, "/", 3)
+	o := parts[0]
+	if len(parts) > 1 {
+		o += "/" + parts[1]
+	}
+	return strings.TrimSuffix(o, ".xml")
 }
 
 // complete offers the words list gives, once the settings are read.

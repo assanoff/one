@@ -37,7 +37,8 @@ type devStatus struct {
 
 type prodStatus struct {
 	Checked bool           `json:"checked"` // one pull has run
-	Stale   bool           `json:"stale"`   // the prod .cf changed since
+	Stale   bool           `json:"stale"`   // the prod .cf changed since; unknown through an agent
+	Agent   bool           `json:"agent"`   // the prod base is reached through an agent
 	Report  *prod.Report   `json:"report,omitempty"`
 	Counts  map[string]int `json:"counts,omitempty"`
 }
@@ -50,8 +51,9 @@ func newStatusCmd(a *app) *cobra.Command {
 		Long: `Для каждого проекта: коммит HEAD и незакоммиченные изменения; какие файлы
 изменились после прошлой загрузки в X-one (по времени файлов: что меняли в
 базе мимо one, видит one deploy – он выгружает базу и сверяет); итог
-последней сверки с продом (one pull) и не обновился ли с тех пор .cf прода.
-Ничего не запускает и не меняет.
+последней сверки с продом (one pull или one push до доставки) и не обновился ли
+с тех пор .cf прода. Если прод – через агента, вместо этого – когда была сверка:
+к агенту status не обращается. Ничего не запускает и не меняет.
 Без проектов – проект текущего каталога, вне проекта – все.`,
 		Example: `  one status                  текущий проект или все
   one status shop crm
@@ -120,15 +122,19 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 		s.Dev.Objects = []string{}
 	}
 
+	s.Prod.Agent = a.viaAgent(cp)
 	r, err := prod.LastReport(cp.Dir)
 	if err != nil {
 		return s, nil // never compared
 	}
-	s.Prod = prodStatus{Checked: true, Report: r, Counts: map[string]int{
+	s.Prod = prodStatus{Checked: true, Agent: s.Prod.Agent, Report: r, Counts: map[string]int{
 		"prod": len(r.Prod), "old": len(r.Old), "conflicts": len(r.Conflicts),
 		"ours": len(r.Ours), "noise": len(r.Noise),
 	}}
-	if src, err := a.source(cp); err == nil {
+	if s.Prod.Agent {
+		return s, nil // the base itself has no time to compare with
+	}
+	if src, err := a.fileSource(cp); err == nil {
 		s.Prod.Stale = prod.Stale(cp.Dir, src.Path)
 	}
 	return s, nil
@@ -179,7 +185,14 @@ func printStatus(w io.Writer, s projectStatus) {
 		}
 		_, _ = fmt.Fprintf(w, "    прод (%s): файлов – %s (one pull)\n", r.CFDate, strings.Join(parts, ", "))
 	}
-	if s.Prod.Stale {
+	switch {
+	case s.Prod.Stale:
 		_, _ = fmt.Fprintln(w, "    .cf прода новее сверки: one pull")
+	case s.Prod.Agent && s.Prod.Checked:
+		with := ""
+		if r.Agent == "" {
+			with = " с файлом " + r.CF
+		}
+		_, _ = fmt.Fprintf(w, "    сверка%s – %s; что на проде сейчас – one pull\n", with, r.Checked.Format("02.01.2006 15:04"))
 	}
 }

@@ -207,6 +207,124 @@ func OlderVersion(ctx context.Context, s *git.Repo, path, blob string) (string, 
 	return "", nil
 }
 
+// Had reports whether git ever had this version of path, blob, in HEAD's
+// history: the same, or the same in other words (Noise). Configuration.xml
+// is taken by its parts. A file that is not there, blob "", git had not.
+func Had(ctx context.Context, s *git.Repo, path, blob string) (bool, error) {
+	if blob == "" {
+		return false, nil
+	}
+	revs, err := s.Lines(ctx, "rev-list", "HEAD", "--", path)
+	if err != nil {
+		return false, err
+	}
+	var parts *rootParts
+	if path == "Configuration.xml" {
+		data, err := s.Bytes(ctx, "cat-file", "blob", blob)
+		if err != nil {
+			return false, err
+		}
+		if parts, err = parseRoot(data); err != nil {
+			return false, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	for _, rev := range revs {
+		b, err := s.Run(ctx, "rev-parse", "-q", "--verify", rev+":"+path)
+		if err != nil {
+			continue // deleted by that commit
+		}
+		b = strings.TrimSpace(b)
+		if b == blob || Noise(ctx, s, path, b, blob) {
+			return true, nil
+		}
+		if parts == nil {
+			continue
+		}
+		data, err := s.Bytes(ctx, "cat-file", "blob", b)
+		if err != nil {
+			return false, err
+		}
+		if was, err := parseRoot(data); err == nil && parts.seen(was) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// rootParts is Configuration.xml taken apart: its properties and its
+// objects in their order. A merge takes single objects into a base, and the
+// Configuration.xml of the base is then no version git had, but the version
+// before with new objects in it: nobody edited it.
+type rootParts struct {
+	props    map[string]string // by the name; seen deletes from it
+	objects  []string          // Catalog.Товары
+	children map[string]bool   // the objects not seen yet
+	ordered  bool              // a version has them all in this order
+}
+
+func parseRoot(data []byte) (*rootParts, error) {
+	type part struct {
+		XMLName xml.Name
+		Inner   string `xml:",innerxml"`
+	}
+	var doc struct {
+		Configuration *struct {
+			Properties struct {
+				List []part `xml:",any"`
+			}
+			ChildObjects struct {
+				List []part `xml:",any"`
+			}
+		}
+	}
+	if err := xml.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &doc); err != nil {
+		return nil, err
+	}
+	if doc.Configuration == nil {
+		return nil, errors.New("нет элемента Configuration")
+	}
+	r := &rootParts{props: map[string]string{}, children: map[string]bool{}}
+	for _, p := range doc.Configuration.Properties.List {
+		name := p.XMLName.Local
+		text, err := canonical([]byte("<" + name + ">" + p.Inner + "</" + name + ">"))
+		if err != nil {
+			return nil, err
+		}
+		r.props[name] = text
+	}
+	for _, p := range doc.Configuration.ChildObjects.List {
+		o := p.XMLName.Local + "." + strings.TrimSpace(p.Inner)
+		r.objects = append(r.objects, o)
+		r.children[o] = true
+	}
+	return r, nil
+}
+
+// seen marks what of r the version was has too, and reports whether all of r
+// is seen by now: every property with its value, every object, and the order
+// of the objects, in a version that has them all.
+func (r *rootParts) seen(was *rootParts) bool {
+	for name, text := range r.props {
+		if v, ok := was.props[name]; ok && v == text {
+			delete(r.props, name)
+		}
+	}
+	for _, o := range was.objects {
+		delete(r.children, o)
+	}
+	if !r.ordered {
+		in := make(map[string]bool, len(r.objects))
+		for _, o := range r.objects {
+			in[o] = true
+		}
+		same := slices.DeleteFunc(was.objects, func(o string) bool {
+			return !in[o]
+		})
+		r.ordered = slices.Equal(same, r.objects)
+	}
+	return len(r.props)+len(r.children) == 0 && r.ordered
+}
+
 // WriteTree adds the snapshot's whole tree to its index, ConfigDumpInfo.xml
 // left out, and returns the tree object of it.
 func WriteTree(ctx context.Context, s *git.Repo) (string, error) {

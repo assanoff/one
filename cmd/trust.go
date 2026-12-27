@@ -248,7 +248,7 @@ func set(m *yaml.Node, key, value string) {
 
 // agentDump has the base's agent save its .cf and downloads it as file:
 // the agent's log follows on standard error; Ctrl-C cancels the dump
-// there.
+// there, and nothing of it stays on the agent.
 func (a *app) agentDump(c *cobra.Command, b *config.Base, file string, db bool) error {
 	cl, err := agentClient(b.Agent)
 	if err != nil {
@@ -258,9 +258,10 @@ func (a *app) agentDump(c *cobra.Command, b *config.Base, file string, db bool) 
 		say(a, c, "агент %s: cfg.dump базы %s, файл → %s", b.Agent.Name, b.Name, file)
 		return nil
 	}
-	req := agent.OpRequest{Op: "cfg.dump"}
+	which := platform.MainCfg
 	if db {
-		req.Args = map[string]any{"which": platform.DBCfg}
+		which = platform.DBCfg
 	}
-	return a.agentFetch(c, b, cl, req, file)
+	_, err = a.agentCF(c, b, cl, which, file)
+	return err
 }

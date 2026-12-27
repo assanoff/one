@@ -186,3 +186,50 @@ func TestNamed(t *testing.T) {
 		t.Errorf("named = %q", got)
 	}
 }
+
+// TestLostLines: a line for an object, with what a person needs to decide;
+// what goes into the project by itself and what by hand.
+func TestLostLines(t *testing.T) {
+	files := t.TempDir()
+	for _, f := range []string{"Configuration.xml", "Товары.xml", "Склады.xml"} {
+		if err := os.WriteFile(filepath.Join(files, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &prod.Report{
+		Conflicts: []string{"Склады.xml"},
+		Lost:      []string{"Товары.xml", "Товары/Ext/ObjectModule.bsl", "Цены.xml", "Склады.xml", "Configuration.xml"},
+	}
+	want := []string{
+		"  Configuration (1)",
+		"  Склады (1) – правили и у нас",
+		"  Товары (1)",
+		"  Товары/Ext (1) – на базе нет: удалён там или ещё не доставлен, git не знает",
+		"  Цены (1) – на базе нет: удалён там или ещё не доставлен, git не знает",
+	}
+	if got := lostLines(r, files); !slices.Equal(got, want) {
+		t.Errorf("lostLines =\n%s", strings.Join(got, "\n"))
+	}
+	if got := toGit(r, files, true); !strings.Contains(got, "руками") {
+		t.Errorf("a conflict: %s", got)
+	}
+	r.Conflicts = nil
+	if got := toGit(r, files, true); got != "one pull --apply" {
+		t.Errorf("prod: %s", got)
+	}
+	if got := toGit(r, files, false); !strings.Contains(got, files) {
+		t.Errorf("another base: %s", got)
+	}
+}
+
+// TestDelivered: --merge takes the files of its objects, not of one whose
+// name only starts the same.
+func TestDelivered(t *testing.T) {
+	files := []string{
+		"Catalogs/Товары.xml", "Catalogs/Товары/Ext/ObjectModule.bsl", "Catalogs/ТоварыАрхив.xml",
+		"Documents/Товары.xml", "Configuration.xml",
+	}
+	if got := delivered(files, []string{"Catalog.Товары"}); !slices.Equal(got, files[:2]) {
+		t.Errorf("delivered = %q", got)
+	}
+}
