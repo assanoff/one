@@ -50,7 +50,7 @@ ONE_PASSWORD=…
 | Команды | База |
 |---|---|
 | `deploy`, `release`, `cfg …`, `ext …`, `base open --designer` | `shop-one` |
-| `query`, `metadata`, `describe`, `exec`, `call`, `run`, `mcp serve`, `base open`, `base dump`, `base restore` | `shop`, если она есть, иначе `shop-one` |
+| `query`, `metadata`, `describe`, `exec`, `call`, `run`, `mcp serve`, `base open`, `base dump`, `base restore`, `base check` | `shop`, если она есть, иначе `shop-one` |
 | `push`, `cluster session list` | `shop-prod` |
 
 Когда копии с данными нет, one пишет в stderr, что взял базу проекта.

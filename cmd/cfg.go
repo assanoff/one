@@ -28,7 +28,7 @@ func newCfgCmd(a *app) *cobra.Command {
 (File=...; или Srvr=...;Ref=...;) или каталог файловой базы.`,
 	}
 	c.AddCommand(newCfgExportCmd(a), newCfgCheckCmd(a), newCfgDumpCmd(a), newCfgLoadCmd(a),
-		newCfgCompareCmd(a), newCfgRollbackCmd(a), newCfgChangesCmd(a), newCfgRolesCmd(a))
+		newCfgCompareCmd(a), newCfgDiffCmd(a), newCfgMergeCmd(a), newCfgRollbackCmd(a), newCfgChangesCmd(a), newCfgRolesCmd(a))
 	return c
 }
 
@@ -225,10 +225,13 @@ func newCfgCompareCmd(a *app) *cobra.Command {
 База через агента: сравнивает агент (операция cfg.compare, хватает права read),
 файл .cf уходит на агента и после сравнения там удаляется.
 
-Изредка платформа отвечает «отличий нет» и о разных конфигурациях, поэтому такой
-ответ one проверяет: выгружает обе и сравнивает файлы.
+Объекты сопоставляются по внутренним идентификаторам, как при F7: удалённый и
+созданный заново под тем же именем – другой объект, данные прежнего F7 удалит.
+Изредка платформа теряет часть отличий или все, поэтому one сравнивает дважды, а
+ответ «отличий нет» проверяет, выгрузив обе конфигурации.
 
-Код 0 и при отличиях; в --json есть признак same.`,
+Код 0 и при отличиях; в --json есть признак same. Сравнить две разные базы или
+два файла .cf – one cfg diff.`,
 		Example: `  one cfg compare                          непринятые правки X-one
   one cfg compare -b shop-prod             что изменит F7 на рабочей базе
   one cfg compare -b shop-prod --with shop-20261219-120000-abc1234.cf --full

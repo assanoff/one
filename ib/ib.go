@@ -78,26 +78,7 @@ func Copy(from, to string) error {
 	if IsBase(to) {
 		return config.Refused("в %s уже есть база – другой каталог или сначала one base rm", to)
 	}
-	release, err := hold(filepath.Join(from, dataFile))
-	if errors.Is(err, errInUse) {
-		return inUseError(from)
-	}
-	if err != nil {
-		return err
-	}
-	defer release()
-	dst := filepath.Join(to, dataFile)
-	got, err := fileflow.Copy(filepath.Join(from, dataFile), dst)
-	if err != nil {
-		return fmt.Errorf("копия %s → %s: %w", from, to, err)
-	}
-	if got != dst {
-		// fileflow picks another name when the file is there: someone
-		// made a base in to while this copy ran.
-		_ = os.Remove(got)
-		return config.Refused("в %s появилась база, пока шло копирование", to)
-	}
-	return nil
+	return copyData(from, filepath.Join(to, dataFile))
 }
 
 // Remove deletes the base in dir: the files the platform keeps there

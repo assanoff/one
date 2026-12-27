@@ -1,0 +1,251 @@
+// Copyright 2026 Rustam Assanov. All rights reserved.
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+package cmd
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/ib"
+)
+
+// fakePlatform puts a 1cv8.exe that does not run where one looks for it:
+// enough for -n.
+func fakePlatform(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "1cv8", "8.3.27.2", "bin", "1cv8.exe")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ProgramFiles", dir)
+	t.Setenv("ProgramFiles(x86)", dir)
+	t.Setenv("XDG_STATE_HOME", dir)
+}
+
+// diffHome is ibHome with two .cf files, one of them described as a base,
+// and with the project in the folder of the test.
+func diffHome(t *testing.T) string {
+	t.Helper()
+	h := ibHome(t)
+	fakePlatform(t)
+	makeBase(t, h, "shop-one")
+	yml, err := os.ReadFile(filepath.Join(h, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"old.cf", "new.cf"} {
+		if err := os.WriteFile(filepath.Join(h, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yml = append(yml, "  vendor:\n    cf: '"+filepath.Join(h, "new.cf")+"'\n  server:\n    server: 1c.example.com\n    ref: x\n"...)
+	if err := os.WriteFile(filepath.Join(h, "config.yaml"), yml, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h, "conf", "shop", ".git"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(h, "conf", "shop"))
+	return h
+}
+
+func TestCfgDiff(t *testing.T) {
+	h := diffHome(t)
+	before, after := filepath.Join(h, "old.cf"), filepath.Join(h, "new.cf")
+	for _, tc := range []struct {
+		args string
+		code int
+		says []string
+	}{
+		{"", ExitUsage, []string{"нужно указать <первая> <вторая>"}},
+		{before, ExitUsage, nil},
+		{before + " " + after + " --db", ExitUsage, []string{"--db – для баз"}},
+		{before + " " + after + " --full --objects", ExitUsage, nil},
+		{before + " none.cf", ExitNotFound, []string{"нет файла"}},
+		{before + " gone", ExitNotFound, []string{"нет файловой базы"}},
+		{before + " " + after + " -n", ExitOK, []string{
+			"CREATEINFOBASE", "-FirstFile " + before, "-SecondFile " + after, "-MappingRule ByObjectIDs -ReportType Brief",
+		}},
+		{before + " vendor -n --by-name --full", ExitOK, []string{"-SecondFile " + after, "-MappingRule ByObjectNames -ReportType Full"}},
+		{"live copy -n", ExitOK, []string{filepath.Join(h, "live") + " ", "/DumpCfg", "first.cf", "second.cf"}}, // prod is only read
+		{"shop-one " + after + " -n --db", ExitOK, []string{"/DumpDBCfg"}},
+	} {
+		code, out, stderr := run(t, append([]string{"cfg", "diff"}, strings.Fields(tc.args)...)...)
+		if code != tc.code || out != "" {
+			t.Errorf("one cfg diff %s: exit %d, want %d, stdout %q\n%s", tc.args, code, tc.code, out, stderr)
+		}
+		for _, s := range tc.says {
+			if !strings.Contains(stderr, s) {
+				t.Errorf("one cfg diff %s: no %q in\n%s", tc.args, s, stderr)
+			}
+		}
+	}
+}
+
+// TestCfgDiffAgent: the .cf of a base behind an agent is dumped by it with a
+// key that only reads, the main configuration or with --db the other one,
+// and nothing stays there.
+func TestCfgDiffAgent(t *testing.T) {
+	s := newStand(t)
+	s.set(t, "shop-prod", conf("<a>1</a>\n"))
+	s.set(t, "shop-test", conf("<a>1</a>\n"))
+	accepted, _ := json.Marshal(conf("<a>2</a>\n"))
+	if err := putFiles(filepath.Join(s.home, "srv", "shop-test"), map[string]string{mainOf: string(accepted)}); err != nil {
+		t.Fatal(err)
+	}
+	s.key(t, "reader", "read")
+	for _, tc := range []struct {
+		args []string
+		out  string
+	}{
+		{[]string{"--objects"}, "Catalog.Товары\n"},
+		{[]string{"--objects", "--db"}, ""},
+	} {
+		code, out, errOut := run(t, append([]string{"cfg", "diff", "shop-prod", "shop-test"}, tc.args...)...)
+		if code != ExitOK || out != tc.out || strings.Count(errOut, "cfg.dump") != 2 {
+			t.Errorf("%q: exit %d, %q\n%s", tc.args, code, out, errOut)
+		}
+		if left := s.left(t); len(left) > 0 {
+			t.Errorf("left on the agent: %q", left)
+		}
+	}
+}
+
+func TestCfgMergeExitCodes(t *testing.T) {
+	h := diffHome(t)
+	other := filepath.Join(h, "conf", "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	makeBase(t, h, "other-one")
+	for _, tc := range []struct {
+		args string
+		code int
+		says string
+	}{
+		{"vendor", ExitUsage, "one cfg diff <база> <источник> --objects"},
+		{"--take Catalog.Товары", ExitUsage, "нужно указать <источник>"},
+		{"vendor --take Товары", ExitUsage, "нужно полное имя объекта"},
+		{"vendor --take Справочник.Товары.Реквизит.Цена", ExitUsage, "объект берётся целиком, например Catalog.Товары"},
+		{"gone --take Catalog.Товары -b vendor", ExitRefused, "файл .cf, а не база"},
+		{"vendor --take Catalog.Товары -b live", ExitRefused, "рабочая база"},
+		{"vendor --take Catalog.Товары -b live -n", ExitRefused, "рабочая база"},
+		{"vendor --take Catalog.Товары -b gone", ExitNotFound, "нет файловой базы"},
+		{"vendor --take Catalog.Товары -b other-one", ExitRefused, "one -C " + other + " cfg merge"},
+	} {
+		code, _, stderr := run(t, append([]string{"cfg", "merge"}, strings.Fields(tc.args)...)...)
+		if code != tc.code || !strings.Contains(stderr, tc.says) {
+			t.Errorf("one cfg merge %s: exit %d, want %d and %q\n%s", tc.args, code, tc.code, tc.says, stderr)
+		}
+	}
+	t.Chdir(h)
+	if code, _, stderr := run(t, "cfg", "merge", "vendor", "--take", "Catalog.Товары"); code != ExitNotFound {
+		t.Errorf("outside a project: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestCfgMergeAgent: a base behind an agent gets objects from a commit only.
+func TestCfgMergeAgent(t *testing.T) {
+	ops := fakeAgent(t)
+	for _, args := range [][]string{{"-b", "shop-prod"}, {"-b", "shop-test"}, nil} { // nil: the project's own
+		code, _, stderr := run(t, append([]string{"cfg", "merge", "x.cf", "--take", "Catalog.Товары"}, args...)...)
+		if got := ops(); code != ExitRefused || len(got) > 0 || !strings.Contains(stderr, "one push --merge") {
+			t.Errorf("%q: exit %d, operations %q\n%s", args, code, got, stderr)
+		}
+	}
+}
+
+func TestObjectNames(t *testing.T) {
+	got, err := objectNames(newCfgMergeCmd(&app{cfg: &config.Config{}}),
+		[]string{"Справочник.Товары", " Role.Админ ", "catalog.Товары", ""})
+	if want := []string{"Catalog.Товары", "Role.Админ"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("%q, %v; want %q", got, err, want)
+	}
+}
+
+func TestBaseCheck(t *testing.T) {
+	h := diffHome(t)
+	shop := filepath.Join(h, "shop-one")
+	for _, tc := range []struct {
+		args string
+		code int
+		says []string
+	}{
+		{"-n", ExitOK, []string{shop, "/IBCheckAndRepair -LogAndRefsIntegrity -TestOnly"}},
+		{"-b copy --repair -n", ExitOK, []string{"before-repair-", "-ReIndex -LogIntegrity -RecalcTotals -BadRefNone", "-TestOnly"}},
+		{"-b copy --repair --bad-refs clear --no-backup -n", ExitOK, []string{"-LogAndRefsIntegrity -RecalcTotals -BadRefClear"}},
+		{"-b copy --repair", ExitUsage, []string{"подтвердите флагом --yes"}},
+		{"-b copy --bad-refs clear", ExitUsage, []string{"--bad-refs – только вместе с --repair"}},
+		{"-b copy --no-backup", ExitUsage, []string{"--no-backup – только вместе с --repair"}},
+		{"-b copy --repair --bad-refs all", ExitUsage, []string{"нужно clear или create"}},
+		{"-b copy --repair --bad-refs=", ExitUsage, []string{"нужно clear или create"}},
+		{"-b live", ExitRefused, []string{"рабочая база"}},
+		{"-b live --repair --yes", ExitRefused, []string{"рабочая база"}},
+		{"-b server", ExitRefused, []string{"роль не указана"}},
+		{"-b vendor", ExitRefused, []string{"файл .cf"}},
+		{"-b gone", ExitNotFound, nil},
+		{"copy", ExitUsage, []string{"лишний аргумент"}},
+	} {
+		code, _, stderr := run(t, append([]string{"base", "check"}, strings.Fields(tc.args)...)...)
+		if code != tc.code {
+			t.Errorf("one base check %s: exit %d, want %d\n%s", tc.args, code, tc.code, stderr)
+		}
+		for _, s := range tc.says {
+			if !strings.Contains(stderr, s) {
+				t.Errorf("one base check %s: no %q in\n%s", tc.args, s, stderr)
+			}
+		}
+	}
+	if left, err := filepath.Glob(filepath.Join(h, "copy", "before-repair-*")); err != nil || len(left) > 0 {
+		t.Errorf("a preview or a refusal made a copy: %q, %v", left, err)
+	}
+}
+
+// TestBaseCheckAgent: on a server a person checks a base.
+func TestBaseCheckAgent(t *testing.T) {
+	ops := fakeAgent(t)
+	for _, b := range []string{"shop-prod", "shop-test"} {
+		code, _, stderr := run(t, "base", "check", "-b", b, "--repair", "--yes")
+		if got := ops(); code != ExitRefused || len(got) > 0 || !strings.Contains(stderr, "делает человек") {
+			t.Errorf("%s: exit %d, operations %q\n%s", b, code, got, stderr)
+		}
+	}
+}
+
+// TestPrintCheck: errors in the base are a failure, and a list with none in
+// it is [] in JSON.
+func TestPrintCheck(t *testing.T) {
+	res := baseCheck{Base: "shop"}
+	if got := printed(t, &res); !strings.Contains(got, `"errors": []`) {
+		t.Errorf("no errors: %s", got)
+	}
+	for _, tc := range []struct {
+		o    repairOpts
+		errs []ib.Problem
+		says string // "" for no error
+	}{
+		{repairOpts{}, nil, ""},
+		{repairOpts{}, []ib.Problem{{Where: "a"}}, "исправить – --repair"},
+		{repairOpts{repair: true}, []ib.Problem{{Where: "a"}}, "только --bad-refs"},
+		{repairOpts{repair: true, badRefs: ib.BadRefsClear}, []ib.Problem{{Where: "a"}}, "осталось ошибок: 1"},
+	} {
+		c := newBaseCheckCmd(&app{})
+		c.SetOut(new(strings.Builder))
+		c.SetErr(new(strings.Builder))
+		err := (&app{}).printCheck(c, &baseCheck{Base: "shop", Errors: tc.errs}, tc.o)
+		if (err == nil) != (tc.says == "") || err != nil && !strings.Contains(err.Error(), tc.says) {
+			t.Errorf("%+v: %v, want %q", tc, err, tc.says)
+		}
+	}
+}

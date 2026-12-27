@@ -34,7 +34,7 @@ func newBaseCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:     "base",
 		Aliases: []string{"ib"},
-		Short:   "Файловые базы: список, создать, скопировать, удалить, .dt, открыть",
+		Short:   "Базы: список, создать, скопировать, удалить, .dt, проверить и исправить, открыть",
 	}
 	list := &cobra.Command{
 		Use:   "list",
@@ -61,7 +61,7 @@ file:, .env проекта).`,
 		},
 	}
 	c.AddCommand(list, newBaseCreateCmd(a), newBaseCopyCmd(a), newBaseRmCmd(a),
-		newBaseDumpCmd(a), newBaseRestoreCmd(a), newBaseOpenCmd(a))
+		newBaseDumpCmd(a), newBaseRestoreCmd(a), newBaseCheckCmd(a), newBaseOpenCmd(a))
 	return c
 }
 

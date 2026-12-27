@@ -76,10 +76,16 @@ func (p *Project) deployMerge(ctx context.Context, pl *Plan) error {
 	if err := p.LoadCfg(ctx, cf, false); err != nil || p.Preview {
 		return err
 	}
+	return p.saveBuilt()
+}
+
+// saveBuilt remembers that the files of the project match the base, once a
+// build is loaded into it. The snapshot is the build, and a .cf keeps the
+// versions of objects.
+func (p *Project) saveBuilt() error {
 	if err := p.SaveState(); err != nil {
 		return err
 	}
-	// The snapshot is the build, and a .cf keeps the versions of objects.
 	versions, err := os.ReadFile(p.snapDir("files", dumpInfoName))
 	if err != nil {
 		return err
@@ -287,7 +293,7 @@ func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
 		}
 		take[o] = true
 	}
-	return settingsXML(name, objects, take, len(pl.Deleted) > 0), nil
+	return settingsXML(name, objects, take, len(pl.Deleted) > 0, false), nil
 }
 
 // MergeSettings is the file of /MergeCfg -Settings that takes from a .cf the
@@ -296,6 +302,11 @@ func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
 // properties of the configuration stay the base's. root holds the dump of
 // the .cf; its Configuration.xml is enough.
 func MergeSettings(root string, names []string) ([]byte, error) {
+	return takeSettings(root, names, false)
+}
+
+// takeSettings is MergeSettings that can keep the order, see settingsXML.
+func takeSettings(root string, names []string, keepOrder bool) ([]byte, error) {
 	name, objects, err := readConfiguration(root)
 	if err != nil {
 		return nil, err
@@ -313,14 +324,19 @@ func MergeSettings(root string, names []string) ([]byte, error) {
 	if len(missing) > 0 {
 		return nil, config.NotFound("в .cf нет объектов: %s", strings.Join(missing, ", "))
 	}
-	return settingsXML(name, objects, take, true), nil
+	return settingsXML(name, objects, take, true, keepOrder), nil
 }
 
 // settingsXML names every object of the second configuration: what a merge is
 // not told about it takes from there, and that one may have the roles
 // widened. deletion lets it delete what the second one does not have, in
 // the objects taken.
-func settingsXML(name string, objects []mdObject, take map[mdObject]bool, deletion bool) []byte {
+//
+// Not told otherwise, a merge gives all the objects the order they have in
+// the second configuration. keepOrder leaves them in their places, new ones
+// at the end; 8.3.27 then leaves the attributes, values and other parts of
+// an object taken in their old order too.
+func settingsXML(name string, objects []mdObject, take map[mdObject]bool, deletion, keepOrder bool) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<?xml version="1.0" encoding="UTF-8"?>
 <Settings xmlns="http://v8.1c.ru/8.3/config/merge/settings" version="1.2" platformVersion="8.3.11">
@@ -331,12 +347,14 @@ func settingsXML(name string, objects []mdObject, take map[mdObject]bool, deleti
 	<Objects>
 `, deletion)
 	for _, o := range append([]mdObject{{"Configuration", name}}, objects...) {
-		rule := "DoNotMerge"
+		rule, order := "DoNotMerge", ""
 		if take[o] {
 			rule = "GetFromSecondConfiguration"
+		} else if keepOrder && o.Kind == "Configuration" {
+			order = "\t\t\t<ObjectOrder>GetFromMainConfiguration</ObjectOrder>\n"
 		}
 		fmt.Fprintf(&b, "\t\t<Object fullNameInSecondConfiguration=\"%s.%s\">\n"+
-			"\t\t\t<MergeRule>%s</MergeRule>\n\t\t</Object>\n", o.Kind, o.Name, rule)
+			"\t\t\t<MergeRule>%s</MergeRule>\n%s\t\t</Object>\n", o.Kind, o.Name, rule, order)
 	}
 	b.WriteString("\t</Objects>\n</Settings>\n")
 	return []byte(b.String())
