@@ -224,7 +224,11 @@ func TestPush(t *testing.T) {
 	if err != nil || res == nil || f.main != "v2" || f.db != "v1" {
 		t.Fatalf("push = %v, main %s, db %s", err, f.main, f.db)
 	}
-	if want := []string{"/CompareCfg", "/DumpCfg", "/LoadCfg", "/CompareCfg", "/DumpCfg"}; !slices.Equal(f.keys, want) {
+	want := []string{
+		"/CompareCfg", "/DumpDBCfg", "/DumpCfg", // the same, and checked
+		"/DumpCfg", "/LoadCfg", "/CompareCfg", "/DumpCfg",
+	}
+	if !slices.Equal(f.keys, want) {
 		t.Errorf("push ran %q, want %q", f.keys, want)
 	}
 	if ta.file(res.Backup) != "v1" || ta.file(res.CF) != "v2" ||
@@ -279,7 +283,11 @@ func TestPushMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/CompareCfg", "/DumpCfg", "/MergeCfg", "/CompareCfg", "/DumpCfg"}; !slices.Equal(f.keys, want) {
+	want := []string{
+		"/CompareCfg", "/DumpDBCfg", "/DumpCfg", // the same, and checked
+		"/DumpCfg", "/MergeCfg", "/CompareCfg", "/DumpCfg",
+	}
+	if !slices.Equal(f.keys, want) {
 		t.Errorf("push --merge ran %q, want %q", f.keys, want)
 	}
 	for object, rule := range map[string]string{
@@ -295,7 +303,7 @@ func TestPushMerge(t *testing.T) {
 	}
 	f = &fake1C{main: "v1", db: "v1"}
 	_, err = ta.runFake(t, f, "push", args{"file": "shop-one-push-1.cf", "mode": "merge", "objects": "Catalog.Нет"})
-	if !errors.Is(err, config.ErrNotFound) || !strings.Contains(err.Error(), "база не тронута") || len(f.keys) != 1 {
+	if !errors.Is(err, config.ErrNotFound) || !strings.Contains(err.Error(), "база не тронута") || f.main != "v1" {
 		t.Errorf("an object the .cf does not have = %v, ran %q", err, f.keys)
 	}
 }
@@ -313,7 +321,7 @@ func TestRollback(t *testing.T) {
 	}
 	f.keys = nil
 	op, err = ta.runFake(t, f, "cfg.rollback", nil)
-	if res, _ = op.Result.(*RollbackResult); err != nil || !res.Lost.Same || res.Backup != "" || len(f.keys) != 1 {
+	if res, _ = op.Result.(*RollbackResult); err != nil || !res.Lost.Same || res.Backup != "" || slices.Contains(f.keys, "/RollbackCfg") {
 		t.Errorf("nothing to roll back = %v, %+v, ran %q", err, res, f.keys)
 	}
 }

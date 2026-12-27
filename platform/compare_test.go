@@ -7,6 +7,7 @@ package platform
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,17 @@ const reportLegend = "\r\n\t***- Объект изменен\r\n\t-->- Объе�
 func TestCompare(t *testing.T) {
 	changed := "\t- ***Конфигурация.Магазин\r\n\t\t- Версия - Изменено\r\n\t\t- ***Справочник.Товары\r\n" +
 		"\t\t\t- ***Справочник.Товары.Реквизит.Артикул\r\n\t\t- <--Справочник.Поставщики\r\n\t\t- ^Роль.Админ\r\n"
+	// The order of the attributes is a change of the catalog, a place among
+	// the other catalogs is not.
+	order := "\t- Конфигурация.Магазин\r\n\t\t- Краткая информация (ред. 2.1) - Изменено\r\n" +
+		"\t\t- Справочник.Склады\r\n\t\t\t^Порядок объекта изменен\r\n" +
+		"\t\t- Справочник.Товары\r\n\t\t\t- Справочник.Товары.Реквизит.Артикул\r\n\t\t\t\t^Порядок объекта изменен\r\n" +
+		"\t\t\t- Справочник.Товары.Реквизит.Цена\r\n\t\t\t\t^Порядок объекта изменен\r\n" +
+		"\t\t- Перечисление.Ставки\r\n\t\t\t^Порядок объекта изменен\r\n\t\t\t- Перечисление.Ставки.ЗначениеПеречисления.НДС\r\n"
+	with := filepath.Join(t.TempDir(), "x.cf")
+	if err := os.WriteFile(with, []byte("main"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, report string
 		same, ok     bool
@@ -31,9 +43,13 @@ func TestCompare(t *testing.T) {
 		{"changed", reportLegend + changed, false, true, []string{"Справочник.Товары", "Справочник.Поставщики", "Роль.Админ"}},
 		{"no legend", changed, false, true, []string{"Справочник.Товары", "Справочник.Поставщики", "Роль.Админ"}},
 		{"empty", "\r\n", false, false, nil},
+		{"order", reportLegend + order, false, true, []string{"Справочник.Товары", "Перечисление.Ставки"}},
 	} {
 		var got []string
 		r := &Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Exec: func(_ context.Context, _ string, args []string) error {
+			if i := slices.Index(args, "/DumpCfg"); i >= 0 {
+				return os.WriteFile(args[i+1], []byte("main"), 0o600)
+			}
 			got = args
 			out, err := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().String(tc.report)
 			if err != nil {
@@ -41,7 +57,7 @@ func TestCompare(t *testing.T) {
 			}
 			return os.WriteFile(args[len(args)-1], []byte(out), 0o600)
 		}}
-		c, err := r.Compare(t.Context(), Conn{File: "b"}, "compare", MainCfg, `C:\1C\x.cf`, true)
+		c, err := r.Compare(t.Context(), Conn{File: "b"}, "compare", MainCfg, with, true)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: %v", tc.name, err)
 		}
@@ -53,7 +69,7 @@ func TestCompare(t *testing.T) {
 			t.Errorf("%s: %+v, objects %q", tc.name, c, c.Objects())
 		}
 		want := `/CompareCfg -FirstConfigurationType MainConfiguration -SecondConfigurationType File ` +
-			`-SecondFile C:\1C\x.cf -ReportType Full -ReportFormat txt -ReportFile`
+			`-SecondFile ` + with + ` -ReportType Full -ReportFormat txt -ReportFile`
 		if !strings.Contains(strings.Join(got, " "), want) {
 			t.Errorf("1cv8 %q lacks %s", got, want)
 		}
@@ -80,5 +96,41 @@ func TestRows(t *testing.T) {
 	}
 	if got := c.Rows(); !slices.Equal(got, want) {
 		t.Errorf("Rows = %+v, want %+v", got, want)
+	}
+}
+
+// TestCompareSame: the platform's word that two configurations are the same
+// is checked by their bytes, then by more runs.
+func TestCompareSame(t *testing.T) {
+	changed := reportLegend + "\t- ***Конфигурация.Магазин\r\n\t\t- ***Справочник.Товары\r\n"
+	for _, tc := range []struct {
+		name     string
+		main, db string   // what is dumped
+		reports  []string // of the runs of /CompareCfg, the last one again and again
+		same     bool
+		runs     int
+	}{
+		{"different at once", "2", "1", []string{changed}, false, 1},
+		{"the same bytes", "1", "1", []string{reportLegend}, true, 1},
+		{"a false answer", "2", "1", []string{reportLegend, reportLegend, changed}, false, 3},
+		{"the same in other bytes", "2", "1", []string{reportLegend}, true, 5},
+	} {
+		runs := 0
+		r := &Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Exec: func(_ context.Context, _ string, args []string) error {
+			opt := args[slices.Index(args, "/Out")+2:]
+			switch opt[0] {
+			case "/DumpCfg":
+				return os.WriteFile(opt[1], []byte(tc.main), 0o600)
+			case "/DumpDBCfg":
+				return os.WriteFile(opt[1], []byte(tc.db), 0o600)
+			}
+			report := tc.reports[min(runs, len(tc.reports)-1)]
+			runs++
+			return os.WriteFile(args[len(args)-1], []byte("\ufeff"+report), 0o600)
+		}}
+		c, err := r.Compare(t.Context(), Conn{File: "b"}, "compare", DBCfg, MainCfg, false)
+		if err != nil || c.Same != tc.same || runs != tc.runs || c.First != DBCfg || c.Second != MainCfg {
+			t.Errorf("%s: %+v, %v after %d runs, want same %v after %d", tc.name, c, err, runs, tc.same, tc.runs)
+		}
 	}
 }

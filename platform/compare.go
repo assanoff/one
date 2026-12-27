@@ -7,7 +7,9 @@ package platform
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,19 +39,33 @@ func (c *Comparison) Lines() []string {
 
 // Objects are the objects of the configuration that differ, by their full
 // names in the language of the platform (Справочник.Товары): changed, or
-// there on one side only.
+// there on one side only. The report does not mark an object in which only
+// the order of its parts is another; it is changed too. One only moved among
+// the others is not.
 func (c *Comparison) Objects() []string {
 	var names []string
+	moved := "" // an object with no mark, till a line tells of its parts
 	for _, l := range c.Lines() {
+		if moved != "" && strings.HasPrefix(l, "\t\t\t- ") {
+			names, moved = append(names, moved), ""
+		}
 		l, ok := strings.CutPrefix(l, "\t\t- ") // under the configuration itself
 		if !ok {
 			continue
 		}
+		moved = ""
+		n := l
 		for _, m := range marks {
-			if n, ok := strings.CutPrefix(l, m); ok && strings.Contains(n, ".") {
-				names = append(names, n)
+			if n, ok = strings.CutPrefix(l, m); ok {
 				break
 			}
+		}
+		switch {
+		case !strings.Contains(n, "."):
+		case ok:
+			names = append(names, n)
+		case !strings.Contains(n, " "): // else a property of the configuration
+			moved = n
 		}
 	}
 	return names
@@ -99,9 +115,9 @@ func (c *Comparison) Rows() []Row {
 // Compare compares two configurations of the base, or one with a .cf, with
 // /CompareCfg: the objects that differ, or with full each value too. It
 // changes nothing and does not need the base alone. With Preview there is
-// no report, and the Comparison is not Same.
+// no report, and the Comparison is not Same. That two are the same is
+// checked (sameTwice).
 func (r *Runner) Compare(ctx context.Context, conn Conn, step, first, second string, full bool) (*Comparison, error) {
-	c := &Comparison{First: sideName(first), Second: sideName(second)}
 	dir := filepath.Join(cmp.Or(r.TempDir, os.TempDir()), "one-compare")
 	if !r.Preview {
 		var err error
@@ -110,17 +126,80 @@ func (r *Runner) Compare(ctx context.Context, conn Conn, step, first, second str
 		}
 		defer os.RemoveAll(dir) //nolint:errcheck // a temporary folder
 	}
+	c, err := r.compare(ctx, conn, step, dir, first, second, full)
+	if err != nil {
+		return nil, err
+	}
+	if c.Same {
+		if c, err = r.sameTwice(ctx, conn, step, dir, first, second, full); err != nil {
+			return nil, err
+		}
+	}
+	c.First, c.Second = sideName(first), sideName(second)
+	return c, nil
+}
+
+// sameTwice checks the answer that two configurations are the same. Now and
+// then, a few times in a hundred, 8.3.27 writes the report of equal ones,
+// the legend alone, about different ones, and nothing else tells: not the
+// exit code, not the log. A report with differences is always right. So the
+// configurations of the base are dumped: equal ones are equal byte for
+// byte. Else the .cf are compared, more than once: configurations that say
+// the same may have different bytes.
+func (r *Runner) sameTwice(ctx context.Context, conn Conn, step, dir, first, second string, full bool) (*Comparison, error) {
+	r.say("отличий нет – проверяю: изредка платформа отвечает так и о разных конфигурациях")
+	var sums []string
+	files := []string{first, second}
+	for i, cfg := range files {
+		if key := map[string]string{MainCfg: "/DumpCfg", DBCfg: "/DumpDBCfg"}[cfg]; key != "" {
+			files[i] = filepath.Join(dir, cfg+".cf")
+			if _, err := r.Designer(ctx, conn, step+"-dump", key, files[i]); err != nil {
+				return nil, fmt.Errorf("отличий нет, но проверить это не удалось: %w", err)
+			}
+		}
+		sum, err := fileSum(files[i])
+		if err != nil {
+			return nil, err
+		}
+		sums = append(sums, sum)
+	}
+	if sums[0] == sums[1] {
+		return &Comparison{Same: true}, nil
+	}
+	const again = 4
+	for try := 1; ; try++ {
+		c, err := r.compare(ctx, conn, step, dir, files[0], files[1], full)
+		if err != nil || !c.Same || try == again {
+			return c, err
+		}
+	}
+}
+
+func fileSum(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close() //nolint:errcheck // read only
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	return string(h.Sum(nil)), err
+}
+
+// compare is one run of /CompareCfg, its report going through a file in dir.
+func (r *Runner) compare(ctx context.Context, conn Conn, step, dir, first, second string, full bool) (*Comparison, error) {
 	file, kind := filepath.Join(dir, "report.txt"), "Brief"
 	if full {
 		kind = "Full"
 	}
 	opts := slices.Concat([]string{"/CompareCfg"}, side("First", first), side("Second", second),
 		[]string{"-ReportType", kind, "-ReportFormat", "txt", "-ReportFile", file})
+	c := &Comparison{}
 	if _, err := r.Designer(ctx, conn, step, opts...); err != nil || r.Preview {
 		return c, err
 	}
 	data, err := os.ReadFile(file)
-	if err != nil {
+	if err = cmp.Or(err, os.Remove(file)); err != nil { // the next run must write its own
 		return nil, fmt.Errorf("отчёт о сравнении не прочитан: %w", err)
 	}
 	report := strings.Trim(DecodeLog(data), "\n")
