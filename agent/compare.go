@@ -99,6 +99,7 @@ type RollbackResult struct {
 // changes nobody has accepted go, after they are shown and the main
 // configuration is saved into the agent's files.
 func cfgRollback(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
+	defer s.leave(op)
 	conn, err := s.designerConn(ctx, op)
 	if err != nil {
 		return err

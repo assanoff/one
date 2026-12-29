@@ -100,16 +100,19 @@ func (s *Server) permission(ctx context.Context, op *Op, a cluster.Auth) (string
 }
 
 // leave closes the agent's own connections to the infobase of op: they
-// would stand in the way of F7 until limits.idle-close.
-func (s *Server) leave(ctx context.Context, op *Op) {
+// would stand in the way of F7 until limits.idle-close. An op cancelled
+// closes them too, and an agent that stops does so itself.
+func (s *Server) leave(op *Op) {
+	if op.Preview {
+		return
+	}
 	b := s.cfg.Bases[op.Base]
 	for _, n := range s.cfg.Names() {
-		x, st := s.cfg.Bases[n], s.pool.state(n)
-		same := strings.EqualFold(x.Ref, b.Ref) && strings.EqualFold(x.Server, b.Server)
-		if !same || !st.Open && !st.Busy { // one that opens now is Busy
+		st := s.pool.state(n)
+		if !s.cfg.Bases[n].same(b) || !st.Open && !st.Busy { // one that opens now is Busy
 			continue
 		}
-		if err := s.pool.drop(ctx, n); err != nil {
+		if err := s.pool.drop(s.ctx, n); err != nil {
 			say(op, "соединение агента с %s не закрыто: %v", n, err)
 			continue
 		}
@@ -375,8 +378,8 @@ func terminateOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) err
 	if err != nil {
 		return err
 	}
-	if len(a.ids)+len(a.apps) == 0 && !op.Preview {
-		s.leave(ctx, op)
+	if len(a.ids)+len(a.apps) == 0 {
+		s.leave(op)
 	}
 	ss, err := c.Sessions(ctx, ib)
 	if err != nil {
@@ -501,7 +504,7 @@ func lockOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error {
 	if err := c.Lock(ctx, ib, a, l); err != nil {
 		return err
 	}
-	s.leave(ctx, op) // after the lock: a new one does not open then
+	s.leave(op) // after the lock: a new one does not open then
 	return s.noteLock(ctx, c, ib, a, op, "вход запрещен")
 }
 

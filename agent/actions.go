@@ -312,6 +312,7 @@ func parseLoad(s *Server, req OpRequest) (any, error) {
 // cfgLoad loads a .cf into the main configuration of the base. The database
 // goes on by its old one until someone presses F7 in the Designer.
 func cfgLoad(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
+	defer s.leave(op)
 	a := op.args.(loadArgs)
 	conn, err := s.designerConn(ctx, op)
 	if err != nil {
@@ -410,6 +411,7 @@ type PushResult struct {
 // told to. What the main configuration was before and is after stays in
 // the agent's files.
 func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
+	defer s.leave(op)
 	a := op.args.(pushArgs)
 	conn, err := s.designerConn(ctx, op)
 	if err != nil {

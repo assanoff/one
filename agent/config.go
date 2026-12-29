@@ -125,6 +125,15 @@ type Base struct {
 	Name   string      `yaml:"-"`
 }
 
+// same reports whether x is the same infobase: agent.yaml may have one under
+// two names.
+func (b *Base) same(x *Base) bool {
+	if b.File != "" || x.File != "" {
+		return strings.EqualFold(filepath.Clean(b.File), filepath.Clean(x.File))
+	}
+	return strings.EqualFold(b.Ref, x.Ref) && strings.EqualFold(b.Server, x.Server)
+}
+
 // Account is a 1C user and a reference to the password.
 type Account struct {
 	User     *string `yaml:"user,omitempty"`     // nil: not said; "": the base has no users

@@ -78,12 +78,14 @@ type diff struct {
 	old   []string // of load, those the base has older (or none) while the file did not change
 	edits []string // edits made in the base itself: a version git never had, or a file only there
 	gone  []string // files deleted from the tree since the last sync that the base still has
+	lines []string // modules the tree has with other line ends and nothing else (lines.go)
 }
 
 // classify sorts the files that differ between the trees base and work. A
 // file is loaded when it changed since the last sync (at; zero: there is
 // none), or when the base has a version git had before or lacks it. The
-// noise of a dump is no difference. What is left is an edit in the base.
+// noise of a dump is no difference, and neither are line ends. What is left
+// is an edit in the base.
 func (p *Project) classify(ctx context.Context, s *git.Repo, base, work string, at time.Time, saved []string) (*diff, error) {
 	paths, err := ConfigDiff(ctx, s, base, work)
 	if err != nil || len(paths) == 0 {
@@ -102,6 +104,8 @@ func (p *Project) classify(ctx context.Context, s *git.Repo, base, work string, 
 		b, w := bb[f], wb[f]
 		switch {
 		case Noise(ctx, s, f, b, w):
+		case unended(ctx, s, f, b, w):
+			d.lines = append(d.lines, f)
 		case w == "":
 			if _, found := slices.BinarySearch(saved, f); found {
 				d.gone = append(d.gone, f)
@@ -180,6 +184,6 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 	}
 	slices.Sort(d.load)
 	pl := p.planOf(d.load, slices.Concat(d.gone, extra), files)
-	pl.fact = true
+	pl.fact, pl.LineEnds = true, d.lines
 	return pl, nil
 }

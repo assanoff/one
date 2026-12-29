@@ -218,8 +218,14 @@ func (f *fake1C) run(_ context.Context, _ string, args []string) error {
 // runFake runs an operation on shop-one with the fake 1cv8.
 func (ta *testAgent) runFake(t *testing.T, f *fake1C, name string, a args) (*Op, error) {
 	t.Helper()
+	return ta.startFake(t, f, name, a, false)
+}
+
+// startFake is runFake that may be a preview.
+func (ta *testAgent) startFake(t *testing.T, f *fake1C, name string, a args, preview bool) (*Op, error) {
+	t.Helper()
 	kind := opKinds[name]
-	op := &Op{ID: "op_1", Op: name, Base: "shop-one", log: newOpLog()}
+	op := &Op{ID: "op_1", Op: name, Base: "shop-one", Preview: preview, log: newOpLog()}
 	if kind.parse != nil {
 		var err error
 		if op.args, err = kind.parse(ta.s, OpRequest{Op: name, Base: op.Base, Args: a}); err != nil {
@@ -227,7 +233,7 @@ func (ta *testAgent) runFake(t *testing.T, f *fake1C, name string, a args) (*Op,
 		}
 	}
 	r := ta.s.runner("1cv8.exe", time.Minute, op.log)
-	r.LogDir, r.Exec = t.TempDir(), f.run
+	r.LogDir, r.Exec, r.Preview = t.TempDir(), f.run, preview
 	if err := os.MkdirAll(r.TempDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -422,6 +428,66 @@ func TestRollback(t *testing.T) {
 	op, err = ta.runFake(t, f, "cfg.rollback", nil)
 	if res, _ = op.Result.(*RollbackResult); err != nil || !res.Lost.Same || res.Backup != "" || slices.Contains(f.keys, "/RollbackCfg") {
 		t.Errorf("nothing to roll back = %v, %+v, ran %q", err, res, f.keys)
+	}
+}
+
+// TestLeave: a delivery and a rollback end with no connection of the agent
+// to the base, also when they fail: it would keep F7 out. A plan and a
+// comparison leave it, and so do all of them that of another base.
+func TestLeave(t *testing.T) {
+	const closed = "соединение агента с shop-one закрыто"
+	for _, tc := range []struct {
+		op      string
+		args    args
+		fail    string
+		preview bool
+		open    bool
+	}{
+		{op: "push", args: args{"file": "shop-one-push-1.cf"}},
+		{op: "push", args: args{"file": "shop-one-push-1.cf"}, fail: "/CompareCfg"},
+		{op: "push", args: args{"file": "shop-one-push-1.cf"}, preview: true, open: true},
+		{op: "cfg.load", args: args{"file": "shop-one-push-1.cf"}},
+		{op: "cfg.load", args: args{"file": "shop-one-push-1.cf"}, fail: "/LoadCfg"},
+		{op: "cfg.rollback"},
+		{op: "cfg.rollback", fail: "/RollbackCfg"},
+		{op: "cfg.compare", open: true},
+	} {
+		ta := newTestAgent(t)
+		ta.upload(t, "shop-one-push-1.cf", "v2")
+		other, left := ta.busy(t, "shop-prod"), func() bool { return true }
+		if !tc.open {
+			left = ta.busy(t, "shop-one")
+		}
+		f := &fake1C{main: "v2", db: "v1", fail: tc.fail}
+		if tc.op == "push" {
+			f.main = "v1"
+		}
+		op, err := ta.startFake(t, f, tc.op, tc.args, tc.preview)
+		if (err != nil) != (tc.fail != "") {
+			t.Errorf("%s, %s fails: %v", tc.op, tc.fail, err)
+		}
+		log, _, _ := op.log.from(0)
+		if left() != tc.open || strings.Contains(string(log), closed) == tc.open || !other() {
+			t.Errorf("%s, %s fails, preview %v: the agent's connection is left %v, of another base %v; it said\n%s",
+				tc.op, tc.fail, tc.preview, left(), other(), log)
+		}
+	}
+}
+
+func TestSameBase(t *testing.T) {
+	for _, tc := range []struct {
+		a, b Base
+		want bool
+	}{
+		{Base{Ref: "shop"}, Base{Ref: "Shop"}, true},
+		{Base{Ref: "shop"}, Base{Ref: "shop", Server: "srv"}, false},
+		{Base{File: "shop-one"}, Base{File: "./Shop-one/"}, true},
+		{Base{File: "shop-one"}, Base{File: "shop"}, false},
+		{Base{File: "shop"}, Base{Ref: "shop"}, false},
+	} {
+		if tc.a.same(&tc.b) != tc.want || tc.b.same(&tc.a) != tc.want {
+			t.Errorf("%+v is %+v: want %v", tc.a, tc.b, tc.want)
+		}
 	}
 }
 

@@ -24,6 +24,10 @@ type Plan struct {
 	Files   []string `json:"files"`             // their files
 	Deleted []string `json:"deleted,omitempty"` // files the tree has no more
 
+	// LineEnds are the modules of the tree whose lines the load ended with
+	// CRLF, as the base does (lines.go).
+	LineEnds []string `json:"line_ends,omitempty"`
+
 	root bool // Configuration.xml, or something of Ext/ deleted
 	fact bool // made by what the base holds, not by the times of the files
 }
@@ -185,6 +189,9 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 // deploy loads the plan, checks the modules and updates the database
 // configuration as o asks.
 func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
+	if err := p.endLines(pl); err != nil {
+		return err
+	}
 	if pl.Empty() {
 		if pl.fact {
 			p.Say("Загружать нечего: %s = рабочее дерево", p.Base.Name)

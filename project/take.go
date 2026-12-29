@@ -79,6 +79,7 @@ type take struct {
 	repo    *git.Repo // git over files
 	before  string    // the tree of files as the base had them
 	skipped []string  // asked for, but only the base has them
+	lines   []string  // modules of the project with other line ends than the base has
 }
 
 // takeAdvice is what one cfg merge says to do about a refusal.
@@ -208,6 +209,7 @@ func (t *take) inSync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	t.lines = d.lines
 	all := slices.Concat(d.edits, d.load, d.gone)
 	switch {
 	case !ok && len(all) > 0:
@@ -534,6 +536,9 @@ func (t *take) export(paths []string) error {
 		if err := fileflow.ReplaceBytes(dst, doc, 0o644); err != nil {
 			return err
 		}
+	}
+	if err := p.endLines(&Plan{LineEnds: t.lines}); err != nil {
+		return err
 	}
 	return p.saveBuilt()
 }

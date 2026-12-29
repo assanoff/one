@@ -59,8 +59,13 @@ func (p *Project) Release(ctx context.Context, o ReleaseOptions) (string, error)
 	file := ReleaseFile(o.Target, p.Name, commit, time.Now())
 
 	deploy := DeployOptions{UpdateDB: true, NoCheck: o.NoCheck}
-	if _, err := p.Deploy(ctx, deploy); err != nil {
+	pl, err := p.Deploy(ctx, deploy)
+	if err != nil {
 		return "", err
+	}
+	if len(pl.LineEnds) > 0 {
+		return "", refused(".cf выпускается только из коммита, а в модулях коммита концы строк не те, что пишет 1С. "+
+			"Файлы исправлены (%d):\n%s\nзакоммитьте их и повторите one release", len(pl.LineEnds), firstLines(pl.LineEnds, 10))
 	}
 	stage := p.oneDir("release", "release.cf")
 	defer os.Remove(stage) //nolint:errcheck // gone already when released
