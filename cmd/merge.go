@@ -147,7 +147,10 @@ func (a *app) mergeInto(c *cobra.Command, base string) (*project.Project, error)
 	}
 	var own, b *config.Base
 	if cp != nil {
-		if own, err = a.baseOf(cp, config.KindDev); err != nil && base == "" {
+		if own, err = a.baseOf(cp, config.KindDev); err == nil && own.NotOwn != nil {
+			own, err = nil, own.NotOwn
+		}
+		if err != nil && base == "" {
 			return nil, err
 		}
 	}

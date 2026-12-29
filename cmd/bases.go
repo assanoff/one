@@ -114,13 +114,19 @@ func (a *app) listBases(c *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	other := false // the bases by its name are another project's
+	if current != nil {
+		own, err := a.cfg.BaseOf(current, config.KindDev)
+		other = err == nil && own.NotOwn != nil
+	}
 	rows := make([]baseRow, len(bases))
 	for i, b := range bases {
 		rows[i] = baseRow{
 			Name: b.Name, Role: string(b.Role), Connection: b.Connection(), User: b.User,
 			Password: b.Password.String(), Project: b.Project, Source: b.Source,
 			Current: current != nil && (b.Project == current.Name ||
-				slices.Contains([]string{current.Dev, current.Data, current.Prod}, b.Name)),
+				slices.Contains([]string{current.Dev, current.Data, current.Prod}, b.Name)) &&
+				(!other || a.cfg.Bases[strings.ToLower(b.Name)] != nil),
 		}
 		if b.Agent != nil {
 			rows[i].Agent = b.Agent.Name

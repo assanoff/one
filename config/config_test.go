@@ -370,6 +370,188 @@ func TestOneBase(t *testing.T) {
 	}
 }
 
+// elsewhere makes a project name out of conf, with this .env.
+func elsewhere(t *testing.T, name, env string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for f, text := range map[string]string{"Configuration.xml": "", ".env": env} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// TestNotOwn: the bases of a name are of the project conf or the
+// configuration has under it. A project out of there takes them only when
+// there is no such one, or a person said so.
+func TestNotOwn(t *testing.T) {
+	c := home(t, "shop")
+	theirs := filepath.Join(c.Conf, "shop")
+	for _, b := range []string{"shop-one", "shop"} {
+		makeBase(t, c.Home, b)
+	}
+	there := t.TempDir()
+	for _, tc := range []struct {
+		name, project, env string
+		projects           map[string]*ProjectSpec
+		bases              map[string]*BaseSpec
+		owner              string
+	}{
+		{name: "one of conf", project: "shop", owner: theirs},
+		{name: "in another case", project: "SHOP", owner: filepath.Join(c.Conf, "SHOP")},
+		{name: "none in conf, a clone of CI", project: "crm"},
+		{name: "a base in .env", project: "shop", env: `ONE_IB_PATH=D:\bases\build`},
+		{name: "that very base in .env", project: "shop", env: "ONE_IB_PATH=" + filepath.Join(c.Home, "shop-one")},
+		{name: "a server base in .env", project: "shop", env: "ONE_IB_SERVER=srv\nONE_IB_NAME=build"},
+		{name: "only a user in .env", project: "shop", env: "ONE_USER=admin", owner: theirs},
+		{
+			name: "one the configuration puts elsewhere", project: "crm",
+			projects: map[string]*ProjectSpec{"crm": {Dir: there}}, owner: there,
+		},
+		{
+			name: "the same, the folder is not there", project: "crm",
+			projects: map[string]*ProjectSpec{"crm": {Dir: filepath.Join(there, "no")}},
+		},
+		{
+			name: "described bases", project: "shop",
+			bases: map[string]*BaseSpec{"shop-one": {File: `D:\bases\a`}, "shop": {File: `D:\bases\b`}},
+		},
+	} {
+		c.Projects, c.Bases = tc.projects, tc.bases
+		dir := elsewhere(t, tc.project, tc.env)
+		for _, kind := range []Kind{KindDev, KindData} {
+			b, err := c.Resolve("", dir, kind)
+			if err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+				continue
+			}
+			if (b.NotOwn != nil) != (tc.owner != "") || tc.owner != "" && (!errors.Is(b.NotOwn, ErrRefused) ||
+				!strings.Contains(b.NotOwn.Error(), tc.owner)) {
+				t.Errorf("%s: kind %d: %v, want the owner %q", tc.name, kind, b.NotOwn, tc.owner)
+			}
+		}
+	}
+
+	// The setting that says where the project is makes the bases its own, and
+	// takes them from the one in conf.
+	c.Bases = nil
+	dir := elsewhere(t, "shop", "")
+	c.Projects = map[string]*ProjectSpec{"shop": {Dir: dir}}
+	for d, own := range map[string]bool{dir: true, theirs: false} {
+		if err := os.MkdirAll(filepath.Join(d, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := c.Resolve("", d, KindDev); err != nil || (b.NotOwn == nil) != own {
+			t.Errorf("projects.shop.dir, from %s: %+v, %v", d, b, err)
+		}
+	}
+	// Another name gives it bases of that name.
+	c.Projects = map[string]*ProjectSpec{"shop-ci": {Dir: dir}}
+	if b, err := c.Resolve("", dir, KindDev); err != nil || b.NotOwn != nil || b.Name != "shop-ci-one" {
+		t.Errorf("projects.shop-ci.dir: %+v, %v", b, err)
+	}
+	// The folder in conf may be a link to the project.
+	link := filepath.Join(c.Conf, "linked")
+	if err := os.Symlink(elsewhere(t, "linked", ""), link); err != nil {
+		t.Logf("no links here: %v", err)
+		return
+	}
+	to, err := os.Readlink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := c.Resolve("", to, KindDev); err != nil || b.NotOwn != nil {
+		t.Errorf("a link in conf: %+v, %v", b, err)
+	}
+}
+
+// TestEnvBase: with the base .env names out of its place in Home the base X
+// there is not the project's copy with data. A path to that very place is
+// no other base, however it is written.
+func TestEnvBase(t *testing.T) {
+	c := home(t, "shop")
+	for _, b := range []string{"shop-one", "shop"} {
+		makeBase(t, c.Home, b)
+	}
+	own, copied := filepath.Join(c.Home, "shop-one"), filepath.Join(c.Home, "shop")
+	build := filepath.Join(t.TempDir(), "build")
+	named := map[string]*ProjectSpec{"shop": {Data: "shop"}}
+	for _, tc := range []struct {
+		name, env string
+		projects  map[string]*ProjectSpec
+		bases     map[string]*BaseSpec
+		file      string
+		skipped   string
+	}{
+		{name: "no .env", file: copied},
+		{name: "a user", env: "ONE_USER=admin", file: copied},
+		{name: "its place", env: "ONE_IB_PATH=" + own, file: copied},
+		{name: "in another case, with a slash", env: "ONE_IB_PATH=" + strings.ToUpper(filepath.ToSlash(own)) + "/", file: copied},
+		{name: "through a folder and back", env: "ONE_IB_PATH=" + own + `\..\shop-one`, file: copied},
+		{name: "elsewhere", env: "ONE_IB_PATH=" + build, file: build, skipped: copied},
+		{name: "a server base", env: "ONE_IB_SERVER=srv\nONE_IB_NAME=build", skipped: copied},
+		{name: "elsewhere, the copy named in projects", env: "ONE_IB_PATH=" + build, projects: named, file: copied},
+		{
+			name: "elsewhere, the copy described in bases", env: "ONE_IB_PATH=" + build,
+			bases: map[string]*BaseSpec{"shop": {File: copied}}, file: copied,
+		},
+		{
+			name: "X-one described, .env says nothing of it", env: "ONE_IB_PATH=" + build,
+			bases: map[string]*BaseSpec{"shop-one": {File: own}}, file: copied,
+		},
+	} {
+		if err := os.WriteFile(filepath.Join(c.Conf, "shop", ".env"), []byte(tc.env+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c.Projects, c.Bases = tc.projects, tc.bases
+		b, err := c.Resolve("", filepath.Join(c.Conf, "shop"), KindData)
+		if err != nil || b.File != tc.file || b.Skipped != tc.skipped || (tc.skipped != "") != (b.Role == RoleDev) {
+			t.Errorf("%s: %+v, %v; want %q", tc.name, b, err, tc.file)
+		}
+		if b, err := c.Resolve("shop", ".", KindData); err != nil || b.File != copied {
+			t.Errorf("%s: -b shop = %+v, %v", tc.name, b, err)
+		}
+	}
+}
+
+func TestSamePath(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(parts ...string) string { return filepath.Join(append([]string{dir}, parts...)...) }
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{at("a"), at("a") + `\`, true},
+		{at("a"), at("b"), false},
+		{at("a"), at("no"), false},
+		{at("a", "no"), at("A", "NO"), true}, // not there yet
+		{at("a", "no"), at("b", "no"), false},
+		{at("a", "no"), at("a", "other"), false},
+		{`\\nosuchserver.invalid\x`, at("a"), false},
+	} {
+		if got := samePath(tc.a, tc.b); got != tc.want {
+			t.Errorf("samePath(%s, %s) = %v", tc.a, tc.b, got)
+		}
+	}
+	link := at("link")
+	if err := os.Symlink(at("a"), link); err != nil {
+		t.Logf("no links here: %v", err)
+		return
+	}
+	if !samePath(link, at("a")) || !samePath(filepath.Join(link, "no"), at("a", "no")) || samePath(link, at("b")) {
+		t.Error("a link is not its folder")
+	}
+}
+
 // TestOldDev: with X-one missing and X-dev there the error gives both ways
 // out; when the configuration or .env say where the base is, it does not.
 func TestOldDev(t *testing.T) {

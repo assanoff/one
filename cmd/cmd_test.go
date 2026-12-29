@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/assanoff/one/git"
 )
 
 // TestMain gives the tests a home folder of their own: the default folders
@@ -77,7 +79,7 @@ func emptyHome(t *testing.T) string {
 	t.Helper()
 	h := t.TempDir()
 	t.Setenv("ONE_HOME", h)
-	t.Setenv("ONE_CONFIG", filepath.Join(h, "none.yaml"))
+	noSettings(t)
 	t.Setenv("ONE_PROD_DIR", filepath.Join(h, "prod"))
 	dir := filepath.Join(h, "conf", "shop")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -87,6 +89,17 @@ func emptyHome(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return h
+}
+
+// noSettings gives one a settings file with nothing in it, not the one of the
+// person who runs the tests.
+func noSettings(t *testing.T) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "empty.yaml")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ONE_CONFIG", file)
 }
 
 // makeBase makes an empty file that passes for the file base name in home.
@@ -152,7 +165,7 @@ func TestNotInProject(t *testing.T) {
 // prod-dir.
 func TestUnsetFolders(t *testing.T) {
 	h := t.TempDir()
-	t.Setenv("ONE_CONFIG", filepath.Join(h, "none.yaml"))
+	noSettings(t)
 	t.Setenv("ONE_CONF", filepath.Join(h, "conf"))
 	for _, k := range []string{"ONE_HOME", "ONE_PROD_DIR", "ONE_ARTIFACTS"} {
 		t.Setenv(k, "") // empty is unset
@@ -224,15 +237,117 @@ func TestNoSettings(t *testing.T) {
 		t.Errorf("%s is made", one)
 	}
 
-	// A file named in the environment and a folder somebody set are meant to
-	// be there.
-	t.Setenv("ONE_CONFIG", filepath.Join(user, "none.yaml"))
+	// A folder somebody set is meant to be there.
 	t.Setenv("ONE_CONF", filepath.Join(user, "nowhere"))
 	_, found = doctor(t, "doctor")
-	is(t, found, "настройки", statusWarning, "$ONE_CONFIG")
 	is(t, found, "conf", statusError, "нет каталога")
 	if code, _, stderr := run(t, "status"); code != ExitNotFound || !strings.Contains(stderr, "нет каталога проектов") {
 		t.Errorf("status with no folder of conf: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestSettingsNotThere: a settings file a person named and that is not there
+// is an error with its path, not a machine without settings; doctor and
+// config view work, and show it.
+func TestSettingsNotThere(t *testing.T) {
+	emptyHome(t)
+	t.Chdir(t.TempDir())
+	file := filepath.Join(t.TempDir(), "none.yaml")
+	for _, from := range []string{"--config", "$ONE_CONFIG"} {
+		var flag []string
+		if from == "--config" {
+			flag = []string{"--config", file}
+		} else {
+			t.Setenv("ONE_CONFIG", file)
+		}
+		want := "нет файла настроек " + file + " (" + from + ")"
+		for _, call := range []string{"ls", "status --all", "query -b shop x", "agent trust srv1 https://1c.example.com:3230"} {
+			code, out, stderr := run(t, append(flag, strings.Fields(call)...)...)
+			if code != ExitUsage || out != "" || !strings.Contains(stderr, want) {
+				t.Errorf("one %s, %s: exit %d\n%s%s", call, from, code, out, stderr)
+			}
+		}
+		code, out, stderr := run(t, append(flag, "config", "view")...)
+		if code != ExitOK || !strings.Contains(out, "home: ") || !strings.Contains(stderr, want) {
+			t.Errorf("config view, %s: exit %d\n%s%s", from, code, out, stderr)
+		}
+		code, found := doctor(t, append(flag, "doctor")...)
+		if code == ExitOK {
+			t.Errorf("doctor, %s: exit 0", from)
+		}
+		is(t, found, "настройки", statusError, file+" ("+from+")")
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Errorf("%s is made", file)
+	}
+
+	// The place $XDG_CONFIG_HOME gives is nobody's file.
+	t.Setenv("ONE_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if code, _, stderr := run(t, "ls"); code != ExitOK {
+		t.Errorf("ls with an empty $XDG_CONFIG_HOME: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestSameNameElsewhere: a project out of conf named as one in it does not
+// take that one's bases: not to load, to release or to read. What does not
+// go into them works, and -b and .env take what they name.
+func TestSameNameElsewhere(t *testing.T) {
+	h := emptyHome(t)
+	theirs := filepath.Join(h, "conf", "shop")
+	for _, b := range []string{"shop-one", "shop"} {
+		makeBase(t, h, b)
+	}
+	other := filepath.Join(t.TempDir(), "shop")
+	if err := os.Mkdir(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git.Open(other).Run(t.Context(), "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "Configuration.xml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(other)
+	for _, call := range []string{
+		"deploy", "deploy -n", "release", "cfg load x.cf", "cfg export", "cfg check", "cfg merge x.cf --take Catalog.Товары",
+		"base restore x.dt --yes", "base dump -o x.dt", "base open -n", "query x", "query x --json", "metadata Catalogs",
+		"exec x", "mcp serve", "ext list",
+	} {
+		code, out, stderr := run(t, strings.Fields(call)...)
+		if code != ExitRefused || out != "" || !strings.Contains(stderr, "ONE_IB_PATH") || !strings.Contains(stderr, "-b shop") {
+			t.Errorf("one %s: exit %d\n%s%s", call, code, out, stderr)
+		}
+	}
+	_, _, stderr := run(t, "deploy")
+	for _, say := range []string{filepath.Join(h, "shop-one"), theirs, other, "projects.<имя>.dir: " + other, "-b shop-one"} {
+		if !strings.Contains(stderr, say) {
+			t.Errorf("the refusal does not say %q:\n%s", say, stderr)
+		}
+	}
+
+	code, out, stderr := run(t, "status")
+	if code != ExitOK || !strings.Contains(out, "shop-one: база проекта "+theirs) {
+		t.Errorf("status: exit %d\n%s%s", code, out, stderr)
+	}
+	var rows []baseRow
+	_, out, _ = run(t, "ls", "--json")
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 2 || rows[0].Current || rows[1].Current {
+		t.Errorf("ls: %v\n%s", err, out)
+	}
+	for _, call := range []string{"deploy -n -b shop-one", "deploy -n"} { // the second with .env
+		if code, _, stderr := run(t, strings.Fields(call)...); strings.Contains(stderr, theirs) {
+			t.Errorf("one %s: exit %d\n%s", call, code, stderr)
+		}
+		env := "ONE_IB_PATH=" + filepath.Join(h, "shop-one") + "\n"
+		if err := os.WriteFile(filepath.Join(other, ".env"), []byte(env), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Chdir(theirs) // the project itself is as before
+	if code, _, stderr := run(t, "deploy", "-n"); strings.Contains(stderr, "называется так же") {
+		t.Errorf("deploy in conf: exit %d\n%s", code, stderr)
 	}
 }
 

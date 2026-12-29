@@ -411,6 +411,9 @@ func (a *app) prodOf(c *cobra.Command, cp *config.Project, carry bool) (*prod.Re
 	if err != nil {
 		return nil, err
 	}
+	if carry && j.P.Base.NotOwn != nil {
+		return nil, j.P.Base.NotOwn
+	}
 	j.AnyOrder = true
 	unlock, err := j.P.Lock()
 	if err != nil {

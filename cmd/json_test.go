@@ -75,7 +75,7 @@ func TestEmptyLists(t *testing.T) {
 			t.Errorf("one %s: exit %d, %q\n%s", call, code, out, stderr)
 		}
 	}
-	t.Setenv("ONE_CONFIG", t.TempDir()+"/none.yaml")
+	noSettings(t)
 	t.Setenv("ONE_HOME", t.TempDir()) // no projects
 	if code, out, stderr := run(t, "base", "list", "--json"); code != ExitOK || out != "[]\n" {
 		t.Errorf("no bases: exit %d, %q\n%s", code, out, stderr)

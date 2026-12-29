@@ -29,6 +29,7 @@ type projectStatus struct {
 
 type devStatus struct {
 	Base    string   `json:"base"`
+	Owner   string   `json:"owner,omitempty"` // the folder of another project of this name, whose base it is
 	Synced  bool     `json:"synced"`          // the base has the working tree
 	Full    string   `json:"full,omitempty"`  // why the next deploy loads everything
 	Merge   string   `json:"merge,omitempty"` // why it goes through a scratch base
@@ -118,7 +119,11 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 	if err != nil {
 		return s, err
 	}
-	s.Dev = devStatus{Base: dev.Name, Synced: pl.Empty(), Full: pl.Full, Merge: pl.Merge, Objects: pl.Objects}
+	owner := ""
+	if dev.NotOwn != nil {
+		owner = a.cfg.Owner(cp)
+	}
+	s.Dev = devStatus{Base: dev.Name, Owner: owner, Synced: pl.Empty(), Full: pl.Full, Merge: pl.Merge, Objects: pl.Objects}
 	if s.Dev.Objects == nil {
 		s.Dev.Objects = []string{}
 	}
@@ -153,6 +158,8 @@ func printStatus(w io.Writer, s projectStatus) {
 		_, _ = fmt.Fprintf(w, "    git: незакоммиченных изменений %d\n", len(s.Dirty))
 	}
 	switch {
+	case s.Dev.Owner != "":
+		_, _ = fmt.Fprintf(w, "    %s: база проекта %s, у этого своей нет (ONE_IB_PATH в .env)\n", s.Dev.Base, s.Dev.Owner)
 	case s.Dev.Synced:
 		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; правку мимо one увидит one deploy)\n", s.Dev.Base)
 	case s.Dev.Full != "":

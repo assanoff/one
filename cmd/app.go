@@ -83,13 +83,19 @@ func (a *app) runnerConn(c *cobra.Command, b *config.Base, logDir string) (*plat
 }
 
 // resolve is the base a command works on, as config.Resolve finds it; --debug
-// tells which one and by what.
+// tells which one and by what. Without -b the base of another project of the
+// same name is refused, to read too: nobody would see a warning of one mcp
+// serve or with --json, and the answers look like the project's own.
 func (a *app) resolve(name string, kind config.Kind) (*config.Base, error) {
 	b, err := a.cfg.Resolve(name, ".", kind)
+	if err == nil && name == "" && b.NotOwn != nil {
+		return nil, b.NotOwn
+	}
 	return a.took(b), err
 }
 
-// baseOf is resolve for a base of a project.
+// baseOf is a base of a project, be it another's of the same name: the
+// command that goes into it asks NotOwn.
 func (a *app) baseOf(p *config.Project, kind config.Kind) (*config.Base, error) {
 	b, err := a.cfg.BaseOf(p, kind)
 	return a.took(b), err
@@ -130,7 +136,9 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 	case baseName != "":
 		b, err = a.resolve(baseName, config.KindDev)
 	case cp != nil:
-		b, err = a.baseOf(cp, config.KindDev)
+		if b, err = a.baseOf(cp, config.KindDev); err == nil {
+			err = b.NotOwn
+		}
 	default:
 		b, err = a.resolve("", config.KindDev)
 	}
@@ -171,7 +179,12 @@ func (a *app) notInProject(command string, others ...string) error {
 // data and none was named. Not with --json: the error there is JSON, alone
 // on standard error.
 func (a *app) standsIn(c *cobra.Command, b *config.Base) {
-	if b.Instead != "" && !a.json {
+	switch {
+	case a.json || b.Instead == "":
+	case b.Skipped != "":
+		say(a, c, "база %s из .env проекта: %s (%s не беру: это копия с данными рядом с другой базой)",
+			b.Name, cmp.Or(b.File, b.Connection()), b.Skipped)
+	default:
 		say(a, c, "база %s (копии с данными %s нет)", b.Name, b.Instead)
 	}
 }

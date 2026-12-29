@@ -167,8 +167,9 @@ func (a *app) checkSettings(d *checkup) {
 		d.fail(what, a.unread.Error(), "исправьте файл, образец в examples/config")
 	case file == "":
 		d.warn(what, "файла нет: у пользователя нет домашнего каталога", "задайте файл: --config или $ONE_CONFIG")
-	case !fileflow.Exists(file) && a.from == fromEnv:
-		d.warn(what, "нет файла "+file+" ("+a.from+")", "исправьте $ONE_CONFIG или создайте файл: образец в examples/config")
+	case !fileflow.Exists(file) && (a.from == fromFlag || a.from == fromEnv):
+		d.fail(what, "нет файла "+file+" ("+a.from+"), с ним работают только doctor и config view",
+			"исправьте путь или создайте файл: образец в examples/config")
 	case !fileflow.Exists(file):
 		d.ok(what, "нет файла "+file+" ("+a.from+"), действуют умолчания")
 	default:

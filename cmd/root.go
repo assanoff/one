@@ -41,7 +41,7 @@ type app struct {
 
 	from   string // what says where the settings file is
 	unread error  // the file could not be read, all of it or a part
-	wrong  error  // keys and descriptions in it that are wrong
+	wrong  error  // there is no such file, or keys and descriptions in it are wrong
 
 	unknown []config.UnknownKey // the keys of wrong
 
@@ -200,8 +200,9 @@ func (a *app) startDebug(c *cobra.Command) {
 }
 
 // load reads the settings with their precedence, flags > ONE_* > file >
-// defaults. A file it cannot read is left in a.unread, a key one does not
-// know and a wrong description in a.wrong: what could be read is in a.cfg.
+// defaults. A file it cannot read is left in a.unread; one that a person
+// named and that is not there, a key one does not know and a wrong
+// description in a.wrong: what could be read is in a.cfg.
 func (a *app) load(c *cobra.Command) error {
 	v := a.v
 	v.SetEnvPrefix("ONE")
@@ -226,12 +227,17 @@ func (a *app) load(c *cobra.Command) error {
 
 	file, from := configPath()
 	if a.configFile != "" {
-		file, from = a.configFile, "--config"
+		file, from = a.configFile, fromFlag
 	}
 	a.cfg, a.from, a.unread, a.wrong = &config.Config{File: file}, from, nil, nil
+	var wrong []error
 	data, err := os.ReadFile(file)
-	if err != nil && (!os.IsNotExist(err) || a.configFile != "") {
+	switch {
+	case err == nil:
+	case !os.IsNotExist(err):
 		a.unread = err
+	case from == fromFlag || from == fromEnv:
+		wrong = append(wrong, usageError{a.noFile()})
 	}
 	v.SetConfigType("yaml")
 	if err := v.ReadConfig(bytes.NewReader(data)); err != nil {
@@ -240,7 +246,6 @@ func (a *app) load(c *cobra.Command) error {
 	if err := v.Unmarshal(a.cfg); err != nil {
 		a.unread = cmp.Or(a.unread, fmt.Errorf("%s: %w", file, err))
 	}
-	var wrong []error
 	a.unknown = config.UnknownKeys(data)
 	for _, k := range a.unknown {
 		wrong = append(wrong, usageError{fmt.Errorf("%s: %w", file, k)})
@@ -252,9 +257,22 @@ func (a *app) load(c *cobra.Command) error {
 	return nil
 }
 
-// fromEnv is what says where the settings file is when a person named it in
-// the environment: a file that is not there is then a mistake.
-const fromEnv = "$ONE_CONFIG"
+// What says where the settings file is when a person named it: a file that is
+// not there is then a mistake, not a machine without settings.
+const (
+	fromFlag = "--config"
+	fromEnv  = "$ONE_CONFIG"
+)
+
+// noFile is the error of a settings file a person named that is not there.
+func (a *app) noFile() error {
+	file := a.cfg.File
+	if abs, err := filepath.Abs(file); err == nil {
+		file = abs
+	}
+	return fmt.Errorf("нет файла настроек %s (%s): исправьте путь или создайте файл, образец в examples/config",
+		file, a.from)
+}
 
 // configPath is where the configuration file is ($ONE_CONFIG, else
 // $XDG_CONFIG_HOME/one/config.yaml, else ~/.config/one/config.yaml) and

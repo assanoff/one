@@ -37,6 +37,11 @@ type Project struct {
 // when there is none.
 func (p *Project) Env(key string) string { return p.env[key] }
 
+// envBase reports whether the project's .env names its base.
+func (p *Project) envBase() bool {
+	return p.env["ONE_IB_PATH"] != "" || p.env["ONE_IB_SERVER"] != "" && p.env["ONE_IB_NAME"] != ""
+}
+
 // BaseName is the project's base for kind.
 func (p *Project) BaseName(kind Kind) string {
 	switch kind {
@@ -146,6 +151,49 @@ func (c *Config) projectAt(d string) *Project {
 	return p
 }
 
+// Owner is the folder of the project the bases named after p belong to, when
+// that is not p: p lies outside of conf, and conf or the configuration has
+// another project of its name. "" when they are p's own.
+func (c *Config) Owner(p *Project) string {
+	q := c.Project(p.Name)
+	if q == nil { // the keys of the configuration are read in lower case
+		q = c.Project(strings.ToLower(p.Name))
+	}
+	if q == nil || samePath(q.Dir, p.Dir) {
+		return ""
+	}
+	if st, err := os.Stat(q.Dir); err != nil || !st.IsDir() {
+		return ""
+	}
+	return q.Dir
+}
+
+// notOwn is the refusal of the base b, taken for project p by its name
+// alone, when it is another project's; nil when it is p's.
+func (c *Config) notOwn(p *Project, b *Base) error {
+	owner := c.Owner(p)
+	if owner == "" {
+		return nil
+	}
+	return Refused("%s: база проекта %s, а текущий каталог %s только называется так же. Что можно сделать:\n"+
+		"    дать ему свою базу: ONE_IB_PATH=<каталог базы> в %s\n"+
+		"    дать ему другое имя, базы найдутся по нему: projects.<имя>.dir: %s в %s\n"+
+		"    взять эту базу все равно, у команд с -b: -b %s",
+		b.File, owner, p.Dir, filepath.Join(p.Dir, ".env"), p.Dir, c.where(), b.Name)
+}
+
+// apart reports whether the project's .env puts its base elsewhere than the
+// conventions do, X-one in Home: the base X there is then no copy of its.
+func (c *Config) apart(p *Project) bool {
+	if c.Home == "" || c.Bases[strings.ToLower(p.Dev)] != nil { // a described X-one takes nothing from .env
+		return false
+	}
+	own := filepath.Join(c.Home, p.Dev)
+	b := &Base{Role: RoleDev, File: own}
+	c.applyEnv(p, b)
+	return b.Server != "" || !samePath(b.File, own)
+}
+
 // applyEnv takes what the project's .env says of its build base: the
 // folder, the user and the password, the platform.
 func (c *Config) applyEnv(p *Project, b *Base) {
@@ -206,8 +254,32 @@ func exists(p string) bool {
 	return err == nil
 }
 
+// samePath reports whether two paths are of one folder, through links and in
+// any case the disk takes. Of folders that are not there yet the ones they
+// are to be in are compared, and the names. A share (\\server\share) is not
+// asked about a folder outside of it: the server may be away, and every
+// command would wait for it.
 func samePath(a, b string) bool {
 	a, errA := filepath.Abs(a)
 	b, errB := filepath.Abs(b)
-	return errA == nil && errB == nil && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	if errA != nil || errB != nil {
+		return false
+	}
+	volA, volB := filepath.VolumeName(a), filepath.VolumeName(b)
+	if (len(volA) > 2 || len(volB) > 2) && !strings.EqualFold(volA, volB) {
+		return false
+	}
+	for a != b {
+		inA, errA := os.Stat(a)
+		inB, errB := os.Stat(b)
+		if errA == nil || errB == nil {
+			return errA == nil && errB == nil && os.SameFile(inA, inB)
+		}
+		upA, upB := filepath.Dir(a), filepath.Dir(b)
+		if upA == a || upB == b || !strings.EqualFold(filepath.Base(a), filepath.Base(b)) {
+			return strings.EqualFold(a, b)
+		}
+		a, b = upA, upB
+	}
+	return true
 }

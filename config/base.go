@@ -55,6 +55,8 @@ type Base struct {
 	Agent      *Agent // read through an agent on its server; nil: here
 
 	Instead string // the data base this one stands in for: the project has none
+	Skipped string // the folder of a base of that name in Home that is not the project's (apart)
+	NotOwn  error  // the refusal to take it without -b: by its name it is another project's
 }
 
 // Agent is the agent a base is reached through.
@@ -252,6 +254,9 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 			return nil, err
 		}
 		b.Instead = p.Data
+		if copied := filepath.Join(c.Home, p.Data); c.apart(p) && isFileBase(copied) {
+			b.Skipped = copied
+		}
 		return b, nil
 	}
 	switch {
@@ -309,10 +314,11 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 }
 
 // HasData reports whether the project has a data base besides its own: one
-// the configuration names or describes, there or not, or a file base in Home.
+// the configuration names or describes, there or not, or a file base in Home,
+// unless the project keeps its own base elsewhere.
 func (c *Config) HasData(p *Project) bool {
 	return p.dataSet || c.Bases[strings.ToLower(p.Data)] != nil ||
-		c.Home != "" && isFileBase(filepath.Join(c.Home, p.Data))
+		c.Home != "" && isFileBase(filepath.Join(c.Home, p.Data)) && !c.apart(p)
 }
 
 // NoBase is the error of a file base that is not there. When the project
@@ -413,6 +419,9 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 			name, name, env, c.where(), old)}
 	}
 	b.CheckModes = p.CheckModes
+	if !p.envBase() { // a person who names a base in .env means it, another's or not
+		b.NotOwn = c.notOwn(p, b)
+	}
 	return b, nil
 }
 
