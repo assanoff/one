@@ -82,7 +82,8 @@ func ObjectName(full string) string {
 	if !ok {
 		return full
 	}
-	plain := strings.NewReplacer("ё", "е", "Ё", "Е").Replace(kind)
+	// The letter yo, \u0451: the platform's own names have \u0435 instead.
+	plain := strings.NewReplacer("\u0451", "е", "\u0401", "Е").Replace(kind)
 	for _, k := range kindNames {
 		if strings.EqualFold(plain, k.name) || strings.EqualFold(plain, k.ru) {
 			return k.name + "." + rest

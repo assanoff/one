@@ -480,7 +480,7 @@ func TestTakeRefused(t *testing.T) {
 		{"a right on a missing object", "Role.Новая", func(t *testing.T, b *bench) {
 			b.source["Catalog.Цены"] = "p"
 			b.source["Role.Новая"] = rights("Catalog.Цены")
-		}, config.ErrRefused, "Catalog.Цены ← Role.Новая, права"},
+		}, config.ErrRefused, "Catalog.Цены: ссылка из Role.Новая, права"},
 		{"a right on a missing attribute", "Role.Новая", func(t *testing.T, b *bench) {
 			b.source["Role.Новая"] = rights("Catalog.Товары.Attribute.Новый")
 		}, config.ErrRefused, "Role.Новая: права на Catalog.Товары.Attribute.Новый"},

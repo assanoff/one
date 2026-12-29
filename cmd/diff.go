@@ -150,7 +150,7 @@ func (a *app) diffTwo(c *cobra.Command, sides []string, o diffOptions) error {
 		}
 	}
 	if o.db && bases[0].CF != "" && bases[1].CF != "" {
-		return wrongCall(c, "--db – для баз, а %s и %s – файлы .cf", sides[0], sides[1])
+		return wrongCall(c, "--db работает для баз, а %s и %s это файлы .cf", sides[0], sides[1])
 	}
 	p, err := a.designer(nil)
 	if err != nil {
@@ -229,12 +229,12 @@ func (a *app) diffWords(c *cobra.Command, d cfgDiff, twice int, own bool) {
 	}
 	switch {
 	case d.Same:
-		say(a, c, "отличий нет: %s → %s", first, second)
+		say(a, c, "отличий нет: %s и %s", first, second)
 		return
 	case len(d.Objects) == 0:
-		say(a, c, "%s → %s: объекты одинаковы, отличаются свойства самой конфигурации или порядок", first, second)
+		say(a, c, "%s и %s: объекты одинаковы, отличаются свойства самой конфигурации или порядок", first, second)
 	default:
-		say(a, c, "%s → %s: отличается объектов – %d", first, second, len(d.Objects))
+		say(a, c, "первая: %s; вторая: %s; отличается объектов: %d", first, second, len(d.Objects))
 	}
 	if twice > 0 {
 		say(a, c, "Под одним именем в них разные объекты (%d): %s", twice, anew)

@@ -24,8 +24,8 @@ import (
 // ProgID is the connector one talks to.
 const ProgID = "V83.COMConnector"
 
-// Init enters a single-threaded apartment. S_FALSE – COM was already
-// initialized on this thread – is no error, and still wants its
+// Init enters a single-threaded apartment. S_FALSE, COM was already
+// initialized on this thread, is no error, and still wants its
 // CoUninitialize.
 func Init() error {
 	err := ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED)
@@ -40,7 +40,7 @@ func Init() error {
 func Connector() (*ole.IDispatch, error) {
 	unk, err := oleutil.CreateObject(ProgID)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w – COM-коннектор не зарегистрирован? (one platform com)", ProgID, err)
+		return nil, fmt.Errorf("%s: %w; возможно, COM-коннектор не зарегистрирован, проверьте: one platform com", ProgID, err)
 	}
 	defer unk.Release()
 	d, err := unk.QueryInterface(ole.IID_IDispatch)

@@ -20,7 +20,7 @@ type QueryRequest struct {
 }
 
 // QueryResult is the outcome of one query: the columns in their order and
-// the rows, each a map of column → value. Truncated says there were more
+// the rows, each a map of values by column. Truncated says there were more
 // rows than the limit.
 type QueryResult struct {
 	Columns   []string         `json:"columns"`

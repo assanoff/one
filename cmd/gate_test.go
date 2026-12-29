@@ -221,7 +221,7 @@ func TestDiffAgent(t *testing.T) {
 		t.Errorf("left on the agent: %q", left)
 	}
 	code, out, _ = run(t, "status")
-	if code != ExitOK || !strings.Contains(out, "сверка – ") || strings.Contains(out, "новее") {
+	if code != ExitOK || !strings.Contains(out, "сверка: ") || strings.Contains(out, "новее") {
 		t.Errorf("status = %d\n%s", code, out)
 	}
 
@@ -556,7 +556,7 @@ func TestPushMergeRest(t *testing.T) {
 	}
 	for _, base := range []string{"shop-prod", "shop-test"} {
 		s.set(t, base, first)
-		if errOut := push(ExitOK, base, "--merge", "Catalog.Бренды"); !strings.Contains(errOut, "one не знает; доставка их принесёт: Catalogs/Бренды\n") {
+		if errOut := push(ExitOK, base, "--merge", "Catalog.Бренды"); !strings.Contains(errOut, "one не знает; доставка их принесет: Catalogs/Бренды\n") {
 			t.Errorf("the first push says:\n%s", errOut)
 		}
 		s.accept(t, base)
@@ -568,7 +568,7 @@ func TestPushMergeRest(t *testing.T) {
 		there["Configuration.xml"] = strings.Replace(there["Configuration.xml"], "<Catalog>Бренды</Catalog>", "", 1)
 		s.set(t, base, there)
 		push(ExitOK, base, "--merge", "Catalog.Проверки")
-		if errOut := push(ExitRefused, base, "--merge", "Catalog.Бренды"); !strings.Contains(errOut, "Catalogs/Бренды (1) – удалён на базе") {
+		if errOut := push(ExitRefused, base, "--merge", "Catalog.Бренды"); !strings.Contains(errOut, "Catalogs/Бренды (1): удален на базе") {
 			t.Errorf("a push of the deleted object says:\n%s", errOut)
 		}
 		push(ExitRefused, base)

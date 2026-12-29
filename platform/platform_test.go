@@ -125,13 +125,13 @@ func TestRunner(t *testing.T) {
 		t.Errorf("lines %q, hidden %d", res.Lines, res.Hidden)
 	}
 	if strings.Contains(out.String(), " p ") || !strings.Contains(out.String(), "Ошибка загрузки") ||
-		!strings.Contains(out.String(), "все – с -v") {
+		!strings.Contains(out.String(), "все покажет -v") {
 		t.Errorf("output:\n%s", out.String())
 	}
 	r.LogFileHint = true
 	out.Reset()
 	if res, _ = r.Designer(t.Context(), Conn{File: `C:\b`}, "load"); !strings.Contains(out.String(),
-		"все – с -v или в "+res.LogFile) {
+		"все покажет -v или в "+res.LogFile) {
 		t.Errorf("an agent's run points at -v:\n%s", out.String())
 	}
 	r.LogFileHint = false

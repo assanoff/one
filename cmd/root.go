@@ -256,8 +256,8 @@ func (a *app) load(c *cobra.Command) error {
 // the environment: a file that is not there is then a mistake.
 const fromEnv = "$ONE_CONFIG"
 
-// configPath is where the configuration file is – $ONE_CONFIG, else
-// $XDG_CONFIG_HOME/one/config.yaml, else ~/.config/one/config.yaml – and
+// configPath is where the configuration file is ($ONE_CONFIG, else
+// $XDG_CONFIG_HOME/one/config.yaml, else ~/.config/one/config.yaml) and
 // what says so.
 func configPath() (file, from string) {
 	if p := os.Getenv("ONE_CONFIG"); p != "" {

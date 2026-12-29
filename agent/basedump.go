@@ -52,7 +52,7 @@ func baseDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error 
 				"не закрылись:\n    %s", b.Name, s.leaveWait, strings.Join(append(sessions, conns...), "\n    "))
 		}
 		pause := min(leavePause, s.leaveWait)
-		say(op, "сеансов в базе нет, их соединения ещё закрываются – повтор через %s", pause)
+		say(op, "сеансов в базе нет, их соединения еще закрываются, повтор через %s", pause)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -104,7 +104,7 @@ func (s *Server) sessionsLeft(ctx context.Context, b *Base, said []string) []str
 }
 
 // holder is a line of a Designer's log that names who keeps the base:
-// «компьютер: srv1, сеанс : 1, начат: …, приложение: COM-соединение».
+// "компьютер: srv1, сеанс : 1, начат: ..., приложение: COM-соединение".
 var holder = regexp.MustCompile(`^компьютер: .*?, (сеанс|соединение) ?: \d+, .*`)
 
 // holders are the sessions, and the connections without one, that a log of

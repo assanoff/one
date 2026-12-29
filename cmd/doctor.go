@@ -106,7 +106,7 @@ func printFindings(c *cobra.Command, list []finding) error {
 	for _, f := range list {
 		line := names[f.Status] + "\t" + f.Check + "\t" + f.Found
 		if f.Fix != "" {
-			line += " → " + f.Fix
+			line += ". Что делать: " + f.Fix
 		}
 		_, _ = fmt.Fprintln(w, line)
 	}
@@ -128,7 +128,7 @@ func newDoctorCmd(a *app) *cobra.Command {
 0.
 
 Ничего не меняет, 1С не запускает и в базы не входит. В сеть обращается только к
-описанным агентам, ко всем сразу, до 5 с; сетевые каталоги (\\сервер\…) не
+описанным агентам, ко всем сразу, до 5 с; сетевые каталоги (\\сервер\...) не
 проверяет. Пароли и ключи не показывает. Сервер с агентом проверяет
 one agent doctor, на самом сервере.`,
 		Example: `  one doctor
@@ -164,7 +164,7 @@ func (a *app) checkSettings(d *checkup) {
 	file := a.cfg.File
 	switch {
 	case a.unread != nil:
-		d.fail(what, a.unread.Error(), "исправьте файл: образец – examples/config")
+		d.fail(what, a.unread.Error(), "исправьте файл, образец в examples/config")
 	case file == "":
 		d.warn(what, "файла нет: у пользователя нет домашнего каталога", "задайте файл: --config или $ONE_CONFIG")
 	case !fileflow.Exists(file) && a.from == fromEnv:
@@ -180,7 +180,7 @@ func (a *app) checkSettings(d *checkup) {
 	}
 }
 
-// remote reports whether path is on another machine by its look (\\server\…):
+// remote reports whether path is on another machine by its look (\\server\...):
 // doctor goes there no more than it goes into a base.
 func remote(path string) bool {
 	return strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//")
@@ -207,7 +207,7 @@ func (a *app) checkFolders(d *checkup) {
 		case err != nil:
 			d.ok(key, "не задан; команда, которой он нужен, скажет, как задать")
 		case remote(dir):
-			d.ok(key, shown+" – сетевой, не проверялся")
+			d.ok(key, shown+", сетевой, не проверялся")
 		case isDir(dir):
 			d.ok(key, shown)
 		case a.cfg.IsDefault(key):
@@ -224,7 +224,7 @@ func checkPlatform(d *checkup, want string) (p platform.Platform, ok bool) {
 	const what = "платформа"
 	p, err := platform.FindDesigner(want)
 	if err != nil {
-		d.fail(what, err.Error(), "поставьте платформу с Конфигуратором или исправьте platform; какие есть – one platform list")
+		d.fail(what, err.Error(), "поставьте платформу с Конфигуратором или исправьте platform; какие есть, покажет one platform list")
 		return p, false
 	}
 	why := "самая новая"
@@ -238,7 +238,7 @@ func checkPlatform(d *checkup, want string) (p platform.Platform, ok bool) {
 		}
 	}
 	if len(others) > 0 {
-		why += "; есть ещё " + strings.Join(others, ", ")
+		why += "; есть еще " + strings.Join(others, ", ")
 	}
 	d.ok(what, fmt.Sprintf("%s (%s), %s", p.Version, why, p.Designer()))
 	return p, true
@@ -248,7 +248,7 @@ func checkPlatform(d *checkup, want string) (p platform.Platform, ok bool) {
 // says that there is a base to be read through it.
 func checkConnector(d *checkup, p platform.Platform, needed bool) {
 	const what = "COM-коннектор"
-	fix := "one platform com – какие есть и как зарегистрировать"
+	fix := "one platform com покажет, какие есть и как зарегистрировать"
 	if dll := p.Exe("comcntr.dll"); dll != "" {
 		fix = `regsvr32 "` + dll + `" в PowerShell от имени администратора`
 	}
@@ -263,7 +263,7 @@ func checkConnector(d *checkup, p platform.Platform, needed bool) {
 		d.fail(what, "зарегистрирован, но файла нет: "+dll, fix)
 	case p.Version != "" && version != p.Version:
 		d.warn(what, version+", а платформа выбрана "+p.Version,
-			fix+"; для серверной базы нужна версия её сервера")
+			fix+"; для серверной базы нужна версия ее сервера")
 	default:
 		d.ok(what, version+", "+dll)
 	}
@@ -302,14 +302,14 @@ func (a *app) checkProjects(d *checkup) []*config.Project {
 			d.fail(what, "не сказано, где он", "задайте projects."+name+".dir или conf")
 			continue
 		case remote(p.Dir):
-			d.ok(what, p.Dir+" – сетевой, не проверялся")
+			d.ok(what, p.Dir+", сетевой, не проверялся")
 			continue
 		case !fileflow.Exists(filepath.Join(p.Dir, "Configuration.xml")):
 			d.fail(what, "нет выгрузки конфигурации (Configuration.xml) в "+p.Dir,
 				"исправьте projects."+name+".dir или разверните из прода: one init "+name)
 			continue
 		case !isThere(filepath.Join(p.Dir, ".git")): // a folder, or a file in a worktree
-			d.fail(what, p.Dir+" – не репозиторий git", `git -C "`+p.Dir+`" init`)
+			d.fail(what, "не репозиторий git: "+p.Dir, `git -C "`+p.Dir+`" init`)
 		case p.EnvErr != nil:
 			d.fail(what, "не читается .env: "+p.EnvErr.Error(), "исправьте права или сам файл")
 		default:
@@ -367,7 +367,7 @@ func (a *app) checkBase(d *checkup, b *config.Base, replies map[string]*agentRep
 	where := b.Connection()
 	switch {
 	case remote(b.File) || remote(b.CF):
-		where += " – сетевой каталог, не проверялся"
+		where += ", сетевой каталог, не проверялся"
 	case b.CF != "":
 		if !fileflow.Exists(b.CF) {
 			d.fail(what, "нет файла "+b.CF, "исправьте cf")
@@ -379,10 +379,10 @@ func (a *app) checkBase(d *checkup, b *config.Base, replies map[string]*agentRep
 		}
 		d.fail(what, "нет файловой базы "+b.File+" ("+b.Source+")", fix)
 	case b.Unstated() != nil:
-		d.warn(what, "серверная, а роль не указана: может быть рабочей, и one её не меняет",
+		d.warn(what, "серверная, а роль не указана: может быть рабочей, и one ее не меняет",
 			"добавьте role: prod, data, dev или scratch")
 	case b.Server != "":
-		where += " – на сервере, doctor к ней не подключается"
+		where += ", на сервере, doctor к ней не подключается"
 	}
 	if _, err := b.Password.Value(); err != nil {
 		d.fail(what, err.Error(), "задайте пароль там, где он назван, или исправьте password")
@@ -406,10 +406,10 @@ func checkRemoteBase(d *checkup, b *config.Base, r *agentReply) {
 	what, ag := "база "+b.Name, b.Agent.Name
 	switch {
 	case r == nil || !r.asked:
-		d.warn(what, "не проверена: агент "+ag+" не ответил или не принял ключ", "сначала – агент "+ag)
+		d.warn(what, "не проверена: агент "+ag+" не ответил или не принял ключ", "сначала исправьте агента "+ag)
 	case !slices.ContainsFunc(r.bases, func(n string) bool { return strings.EqualFold(n, b.Name) }):
-		d.fail(what, "агент "+ag+" её не отдаёт: её нет в agent.yaml на сервере или у ключа нет на неё права",
-			"какие есть – one ls --agent "+ag)
+		d.fail(what, "агент "+ag+" ее не отдает: ее нет в agent.yaml на сервере или у ключа нет на нее права",
+			"какие есть, покажет one ls --agent "+ag)
 	default:
 		d.ok(what, string(b.Role)+", через агента "+ag)
 	}
@@ -447,20 +447,20 @@ func (r *agentReply) ask(ctx context.Context, name string, s *config.AgentSpec) 
 	h, err := agent.Healthz(ctx, s.URL, nil)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		r.fail(what, fmt.Sprintf("%s не ответил за %s", s.URL, agentLimit), "сеть, VPN, порт в брандмауэре; на сервере – one agent doctor")
+		r.fail(what, fmt.Sprintf("%s не ответил за %s", s.URL, agentLimit), "проверьте сеть, VPN, порт в брандмауэре, а на сервере запустите one agent doctor")
 		return
 	case err != nil:
-		r.fail(what, "не отвечает: "+err.Error(), "работает ли он и открыт ли порт: на сервере – one agent doctor")
+		r.fail(what, "не отвечает: "+err.Error(), "проверьте на сервере, работает ли он и открыт ли порт: one agent doctor")
 		return
 	case !agent.SameFingerprint(s.Fingerprint, h.Fingerprint):
 		r.fail(what, s.URL+": сертификат не тот, его отпечаток "+h.Fingerprint+"; ключ не послан",
-			"сверьте с one agent status на сервере; сертификат сменили – one agent trust "+name+" "+s.URL)
+			"сверьте с one agent status на сервере; если сертификат сменили, выполните one agent trust "+name+" "+s.URL)
 		return
 	case h.Status == http.StatusForbidden:
 		r.fail(what, s.URL+" отвечает, но адрес этой машины не в его allow-from", "добавьте сеть в agent.yaml на сервере")
 		return
 	case h.Status != http.StatusOK:
-		r.fail(what, fmt.Sprintf("%s: /healthz ответил %d", s.URL, h.Status), "на сервере – one agent doctor")
+		r.fail(what, fmt.Sprintf("%s: /healthz ответил %d", s.URL, h.Status), "запустите на сервере one agent doctor")
 		return
 	case h.Version != version():
 		r.warn(what, s.URL+", отпечаток тот; версия "+h.Version+", а one здесь "+version(),
@@ -481,7 +481,7 @@ func (r *agentReply) checkKey(ctx context.Context, name string, s *config.AgentS
 	info, err := cl.Info(ctx)
 	switch {
 	case errors.Is(err, config.ErrRefused):
-		r.fail(what, err.Error(), "новый ключ выдаёт one agent user rotate <имя> на сервере")
+		r.fail(what, err.Error(), "новый ключ выдает one agent user rotate <имя> на сервере")
 		return
 	case err != nil:
 		r.fail(what, "не проверен: "+err.Error(), "")
@@ -496,7 +496,7 @@ func (r *agentReply) checkKey(ctx context.Context, name string, s *config.AgentS
 	if e := info.Me.Expires; e != nil {
 		found += ", до " + e.Local().Format("02.01.2006")
 		if time.Until(*e) < soon {
-			r.warn(what, found, "новый ключ выдаёт one agent user rotate "+info.Me.Name+" на сервере")
+			r.warn(what, found, "новый ключ выдает one agent user rotate "+info.Me.Name+" на сервере")
 			return
 		}
 	}

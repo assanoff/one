@@ -86,7 +86,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 			for _, f := range []string{agent.ConfigFile, agent.CertFile} {
 				if fileflow.Exists(filepath.Join(dir, filepath.FromSlash(f))) {
 					return config.Refused("агент в %s уже настроен (%s): правьте agent.yaml; "+
-						"отпечаток – one agent status", dir, f)
+						"отпечаток покажет one agent status", dir, f)
 				}
 			}
 			if a.preview {
@@ -274,10 +274,10 @@ func (w *window) ready(cfg *agent.Config, addr string) {
 		bases = append(bases, n)
 	}
 	if len(bases) == 0 {
-		bases = []string{"нет – опишите их в " + agent.ConfigFile}
+		bases = []string{"нет, опишите их в " + agent.ConfigFile}
 	}
 	_, _ = fmt.Fprintf(w, "one agent %s\nадрес      %s\nотпечаток  %s\nкаталог    %s\nбазы       %s\n"+
-		"Ctrl+C – остановить\n\n", version(), windowAddr(addr), fp, cfg.Dir, strings.Join(bases, ", "))
+		"остановить: Ctrl+C\n\n", version(), windowAddr(addr), fp, cfg.Dir, strings.Join(bases, ", "))
 }
 
 // windowAddr is the address of the agent for those who call it; one that
@@ -328,7 +328,7 @@ func (w *window) stopping(ctx context.Context, under []agent.Op) <-chan struct{}
 		close(now)
 		return now
 	}
-	_, _ = fmt.Fprintf(w, "останавливаюсь, жду конца: %s. Ctrl+C ещё раз – прервать\n", list)
+	_, _ = fmt.Fprintf(w, "останавливаюсь, жду конца: %s. Прервать: Ctrl+C еще раз\n", list)
 	again := make(chan os.Signal, 1)
 	signal.Notify(again, os.Interrupt, syscall.SIGTERM)
 	go func() {
@@ -509,7 +509,7 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 	t := columns(w)
 	row := func(k, v string) { _, _ = fmt.Fprintf(t, "%s\t%s\n", k, v) }
 	row("каталог", st.Dir)
-	row("слушает", st.Listen+" – "+st.Answers)
+	row("слушает", st.Listen+", "+st.Answers)
 	row("служба", st.Service)
 	row("отпечаток", st.Fingerprint)
 	row("базы", strconv.Itoa(len(st.Bases))+": "+strings.Join(st.Bases, ", "))
@@ -520,7 +520,7 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 	}
 	row("файлы", fmt.Sprintf("%d, %s, %s", st.Files.Count, st.Files.Text, keep))
 	if s := st.State; s != nil && !st.Running {
-		row("процесс", fmt.Sprintf("не работает; последний – %d, состояние от %s", s.PID,
+		row("процесс", fmt.Sprintf("не работает; последний был %d, состояние от %s", s.PID,
 			s.Updated.Local().Format("02.01 15:04:05")))
 	}
 	if s := st.State; s != nil && st.Running {
@@ -533,7 +533,7 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 				state = "открыто"
 			}
 			if cs.Busy {
-				state = "запрос идёт"
+				state = "запрос идет"
 			}
 			row("  "+n, fmt.Sprintf("%s, вызовов %d", state, cs.Calls))
 		}
@@ -579,7 +579,7 @@ func (a *app) printKey(c *cobra.Command, name, key string) error {
 	if a.json {
 		return printJSON(c, map[string]string{"name": name, "key": key})
 	}
-	say(a, c, "ключ %s – показан один раз: сразу в менеджер паролей, не в чаты и письма", name)
+	say(a, c, "ключ %s показан один раз: сохраните его в менеджер паролей, не в чаты и письма", name)
 	_, err := fmt.Fprintln(c.OutOrStdout(), key)
 	return err
 }
@@ -687,7 +687,7 @@ func newAgentUserListCmd(a *app) *cobra.Command {
 				case u.Revoked != nil:
 					r.State = "отозван"
 				case u.Expires != nil && !now.Before(*u.Expires):
-					r.State = "истёк"
+					r.State = "истек"
 				}
 				rows = append(rows, r)
 			}
@@ -697,7 +697,7 @@ func newAgentUserListCmd(a *app) *cobra.Command {
 			t := columns(c.OutOrStdout())
 			_, _ = fmt.Fprintln(t, "ИМЯ\tПРАВА\tБАЗЫ\tСОСТОЯНИЕ\tСРОК\tПОСЛЕДНИЙ ВЫЗОВ")
 			for _, r := range rows {
-				exp, last := "–", "–"
+				exp, last := "-", "-"
 				if r.Expires != nil {
 					exp = r.Expires.Local().Format("2006-01-02")
 				}

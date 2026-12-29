@@ -28,7 +28,7 @@ const (
 
 // Problem is one line of the platform's check of a base.
 type Problem struct {
-	Where string `json:"where"` // Документ.Заказ.Реквизит.Склад Заказ 000000001 от …
+	Where string `json:"where"` // Документ.Заказ.Реквизит.Склад Заказ 000000001 от ...
 	What  string `json:"what"`  // what is wrong and, after a repair, what was done
 }
 
@@ -36,7 +36,7 @@ func (p Problem) String() string {
 	if p.What == "" {
 		return p.Where
 	}
-	return p.Where + " – " + p.What
+	return p.Where + ": " + p.What
 }
 
 // Check tests the logical and the referential integrity of the base conn
@@ -75,7 +75,7 @@ func checkAndRepair(ctx context.Context, r *platform.Runner, conn platform.Conn,
 		}
 		r.PrintLog(res)
 		if conn.File != "" && damaged(res.Log) {
-			err = fmt.Errorf("повреждён сам файл базы, такое эта проверка не исправляет: на копии файла – "+
+			err = fmt.Errorf("поврежден сам файл базы, такое эта проверка не исправляет: запустите на копии файла "+
 				"chdbfl.exe из каталога платформы, или прежняя копия базы: %w", err)
 		}
 		return nil, err
@@ -100,7 +100,7 @@ func damaged(log string) bool {
 // The log of a check:
 //
 //	Тестирование начато
-//	Проверка логической целостности. Документ.Заказ.Реквизит.Склад Заказ 1 от …
+//	Проверка логической целостности. Документ.Заказ.Реквизит.Склад Заказ 1 от ...
 //		Объект, на который ссылается значение, отсутствует. Ссылка очищена.
 //	Тестирование закончено
 const (
@@ -160,7 +160,7 @@ func copyData(dir, dst string) error {
 	defer release()
 	got, err := fileflow.Copy(src, dst)
 	if err != nil {
-		return fmt.Errorf("копия %s → %s: %w", src, dst, err)
+		return fmt.Errorf("копия %s в %s: %w", src, dst, err)
 	}
 	if got != dst {
 		// fileflow picks another name when the file is there: someone made

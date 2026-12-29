@@ -439,7 +439,8 @@ func (s *Server) uiDescribe(w http.ResponseWriter, r *http.Request, u *User, p p
 	s.render(w, "describe", map[string]any{"Base": c.base, "Object": o, "Page": p})
 }
 
-// shellQuote quotes for a POSIX shell: in single quotes, ' as '\”.
+// shellQuote quotes for a POSIX shell: in single quotes, a quote inside
+// closes them, is escaped by a backslash and opens them again.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

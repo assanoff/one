@@ -205,18 +205,18 @@ func TestUIOps(t *testing.T) {
 		has, lack []string
 	}{
 		{"cfg.compare", StateQueued, "", nil, []string{"в очереди", "Прервать"}, []string{"diff"}},
-		{"cfg.compare", StateRunning, "", nil, []string{"идёт", "Прервать"}, nil},
+		{"cfg.compare", StateRunning, "", nil, []string{"идет", "Прервать"}, nil},
 		{
 			"cfg.compare", StateDone, "", differ,
 			[]string{
 				"выполнена", "Что изменит F7", `class="d0 changed"`,
-				`class="d1 gone"><span class="sign">−</span><span class="text">Справочник.Склады`,
+				`class="d1 gone"><span class="sign">-</span><span class="text">Справочник.Склады`,
 				`class="d1 new"><span class="sign">+</span><span class="text">Справочник.Поставщики`,
 			},
 			[]string{"Прервать", "-->"},
 		},
 		{"cfg.compare", StateDone, "", &platform.Comparison{First: "db", Second: "main", Same: true}, []string{"Отличий нет"}, nil},
-		{"cfg.rollback", StateDone, "", &RollbackResult{Lost: differ}, []string{`gone"><span class="sign">−</span><span class="text">Справочник.Поставщики`}, nil},
+		{"cfg.rollback", StateDone, "", &RollbackResult{Lost: differ}, []string{`gone"><span class="sign">-</span><span class="text">Справочник.Поставщики`}, nil},
 		{"push", StateDone, "", &PushResult{Pending: differ}, []string{"Что изменит F7", "примет F7 в Конфигураторе"}, nil},
 		{
 			"push", StateFailed, refused, &PushResult{Unaccepted: differ},

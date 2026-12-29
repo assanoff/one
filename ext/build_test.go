@@ -17,7 +17,7 @@ import (
 const head = `<?xml version="1.0" encoding="UTF-8"?>` + "\r\n" +
 	`<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20">` + "\r\n"
 
-// files writes name → content under dir, each with a BOM, as the Designer.
+// files writes the contents by name under dir, each with a BOM, as the Designer.
 func files(t *testing.T, dir string, fs map[string]string) {
 	t.Helper()
 	for name, text := range fs {
@@ -65,9 +65,9 @@ func extension(t *testing.T) string {
 		"CommonModules/api_Сервер/Ext/Module.bsl": "Функция ОбработатьЗапрос(Тело) Экспорт\r\n" +
 			"\tВозврат Тело;\r\nКонецФункции\r\n",
 		"HTTPServices/api_Сервис.xml": obj("HTTPService", "e5", "api_Сервис", ""),
-		"HTTPServices/api_Сервис/Ext/Module.bsl": "// Разбор – в общем модуле api_Сервер.\r\n" +
+		"HTTPServices/api_Сервис/Ext/Module.bsl": "// Разбор: в общем модуле api_Сервер.\r\n" +
 			"Функция ОбработатьPOST(Запрос)\r\n\tВозврат api_Сервер.ОбработатьЗапрос(Запрос);\r\nКонецФункции\r\n" +
-			"Функция ДоступРазрешен()\r\n\tРазрешённыеПользователи = \"\";\r\n\tРазрешённыеРоли = \"\";\r\n" +
+			"Функция ДоступРазрешен()\r\n\t" + usersVar + " = \"\";\r\n\t" + rolesVar + " = \"\";\r\n" +
 			"КонецФункции\r\n",
 	})
 	return dir
@@ -204,9 +204,9 @@ func TestBuildLegacy(t *testing.T) {
 	}
 	svc := readOut(t, out, "HTTPServices/api_Сервис/Ext/Module.bsl")
 	for _, want := range []string{
-		"Возврат ОбработатьЗапрос(Запрос);", "// Разбор – ниже в этом же модуле.",
-		"Функция ОбработатьЗапрос(Тело)\r\n", `РазрешённыеПользователи = "api,a""b";`,
-		`РазрешённыеРоли = "Бухгалтер";`,
+		"Возврат ОбработатьЗапрос(Запрос);", "// Разбор: ниже в этом же модуле.",
+		"Функция ОбработатьЗапрос(Тело)\r\n", usersVar + ` = "api,a""b";`,
+		rolesVar + ` = "Бухгалтер";`,
 	} {
 		if !strings.Contains(svc, want) {
 			t.Errorf("service module has no %q:\n%s", want, svc)

@@ -24,7 +24,7 @@ func newCfgMergeCmd(a *app) *cobra.Command {
 	var take []string
 	var o project.TakeOptions
 	c := &cobra.Command{
-		Use:   "merge <источник> --take <объект>[,<объект>…]",
+		Use:   "merge <источник> --take <объект>[,<объект>...]",
 		Short: "Перенос объектов из другой конфигурации в X-one и проект",
 		Long: `Берет названные объекты целиком из другой конфигурации в основную конфигурацию
 X-one и в файлы проекта. Источник: файл .cf или база, как в one cfg diff.
@@ -84,12 +84,12 @@ func objectNames(c *cobra.Command, list []string) ([]string, error) {
 			return nil, wrongCall(c, "--take %s: нужно полное имя объекта, например Catalog.Товары", n)
 		}
 		if strings.Contains(name, ".") {
-			return nil, wrongCall(c, "--take %s: объект берётся целиком, например %s", n,
+			return nil, wrongCall(c, "--take %s: объект берется целиком, например %s", n,
 				kind+"."+name[:strings.Index(name, ".")])
 		}
 	}
 	if len(names) == 0 {
-		return nil, wrongCall(c, "нужно указать, что взять: --take <объект>; какие объекты отличаются – "+
+		return nil, wrongCall(c, "нужно указать, что взять: --take <объект>; какие объекты отличаются, покажет "+
 			"one cfg diff <база> <источник> --objects")
 	}
 	return names, nil
@@ -157,7 +157,7 @@ func (a *app) mergeInto(c *cobra.Command, base string) (*project.Project, error)
 		}
 	}
 	if b.Agent != nil {
-		return nil, config.Refused("%s – база через агента %s, в неё объекты доставляет one push --merge: "+
+		return nil, config.Refused("база %s доступна через агента %s, в нее объекты доставляет one push --merge: "+
 			"из коммита проекта, с прежней конфигурацией в .cf", b.Name, b.Agent.Name)
 	}
 	if err := b.Writable(false); err != nil {
@@ -170,7 +170,7 @@ func (a *app) mergeInto(c *cobra.Command, base string) (*project.Project, error)
 		return a.newProject(c, b, cp.Dir, filepath.Base(cp.Dir))
 	}
 	if other := a.projectOf(b); other != nil {
-		return nil, config.Refused("%s – база проекта %s, вместе с ней меняются его файлы: one -C %s cfg merge …",
+		return nil, config.Refused("%s: база проекта %s, вместе с ней меняются его файлы, вызывайте one -C %s cfg merge ...",
 			b.Name, other.Name, other.Dir)
 	}
 	return a.baseProject(c, b)
@@ -223,10 +223,10 @@ func (a *app) mergeWords(c *cobra.Command, p *project.Project, t *project.Taken)
 		return strings.HasPrefix(o, "Role.") || strings.HasPrefix(o, "Subsystem.")
 	})
 	if len(named) > 0 {
-		say(a, c, "Новые объекты: %s. В прежние роли и подсистемы они не вошли – права и место в командном "+
+		say(a, c, "Новые объекты: %s. В прежние роли и подсистемы они не вошли: права и место в командном "+
 			"интерфейсе добавьте сами", strings.Join(named, ", "))
 		if len(t.Open) > 0 {
-			say(a, c, "Права на новые объекты сами даёт роль: %s", strings.Join(t.Open, ", "))
+			say(a, c, "Права на новые объекты сами дает роль: %s", strings.Join(t.Open, ", "))
 		}
 	}
 	if t.Plan {
@@ -236,7 +236,7 @@ func (a *app) mergeWords(c *cobra.Command, p *project.Project, t *project.Taken)
 	say(a, c, "Взято в %s из %s: %s", t.Base, t.Source, strings.Join(t.Objects, ", "))
 	next := "Дальше: one cfg check"
 	if p.Root != "" {
-		say(a, c, "Изменено файлов проекта: %d, что взято – git status и git diff", len(t.Files))
+		say(a, c, "Изменено файлов проекта: %d, что взято, покажут git status и git diff", len(t.Files))
 		next += ", коммит, one release"
 		if !t.Updated {
 			next += "; конфигурация базы данных не обновлялась: one deploy --update-db"

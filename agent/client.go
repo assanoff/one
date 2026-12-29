@@ -49,7 +49,7 @@ func NewClient(name, url, fingerprint, key string) *Client {
 
 // Health is what an agent says of itself without a key.
 type Health struct {
-	Status      int    // of the answer: 200; 403 – the caller is not in allow-from
+	Status      int    // of the answer: 200; 403 if the caller is not in allow-from
 	Version     string // "" unless 200
 	Fingerprint string // of the certificate it showed
 }
@@ -261,7 +261,7 @@ func (b *RemoteBase) Describe(ctx context.Context, name string) (*data.MetaObjec
 
 // Write is refused: through the agent one only reads.
 func (b *RemoteBase) Write(context.Context, data.WriteRequest) (*data.WriteResult, error) {
-	return nil, config.Refused("база %s – через агента %s: только чтение", b.name, b.c.name)
+	return nil, config.Refused("база %s через агента %s доступна только для чтения", b.name, b.c.name)
 }
 
 // Sessions are the cluster's sessions in base; in every server base of the
@@ -295,7 +295,7 @@ func (c *Client) Start(ctx context.Context, req OpRequest) (*Op, error) {
 	var out Op
 	err := c.call(ctx, http.MethodPost, "/v1/ops", req, &out)
 	if req.Verbose && err != nil && strings.Contains(err.Error(), `unknown field "verbose"`) {
-		return nil, config.Refused("агент %s ещё не умеет -v: one на сервере старше, чем здесь – "+
+		return nil, config.Refused("агент %s еще не умеет -v, one на сервере старше, чем здесь: "+
 			"обновите его там или повторите без -v", c.name)
 	}
 	return &out, err

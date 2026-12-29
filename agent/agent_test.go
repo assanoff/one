@@ -81,7 +81,7 @@ func newTestAgent(t *testing.T) *testAgent {
 	return ta
 }
 
-// do sends a request as user ("" – no key) and decodes a JSON error's code.
+// do sends a request as user ("" for no key) and decodes a JSON error's code.
 func (ta *testAgent) do(t *testing.T, user, method, target, body string) (int, string, *httptest.ResponseRecorder) {
 	t.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
@@ -128,7 +128,7 @@ func TestLoadConfig(t *testing.T) {
 		{"listen: :1\n", "allow-from"},
 		{"allow-from: [10.0.0.0/8]\nbases: {x: {ref: a, file: b}}\n", "file и ref"},
 		{"allow-from: [10.0.0.0/8]\nbases: {x: {role: dev}}\n", "нужен ref"},
-		{"allow-from: [10.0.0.0/8]\nbases: {x: {ref: a, data: {password: secret}}}\n", "только ссылка"},
+		{"allow-from: [10.0.0.0/8]\nbases: {x: {ref: a, data: {password: secret}}}\n", "только ссылкой"},
 		{"allow-from: [10.0.0.0/8]\nlimits: {connections: 2}\n", "connections"},
 		{"allow-from: [nonsense]\n", "allow-from"},
 		{"allow-from: [10.0.0.0/8]\nbogus: 1\n", "bogus"},
@@ -1127,7 +1127,7 @@ func (ta *testAgent) busy(t *testing.T, name string) func() bool {
 
 func TestHold(t *testing.T) {
 	ta := newTestAgent(t)
-	release, err := ta.s.pool.hold(t.Context(), "shop-one", "идёт операция push op_X")
+	release, err := ta.s.pool.hold(t.Context(), "shop-one", "идет операция push op_X")
 	if err != nil {
 		t.Fatal(err)
 	}

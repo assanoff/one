@@ -46,7 +46,7 @@ func TestWrongCall(t *testing.T) {
 		{"pull shop crm --all", "--all и имена проектов (shop, crm) вместе нельзя"},
 		{"diff shop --all", "--all и имена проектов (shop) вместе нельзя"},
 		{"diff --apply", "нет флага --apply\n"},
-		{"pull --apply shop", "--apply не нужен: one pull переносит правки прода; только сверить – one diff\n" +
+		{"pull --apply shop", "--apply не нужен: one pull переносит правки прода; только сверить: one diff\n" +
 			"вызов: one pull [--all | <проект>...]\n"},
 		{"cfg compare", "нет команды one cfg compare, вместо нее one cfg diff\nсправка: one cfg -h\n"},
 		{"cfg compare -b shop-one --with main --json=false", "вместо нее one cfg diff\n"},
@@ -175,19 +175,12 @@ func TestArgsChecked(t *testing.T) {
 	walk(NewRootCmd())
 }
 
-// TestHelpStyle holds the help of every command to one style: no dashes, no
-// ё, no «» in anything it prints, no hyphen in the place of a dash; Short is
-// a phrase without a dot at the end that fits in its line of the list, and
-// there are no arrows in it and in the examples.
+// TestHelpStyle holds the help of every command to one style: no hyphen in
+// the place of a dash; Short is a phrase without a dot at the end that fits
+// in its line of the list. The characters are the matter of
+// TestKeyboardOnly.
 func TestHelpStyle(t *testing.T) {
 	const longest = 70
-	clean := func(where, text, forbidden string) {
-		for line := range strings.Lines(text) {
-			if strings.ContainsAny(line, forbidden) {
-				t.Errorf("%s: %q has one of %s", where, line, forbidden)
-			}
-		}
-	}
 	noHyphen := func(where, text string) {
 		for _, h := range []string{" - ", " -- "} {
 			if strings.Contains(text, h) {
@@ -198,15 +191,9 @@ func TestHelpStyle(t *testing.T) {
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		path := c.CommandPath()
-		// The texts first, to name the one that is wrong; then all that -h
-		// prints: the template, the titles of the groups, the global flags.
-		clean(path+" Short", c.Short, "—–ёЁ«»→↔")
-		clean(path+" Example", c.Example, "—–ёЁ«»→↔")
-		clean(path+" -h", c.Long+"\n"+c.UsageString(), "—–ёЁ«»")
 		noHyphen(path+" Short", c.Short)
 		noHyphen(path+" Long", c.Long)
 		c.LocalFlags().VisitAll(func(f *pflag.Flag) {
-			clean(path+" --"+f.Name, f.Usage, "—–ёЁ«»→↔")
 			noHyphen(path+" --"+f.Name, f.Usage)
 		})
 		if n := utf8.RuneCountInString(c.Short); n == 0 || n > longest {

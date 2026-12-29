@@ -18,7 +18,7 @@ var secrets = []struct {
 	re   *regexp.Regexp
 	with string
 }{
-	// Pwd="…" of a connection string; quotes in a value are doubled, and in
+	// Pwd="..." of a connection string; quotes in a value are doubled, and in
 	// a text quoted once more they have backslashes.
 	{regexp.MustCompile(`(?i)(Pwd\s*=\s*)("(?:[^"]|"")*"|\\"(?:[^"\\]|\\[^"]|\\"\\")*\\"|[^;\r\n]*)`), `${1}"` + hidden + `"`},
 	// /P password and /UCcode of a command line of 1cv8.

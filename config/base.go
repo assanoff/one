@@ -81,11 +81,11 @@ func (b *Base) Connection() string {
 func (b *Base) Writable(allowProd bool) error {
 	switch {
 	case b.Agent != nil:
-		return Refused("%s – база через агента %s: эта команда через агента не работает", b.Name, b.Agent.Name)
+		return Refused("база %s доступна через агента %s: эта команда через агента не работает", b.Name, b.Agent.Name)
 	case b.CF != "":
-		return Refused("%s – файл .cf, а не база, в него ничего не загружается", b.Name)
+		return Refused("%s это файл .cf, а не база, в него ничего не загружается", b.Name)
 	case b.Role == RoleProd && !allowProd:
-		return Refused("%s – рабочая база (role: prod), а команда её изменит", b.Name)
+		return Refused("база %s рабочая (role: prod), а команда ее изменит", b.Name)
 	}
 	return b.Unstated()
 }
@@ -96,8 +96,8 @@ func (b *Base) Unstated() error {
 	if b.Server == "" || b.Role != "" {
 		return nil
 	}
-	return Refused("%s – серверная база, а её роль не указана (может быть рабочей): "+
-		"опишите её в файле настроек с role: data, dev или scratch", b.Name)
+	return Refused("база %s серверная, а ее роль не указана (может быть рабочей): "+
+		"опишите ее в файле настроек с role: data, dev или scratch", b.Name)
 }
 
 // Secret is a password by reference: env:NAME, file:PATH, or a value read
@@ -147,8 +147,8 @@ func (s Secret) Value() (string, error) {
 // or UTF-16 with one (> and Out-File of PowerShell 5.1), a line end and
 // spaces after it. An empty file is an error, not a login without a
 // password; so is text that is not UTF-8 (Set-Content without -Encoding
-// writes the ANSI code page), which 1C would only answer «не
-// идентифицирован» to.
+// writes the ANSI code page), which 1C would only answer "не
+// идентифицирован" to.
 func fileSecret(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -175,8 +175,8 @@ func fileSecret(path string) (string, error) {
 		s = string(data)
 	}
 	if !utf8.ValidString(s) {
-		return "", fmt.Errorf("пароль: файл %s не в UTF-8 – сохраните его в UTF-8 "+
-			"(Блокнот: «Сохранить как», UTF-8; PowerShell: Set-Content -Encoding utf8)", path)
+		return "", fmt.Errorf("пароль: файл %s не в UTF-8, сохраните его в UTF-8 "+
+			"(Блокнот: Сохранить как, UTF-8; PowerShell: Set-Content -Encoding utf8)", path)
 	}
 	s = strings.TrimRight(s, " \t\r\n")
 	if s == "" {
@@ -241,7 +241,7 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 			return nil, err
 		}
 		if p == nil {
-			return nil, NotFound("база не указана, а текущий каталог не в проекте – " +
+			return nil, NotFound("база не указана, а текущий каталог не в проекте: " +
 				"укажите -b <база> или перейдите в каталог проекта (git с XML-выгрузкой конфигурации)")
 		}
 		if kind != KindData || c.HasData(p) {
@@ -322,7 +322,7 @@ func (c *Config) NoBase(b *Base) error {
 	if old := c.oldDev(b); old != "" {
 		return NotFound("нет файловой базы %s (%s); %s", b.File, b.Source, old)
 	}
-	return NotFound("нет файловой базы %s (%s): проверьте имя – one base list", b.File, b.Source)
+	return NotFound("нет файловой базы %s (%s): проверьте имя в one base list", b.File, b.Source)
 }
 
 // oldDev is what to do with the base X-dev when b is the X-one the
@@ -335,13 +335,13 @@ func (c *Config) oldDev(b *Base) string {
 		return ""
 	}
 	old := proj + "-dev"
-	name := fmt.Sprintf("или назовите её в %s: projects.%s.dev: %s", c.where(), proj, old)
+	name := fmt.Sprintf("или назовите ее в %s: projects.%s.dev: %s", c.where(), proj, old)
 	if c.Bases[strings.ToLower(old)] != nil {
-		return fmt.Sprintf("есть %s, описанная в настройках, – так база проекта называлась раньше: "+
+		return fmt.Sprintf("есть %s, описанная в настройках, так раньше называлась база проекта: "+
 			"переименуйте bases.%s в bases.%s %s", old, old, byRule, name)
 	}
 	if c.Home != "" && isFileBase(filepath.Join(c.Home, old)) {
-		return fmt.Sprintf("есть %s – так база проекта называлась раньше: "+
+		return fmt.Sprintf("есть %s, так раньше называлась база проекта: "+
 			"переименуйте каталог в %s %s", filepath.Join(c.Home, old), byRule, name)
 	}
 	return ""
@@ -364,7 +364,7 @@ func (c *Config) copyOf(src, dir string, kind Kind) (*Base, error) {
 	}
 	return &Base{
 		Name: filepath.Base(abs), File: abs, User: from.User, Password: from.Password,
-		Platform: from.Platform, Source: "каталог файловой базы, учётная запись " + from.Name,
+		Platform: from.Platform, Source: "каталог файловой базы, учетная запись " + from.Name,
 	}, nil
 }
 
@@ -388,7 +388,7 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 		return b, nil
 	}
 	if kind == KindProd {
-		return nil, NotFound("база %s не описана в %s – рабочие базы задаются только явно",
+		return nil, NotFound("база %s не описана в %s: рабочие базы задаются только явно",
 			name, c.where())
 	}
 	b := &Base{Name: name, Project: p.Name, Role: RoleData}
@@ -408,7 +408,7 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 		if old != "" {
 			old = "; " + old
 		}
-		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов) – "+
+		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов): "+
 			"укажите -b <база>, опишите %s в bases%s или задайте home: ONE_HOME или home в %s%s",
 			name, name, env, c.where(), old)}
 	}
@@ -438,7 +438,7 @@ func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
 	if s.Agent != "" {
 		a := c.Agents[s.Agent]
 		if a == nil {
-			return nil, NotFound("база %s: агент %s не описан в agents – one agent trust %s https://сервер:3230",
+			return nil, NotFound("база %s: агент %s не описан в agents: one agent trust %s https://сервер:3230",
 				name, s.Agent, s.Agent)
 		}
 		b.Agent = &Agent{Name: s.Agent, URL: a.URL, Fingerprint: a.Fingerprint, Key: SecretRef(a.Key)}

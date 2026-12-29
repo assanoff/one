@@ -28,7 +28,7 @@ type Report struct {
 	Project    string    `json:"project"`
 	CF         string    `json:"cf"`
 	CFDate     string    `json:"cf_date"`
-	Agent      string    `json:"agent,omitempty"` // the agent that dumped the .cf from the base; "" – a file
+	Agent      string    `json:"agent,omitempty"` // the agent that dumped the .cf from the base; "" for a file
 	Checked    time.Time `json:"checked_at"`
 	Base       string    `json:"base"`         // the commit closest to prod: "<hash> <date> <subject>"
 	BaseIsHead bool      `json:"base_is_head"` // nothing of ours waits for a release
@@ -105,7 +105,7 @@ func Pull(ctx context.Context, j *Job, apply bool) (*Report, error) {
 		return nil, err
 	}
 	if p.Preview && !reused {
-		p.Say("Отчёта в предпросмотре нет: его даёт выгрузка .cf, она не выполнялась")
+		p.Say("Отчета в предпросмотре нет: его дает выгрузка .cf, она не выполнялась")
 		if apply {
 			p.Say("Затем правки прода переносятся в рабочее дерево и %s, без коммита; какие, скажет one diff", p.Base.Name)
 		}
@@ -545,7 +545,7 @@ func LastReport(root string) (*Report, error) {
 func (j *Job) apply(ctx context.Context, r *Report) error {
 	p := j.P
 	if len(r.Conflicts) > 0 {
-		return config.Refused("правки прода не перенесены, есть конфликты (%d) – разберите их по %s",
+		return config.Refused("правки прода не перенесены, есть конфликты (%d): разберите их по %s",
 			len(r.Conflicts), j.patch())
 	}
 	if len(r.Prod) == 0 {
@@ -557,7 +557,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 		return err
 	}
 	if len(dirty) > 0 {
-		return config.Refused("правки прода не перенесены, есть незакоммиченные изменения – закоммитьте или уберите их:\n    %s",
+		return config.Refused("правки прода не перенесены, есть незакоммиченные изменения, закоммитьте или уберите их:\n    %s",
 			strings.Join(dirty, "\n    "))
 	}
 	if len(r.Ours) == 0 && len(r.Old) == 0 && !r.asked {
@@ -574,7 +574,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 		if p.Preview {
 			for _, path := range r.Prod {
 				if slices.Contains(r.Deleted, path) {
-					path += " – удалить"
+					path += ": удалить"
 				}
 				p.Line("    %s", path)
 			}

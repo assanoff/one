@@ -43,8 +43,8 @@ func (a *app) fileBase(name string, kind config.Kind) (*config.Base, error) {
 		return nil, err
 	}
 	if b.File == "" {
-		return nil, config.Refused("%s – не файловая база (%s): one base работает только с файловыми, "+
-			"серверные – через агента", b.Name, b.Connection())
+		return nil, config.Refused("база %s не файловая (%s): one base работает только с файловыми, "+
+			"с серверными работают через агента", b.Name, b.Connection())
 	}
 	return b, nil
 }
@@ -70,7 +70,7 @@ func (a *app) confirm(c *cobra.Command, yes bool, format string, args ...any) er
 	}
 	question := fmt.Sprintf(format, args...)
 	if !isTerminal(c.InOrStdin()) || !isTerminal(c.ErrOrStderr()) {
-		return usageError{fmt.Errorf("%s – подтвердите флагом --yes", question)}
+		return usageError{fmt.Errorf("%s Подтвердите флагом --yes", question)}
 	}
 	_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s [y/N] ", question)
 	answer, err := bufio.NewReader(c.InOrStdin()).ReadString('\n')
@@ -154,9 +154,9 @@ func newBaseCopyCmd(a *app) *cobra.Command {
 				return err
 			}
 			if ib.IsBase(to.File) {
-				return config.Refused("в %s уже есть база – другой каталог или сначала one base rm", to.File)
+				return config.Refused("в %s уже есть база: укажите другой каталог или сначала удалите ее, one base rm", to.File)
 			}
-			say(a, c, "Копия %s → %s", from.File, to.File)
+			say(a, c, "Копия базы из %s в %s", from.File, to.File)
 			if a.preview {
 				say(a, c, "    (--preview: не копировалось)")
 				return nil
@@ -167,7 +167,7 @@ func newBaseCopyCmd(a *app) *cobra.Command {
 			}
 			say(a, c, "Скопировано за %s", time.Since(start).Round(time.Second))
 			if from.User != "" {
-				say(a, c, "Под учётной записью %s: -b %s@%s", from.Name, from.Name, to.File)
+				say(a, c, "Под учетной записью %s: -b %s@%s", from.Name, from.Name, to.File)
 			}
 			return a.printPath(c, "base", to.File)
 		},
@@ -198,8 +198,8 @@ func newBaseRmCmd(a *app) *cobra.Command {
 				if role == "" {
 					role = "не указана"
 				}
-				return config.Refused("%s – роль %s: one удаляет только базы с ролью dev или scratch "+
-					"(для копии в Temp опишите её в %s с role: scratch)", b.Name, role, a.cfg.File)
+				return config.Refused("у базы %s роль %s: one удаляет только базы с ролью dev или scratch "+
+					"(для копии в Temp опишите ее в %s с role: scratch)", b.Name, role, a.cfg.File)
 			}
 			if err := a.confirm(c, yes, "Удалить базу %s (%s)?", b.Name, b.File); err != nil {
 				return err
@@ -214,7 +214,7 @@ func newBaseRmCmd(a *app) *cobra.Command {
 				return err
 			}
 			if len(left) > 0 {
-				say(a, c, "В %s остались не файлы платформы, каталог не удалён: %s", b.File, strings.Join(left, ", "))
+				say(a, c, "В %s остались не файлы платформы, каталог не удален: %s", b.File, strings.Join(left, ", "))
 			}
 			return nil
 		},
@@ -256,7 +256,7 @@ prod-act). Сеансов в ней быть не должно, иначе от�
 			a.standsIn(c, b)
 			if keep {
 				if !viaAgent {
-					return wrongCall(c, "--keep – только для базы через агента, а %s – здесь: файл задаёт -o", b.Name)
+					return wrongCall(c, "--keep есть только у базы через агента, а %s на этой машине: файл задает -o", b.Name)
 				}
 				return a.dumpKept(c, b)
 			}
@@ -371,7 +371,7 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 				return err
 			}
 			if b.Role == config.RoleProd {
-				return config.Refused("%s – рабочая база (role: prod): one её не открывает", b.Name)
+				return config.Refused("база %s рабочая (role: prod), one ее не открывает", b.Name)
 			}
 			a.standsIn(c, b)
 			r, cn, err := a.runnerConn(c, b, "")

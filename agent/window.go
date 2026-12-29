@@ -75,7 +75,7 @@ func (s *Server) answered(rt route, r *http.Request, rec Record, took time.Durat
 	s.event(Event{User: rec.User, What: what, Base: rec.Base, Outcome: outcome, Took: took})
 }
 
-// opEvent tells of an operation: StateRunning – it has begun.
+// opEvent tells of an operation: StateRunning is that it has begun.
 func (s *Server) opEvent(op *Op, state string, err error, took time.Duration) {
 	what := op.Op
 	if op.Preview {

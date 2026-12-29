@@ -166,15 +166,15 @@ func (a *app) verifyRelease(ctx context.Context, c *cobra.Command, p *project.Pr
 	}
 	r, err := prod.Pull(ctx, j, false)
 	if err != nil {
-		return nil, fmt.Errorf("сверка выпуска с git не сделана – .cf не выпущен: %w", err)
+		return nil, fmt.Errorf("сверка выпуска с git не сделана, .cf не выпущен: %w", err)
 	}
 	if r == nil || r.Same() {
 		return nil, nil
 	}
 	printReport(a.progress(c), r, prod.Release)
 	if bad := slices.Concat(r.Prod, r.Conflicts); len(bad) > 0 {
-		return nil, fmt.Errorf("в %s правки, которых нет в git (файлов: %d) – .cf не выпущен:\n  %s\n"+
-			"нужны – one cfg export и коммит; не нужны – one deploy --overwrite; потом one release",
+		return nil, fmt.Errorf("в %s правки, которых нет в git (файлов: %d), .cf не выпущен:\n  %s\n"+
+			"если они нужны: one cfg export и коммит; если не нужны: one deploy --overwrite; потом one release",
 			p.Base.Name, len(bad), strings.Join(firstN(bad, 20), "\n  "))
 	}
 	return slices.Concat(r.Ours, r.OldPaths()), nil
@@ -185,5 +185,5 @@ func firstN(list []string, n int) []string {
 	if len(list) <= n {
 		return list
 	}
-	return append(slices.Clone(list[:n]), fmt.Sprintf("… и ещё %d", len(list)-n))
+	return append(slices.Clone(list[:n]), fmt.Sprintf("... и еще %d", len(list)-n))
 }

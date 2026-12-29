@@ -1,14 +1,14 @@
 # Агент через curl
 
-Всё, что умеет one через агента, доступно и по HTTPS: из CI, из скрипта на Linux, из своей программы.
-Полное описание – `GET /v1/openapi.json`.
+Все, что умеет one через агента, доступно и по HTTPS: из CI, из скрипта на Linux, из своей программы.
+Полное описание: `GET /v1/openapi.json`.
 
 ## Подключение
 
 ```sh
 A=https://1c.example.com:3230
 export ONE_KEY=one_k1_...               # ключ от one agent user add
-PIN='sha256//...'                       # страница агента «Обзор», «Как команда»
+PIN='sha256//...'                       # на странице агента Обзор, раздел "Как команда"
 
 api() { curl -sS -k --pinnedpubkey "$PIN" -H "Authorization: Bearer $ONE_KEY" "$@"; }
 ```
@@ -35,8 +35,8 @@ api "$A/v1/audit?since=24h&base=shop-prod"                # журнал выз�
 
 ## Операции
 
-Всё, что идёт дольше запроса или что-то меняет, – операция. `POST /v1/ops` отвечает сразу, дальше её
-лог читают потоком, пока она идёт, а итог берут в конце:
+Все, что идет дольше запроса или что-то меняет, выполняется как операция. `POST /v1/ops` отвечает сразу, дальше ее
+лог читают потоком, пока она идет, а итог берут в конце:
 
 ```sh
 op() {                                                    # запустить, показать лог и итог
@@ -54,7 +54,7 @@ op() {                                                    # запустить, 
 
 ```sh
 op '{"op": "cfg.compare", "base": "shop-prod"}'                                # что изменит F7
-op '{"op": "cfg.compare", "base": "shop-prod", "args": {"with": "db"}}'        # что вернёт cfg.rollback
+op '{"op": "cfg.compare", "base": "shop-prod", "args": {"with": "db"}}'        # что вернет cfg.rollback
 op '{"op": "cfg.dump", "base": "shop-prod"}'                                   # .cf основной конфигурации
 op '{"op": "cfg.dump", "base": "shop-prod", "args": {"which": "db"}}'          # .cf базы данных
 ```
@@ -81,7 +81,7 @@ op '{"op": "cluster.lock", "base": "shop-test",
      "args": {"message": "Обновление до 23:00", "code": "upd-7", "jobs": true}}'
 op '{"op": "cluster.session.terminate", "base": "shop-test", "args": {"app": "1CV8C,WebClient"}}'
 op '{"op": "cluster.session.terminate", "base": "shop-test"}'                  # все, кроме служебных
-op '{"op": "base.dump", "base": "shop-test"}'                                  # .dt остаётся на агенте
+op '{"op": "base.dump", "base": "shop-test"}'                                  # .dt остается на агенте
 op '{"op": "cluster.unlock", "base": "shop-test", "args": {"jobs": true}}'
 ```
 
@@ -104,8 +104,8 @@ op '{"op": "enterprise.run", "base": "shop-test", "args": {"file": "shop-test-ru
 api "$A/v1/ops?base=shop-test"                            # операции с запуска агента
 api -X DELETE $A/v1/ops/op_...                            # прервать; файл она не дописывает
 api "$A/v1/files"                                         # выгрузки и загруженное
-api -C - -O $A/v1/files/shop-test-push-1.cf               # скачать, прерванное – с места обрыва
+api -C - -O $A/v1/files/shop-test-push-1.cf               # скачать, прерванное продолжит с места обрыва
 api -X DELETE $A/v1/files/shop-test-push-1.cf
 ```
 
-Ошибка приходит с кодом HTTP и телом `{"error": {"code": "FORBIDDEN", "exit_code": 5, "message": "…"}}`.
+Ошибка приходит с кодом HTTP и телом `{"error": {"code": "FORBIDDEN", "exit_code": 5, "message": "..."}}`.

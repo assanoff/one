@@ -68,7 +68,7 @@ document.addEventListener('htmx:confirm', e => {
   xhr.open('PUT', '/v1/files/' + encodeURIComponent(name));
   const headers = JSON.parse(document.body.getAttribute('hx-headers') || '{}');
   for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
-  xhr.upload.onprogress = p => say(`${file.name} → агент: ${Math.floor(100 * p.loaded / p.total)} %`);
+  xhr.upload.onprogress = p => say(`${file.name} на агент: ${Math.floor(100 * p.loaded / p.total)} %`);
   xhr.onload = () => {
     if (xhr.status !== 201) return say(messageOf(xhr), true);
     say(`${file.name} загружен на агента: ${name}`);
@@ -76,6 +76,6 @@ document.addEventListener('htmx:confirm', e => {
     e.detail.issueRequest(true);
   };
   xhr.onerror = () => say('файл не загружен: связь с агентом прервалась', true);
-  say(`${file.name} → агент`);
+  say(`${file.name} на агент`);
   xhr.send(file);
 });

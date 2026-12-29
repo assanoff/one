@@ -49,8 +49,8 @@ func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) 
 		return nil, nil, err
 	}
 	if b.Agent == nil {
-		return nil, nil, config.Refused("%s – база не через агента, а %s – только через него: "+
-			"опишите её в %s с agent: <имя> (one agent trust)", b.Name, what, a.cfg.File)
+		return nil, nil, config.Refused("%s: база описана без агента, а %s работает только через него: "+
+			"опишите ее в %s с agent: <имя> (one agent trust)", b.Name, what, a.cfg.File)
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {
@@ -71,7 +71,7 @@ func (a *app) clusterBase(c *cobra.Command, name, what string, allowProd bool) (
 		return nil, nil, err
 	}
 	if b.Role == config.RoleProd && !allowProd {
-		return nil, nil, config.Refused("%s – рабочая база (role: prod): %s – только с --allow-prod", b.Name, what)
+		return nil, nil, config.Refused("база %s рабочая (role: prod): %s работает только с --allow-prod", b.Name, what)
 	}
 	return b, cl, nil
 }
@@ -245,14 +245,14 @@ func newClusterSessionListCmd(a *app) *cobra.Command {
 		},
 	}
 	a.baseFlag(c, &base, viaAgent)
-	c.Flags().StringVar(&app, "app", "", "только эти приложения: 1CV8C, WebClient, Designer, BackgroundJob, …")
+	c.Flags().StringVar(&app, "app", "", "только эти приложения: 1CV8C, WebClient, Designer, BackgroundJob, ...")
 	c.Flags().BoolVar(&blocking, "blocking", false, "только сеансы, которые ждут блокировку или держат ее")
 	return c
 }
 
 func printSessions(out io.Writer, ss []cluster.Session) {
 	w := columns(out)
-	_, _ = fmt.Fprintln(w, "№\tПОЛЬЗОВАТЕЛЬ\tПРИЛОЖЕНИЕ\tКОМПЬЮТЕР\tНАЧАЛО\tАКТИВЕН\tЖДЁТ")
+	_, _ = fmt.Fprintln(w, "№\tПОЛЬЗОВАТЕЛЬ\tПРИЛОЖЕНИЕ\tКОМПЬЮТЕР\tНАЧАЛО\tАКТИВЕН\tЖДЕТ")
 	for _, s := range ss {
 		last, wait := "-", "-"
 		if !s.LastActive.IsZero() {
@@ -274,9 +274,9 @@ func printSessions(out io.Writer, ss []cluster.Session) {
 func lockLine(base string, l *cluster.Infobase) string {
 	var b strings.Builder
 	if l.SessionsDeny {
-		b.WriteString("вход в " + base + " запрещён")
+		b.WriteString("вход в " + base + " запрещен")
 		if l.Message != "" {
-			b.WriteString(": «" + l.Message + "»")
+			b.WriteString(`: "` + l.Message + `"`)
 		}
 		if !l.From.IsZero() {
 			b.WriteString(", с " + l.From.Format("02.01 15:04"))
@@ -288,7 +288,7 @@ func lockLine(base string, l *cluster.Infobase) string {
 			b.WriteString(", с кодом разрешения")
 		}
 	} else {
-		b.WriteString("вход в " + base + " разрешён")
+		b.WriteString("вход в " + base + " разрешен")
 	}
 	if l.JobsDeny {
 		b.WriteString("; регламентные задания запрещены")
@@ -360,7 +360,7 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 		},
 	}
 	a.baseFlag(c, &base, viaAgent)
-	c.Flags().StringVar(&app, "app", "", "сеансы этих приложений: 1CV8C, Designer, BackgroundJob, …")
+	c.Flags().StringVar(&app, "app", "", "сеансы этих приложений: 1CV8C, Designer, BackgroundJob, ...")
 	c.Flags().StringVar(&message, "message", "", "сообщение пользователям")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "завершить все сеансы без вопроса")
 	allowProdFlag(c, &allowProd)

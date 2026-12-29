@@ -57,7 +57,7 @@ func (p *Project) deployMerge(ctx context.Context, pl *Plan) error {
 		p.Line("%s", o)
 	}
 	for _, f := range pl.Deleted {
-		p.Line("%s – удалён", f)
+		p.Line("%s: удален", f)
 	}
 	dir := p.oneDir("merge")
 	if !p.Preview {
@@ -183,13 +183,13 @@ func (p *Project) verifyBuild(ctx context.Context) error {
 		p.Say("Сборка равна рабочему дереву, права ролей не расширены")
 		return nil
 	}
-	hint := "если правка верна, сделайте её в Конфигураторе %s и выгрузите: one cfg export"
+	hint := "если правка верна, сделайте ее в Конфигураторе %s и выгрузите: one cfg export"
 	if slices.ContainsFunc(paths, func(f string) bool { return strings.HasPrefix(f, "Roles/") }) {
 		hint = "права роли, прочитанной из XML, платформа дополняет сама, без Конфигуратора их не загрузить: " +
 			"верните файл роли из git, загрузите остальное (one deploy), измените роль в Конфигураторе %s " +
 			"и выгрузите: one cfg export"
 	}
-	return refused("сборка не равна рабочему дереву (файлов: %d):\n%s\n"+hint+"\nчто собралось – в %s",
+	return refused("сборка не равна рабочему дереву (файлов: %d):\n%s\n"+hint+"\nчто собралось: %s",
 		len(paths), firstLines(paths, 20), p.Base.Name, p.snapDir("files"))
 }
 

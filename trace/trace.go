@@ -2,8 +2,8 @@
 // Use of this source code is governed by an MIT-style
 // license that can be found in the LICENSE file.
 
-// Package trace is --debug: what one calls outside itself – git, 1cv8, COM,
-// the agents – with what it took, as lines of a log. The log goes with the
+// Package trace is --debug: what one calls outside itself (git, 1cv8, COM,
+// the agents) with what it took, as lines of a log. The log goes with the
 // context, so whoever makes a call writes of it, and without --debug it is
 // not there. The package also hides secrets (Hide): every line of a log and
 // every command line shown goes through it.

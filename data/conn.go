@@ -112,7 +112,7 @@ func (c *Conn) Close() error {
 	case <-c.done:
 		return nil
 	case <-time.After(closeWait):
-		return errors.New("вызов в 1С ещё идёт; соединение закроется вместе с процессом")
+		return errors.New("вызов в 1С еще идет; соединение закроется вместе с процессом")
 	}
 }
 

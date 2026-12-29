@@ -48,7 +48,7 @@ func (s *Server) openapi(w http.ResponseWriter, _ *http.Request, _ *User) error 
 		"openapi": "3.1.0",
 		"info":    map[string]string{"title": "one agent", "version": s.version},
 		"components": map[string]any{"securitySchemes": map[string]any{
-			"key": map[string]string{"type": "http", "scheme": "bearer", "description": "one_k1_…"},
+			"key": map[string]string{"type": "http", "scheme": "bearer", "description": "one_k1_..."},
 		}},
 		"security": []any{map[string][]string{"key": {}}},
 		"paths":    paths,

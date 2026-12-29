@@ -46,9 +46,9 @@ func (p *Project) trees(ctx context.Context) (base, work string, err error) {
 	files := p.snapDir("files")
 	dump, update := DumpToFiles(files)
 	if update {
-		p.Say("Что в %s на самом деле: выгрузка объектов, изменённых с прошлого раза", p.Base.Name)
+		p.Say("Что в %s на самом деле: выгрузка объектов, измененных с прошлого раза", p.Base.Name)
 	} else {
-		p.Say("Что в %s на самом деле: выгрузка в %s – первый раз полная, дальше только изменённых объектов",
+		p.Say("Что в %s на самом деле: выгрузка в %s, первый раз полная, дальше только измененных объектов",
 			p.Base.Name, p.snapDir())
 	}
 	if err := os.MkdirAll(p.snapDir("objects"), 0o755); err != nil {
@@ -143,7 +143,7 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 	if empty, err := noObjects(p.snapDir("files")); err != nil {
 		return nil, err
 	} else if empty {
-		return &Plan{Full: "в базе " + p.Base.Name + " ещё нет конфигурации", fact: true}, nil
+		return &Plan{Full: "в базе " + p.Base.Name + " еще нет конфигурации", fact: true}, nil
 	}
 	at, ok := p.state().valid(p.Target())
 	var saved []string
@@ -158,11 +158,11 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 	}
 	if len(d.edits) > 0 && !overwrite {
 		return nil, refused("в %s правки, которых нет ни в рабочем дереве, ни в git (файлов: %d):\n%s\n"+
-			"нужны – one cfg export и коммит; не нужны – one deploy --overwrite",
+			"если они нужны: one cfg export и коммит; если не нужны: one deploy --overwrite",
 			p.Base.Name, len(d.edits), firstLines(d.edits, 20))
 	}
 	if len(d.old) > 0 {
-		p.Say("%s менялась мимо one: в ней нет того, что есть в git (файлов: %d) – загружаю из рабочего дерева",
+		p.Say("%s менялась мимо one: в ней нет того, что есть в git (файлов: %d); загружаю из рабочего дерева",
 			p.Base.Name, len(d.old))
 		if p.Out != nil {
 			_, _ = fmt.Fprintln(p.Out, firstLines(d.old, 20))

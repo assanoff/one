@@ -286,7 +286,7 @@ func (m *ObjectMerge) build(ctx context.Context, source, was string, check func(
 	if err := m.load(ctx, was); err != nil {
 		return err
 	}
-	m.Say("В источнике другой порядок реквизитов взятого: он берётся только вместе с порядком всех объектов")
+	m.Say("В источнике другой порядок реквизитов взятого: он берется только вместе с порядком всех объектов")
 	m.sourceOrder = true
 	if err := m.merge(ctx, source); err != nil {
 		return err
@@ -353,7 +353,7 @@ func (m *ObjectMerge) merge(ctx context.Context, source string) error {
 	names := slices.Sorted(maps.Keys(missing))
 	lines := make([]string, len(names))
 	for i, n := range names {
-		lines[i] = n + " ← " + strings.Join(missing[n], "; ")
+		lines[i] = n + ": ссылка из " + strings.Join(missing[n], "; ")
 	}
 	return refused("взятое ссылается на объекты, которых в %s нет (%d):\n%s\n%s",
 		m.Base, len(names), firstLines(lines, 40), advise(m.Advice.Refs, names))
@@ -415,7 +415,7 @@ func OnlyMoved(c *platform.Comparison) bool {
 // check compares the build with the source, both ways a comparison takes a
 // configuration, and with what the base had, was.
 func (m *ObjectMerge) check(ctx context.Context, source, was, built string) (*checked, error) {
-	m.Say("Сверка сборки: взятое – с %s, остальное – с прежней %s", m.Source, m.Base)
+	m.Say("Сверка сборки: взятое с %s, остальное с прежней %s", m.Source, m.Base)
 	c := &checked{}
 	narrowed, err := m.checkRoles(ctx, c)
 	if err != nil {
@@ -655,7 +655,7 @@ func moved(line string) bool {
 }
 
 // isObject tells the line of an object, Справочник.Товары, from the line of a
-// property, «Версия - Изменено».
+// property, "Версия - Изменено".
 func isObject(text string) bool {
 	return strings.Contains(text, ".") && !strings.Contains(text, " ")
 }

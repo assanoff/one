@@ -30,7 +30,7 @@ const bom = "\xef\xbb\xbf"
 // maxDepth stops the conversion of collections nested in each other.
 const maxDepth = 32
 
-// Ref is a reference – a catalog item, a document, an enum value. ID is what
+// Ref is a reference: a catalog item, a document, an enum value. ID is what
 // XMLString gives for it (a UUID, or an enum value's name) and XMLValue turns
 // back into the same reference, so a Ref read from one query can be passed as
 // a parameter to the next unchanged.
@@ -65,7 +65,7 @@ func (s *session) valueAt(v *ole.VARIANT, depth int) (any, error) {
 
 // object converts a 1C object. Its XML type decides how: a value storage is
 // opened, binary data is read as text when it is text, references and enum
-// values – system ones such as ВидДвиженияНакопления too – become a Ref,
+// values, system ones such as ВидДвиженияНакопления too, become a Ref,
 // collections are converted item by item, and anything else is serialized.
 func (s *session) object(d *ole.IDispatch, depth int) (any, error) {
 	typ, err := s.xmlType(d)
@@ -179,8 +179,8 @@ func (s *session) get(d *ole.IDispatch, depth int, args ...any) (any, error) {
 	return s.valueAt(v, depth)
 }
 
-// pairs converts a structure or a map. A key that is not a string – a map
-// may be keyed by a reference – becomes its JSON.
+// pairs converts a structure or a map. A key that is not a string (a map
+// may be keyed by a reference) becomes its JSON.
 func (s *session) pairs(d *ole.IDispatch, depth int) (map[string]any, error) {
 	out := map[string]any{}
 	err := each(d, "KeyAndValue", func(kv *ole.VARIANT) error {
@@ -218,7 +218,7 @@ func (s *session) prop(d *ole.IDispatch, name string, depth int) (any, error) {
 	return s.valueAt(v, depth)
 }
 
-// table converts a value table into rows of column → value.
+// table converts a value table into rows of values by column.
 func (s *session) table(d *ole.IDispatch, depth int) ([]map[string]any, error) {
 	var own owned
 	defer own.release()
@@ -340,8 +340,8 @@ var oleMin = time.Date(100, 1, 1, 0, 0, 0, 0, time.UTC)
 // from midnight, which is why it is taken by its absolute value.
 //
 // 1C has no time zones and keeps whole seconds, so the result is formatted
-// without a zone. Its empty date, 0001-01-01, crosses COM as 0100-01-01 –
-// the earliest date an OLE date may hold – and becomes nil.
+// without a zone. Its empty date, 0001-01-01, crosses COM as 0100-01-01,
+// the earliest date an OLE date may hold, and becomes nil.
 func oleDate(f float64) any {
 	days := math.Trunc(f)
 	secs := math.Round(math.Abs(f-days) * 86400)
@@ -422,7 +422,7 @@ func (s *session) param(v any, own *owned) (any, error) {
 		typ, _ := x["type"].(string)
 		id, _ := x["id"].(string)
 		if typ == "" {
-			return nil, errors.New(`значение-объект задаётся как {"type", "id"}, как ссылка в ответе`)
+			return nil, errors.New(`значение-объект задается как {"type", "id"}, как ссылка в ответе`)
 		}
 		t, err := s.typeOf(typ)
 		if err != nil {

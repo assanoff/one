@@ -134,7 +134,7 @@ func (p *pool) drop(ctx context.Context, name string) error {
 	if !ok {
 		return nil
 	}
-	release, err := p.hold(ctx, name, "агент закрывает своё соединение")
+	release, err := p.hold(ctx, name, "агент закрывает свое соединение")
 	if err != nil {
 		return err
 	}
@@ -193,7 +193,7 @@ func onBase[T any](ctx context.Context, p *pool, name string, f func(context.Con
 	bc.mu.Lock()
 	if why := bc.held; why != "" {
 		bc.mu.Unlock()
-		return zero, config.Refused("база %s занята: %s – повторите, когда она закончится", name, why)
+		return zero, config.Refused("база %s занята: %s; повторите, когда она закончится", name, why)
 	}
 	bc.waiting++
 	bc.mu.Unlock()

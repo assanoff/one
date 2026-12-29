@@ -28,7 +28,7 @@ func Name(dir string) (string, error) {
 	}
 	m := nameProp.FindStringSubmatch(text)
 	if m == nil || !adopted.MatchString(text) {
-		return "", config.Refused("%s – не выгрузка расширения (нет ObjectBelonging Adopted)", dir)
+		return "", config.Refused("в %s не выгрузка расширения (нет ObjectBelonging Adopted)", dir)
 	}
 	return m[1], nil
 }

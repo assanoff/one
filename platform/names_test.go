@@ -15,7 +15,7 @@ func TestObjectName(t *testing.T) {
 		"справочник.Товары":               "Catalog.Товары",
 		"catalog.Товары":                  "Catalog.Товары",
 		"Catalog.Товары":                  "Catalog.Товары",
-		"Отчёт.Продажи":                   "Report.Продажи",
+		"Отч\u0451т.Продажи":              "Report.Продажи",
 		"HTTPСервис.Обмен":                "HTTPService.Обмен",
 		"Справочник.Товары.Реквизит.Цена": "Catalog.Товары.Реквизит.Цена",
 		"ПланВидовХарактеристик.Свойства": "ChartOfCharacteristicTypes.Свойства",
@@ -30,7 +30,7 @@ func TestObjectName(t *testing.T) {
 	seen := map[string]bool{}
 	for _, k := range kindNames {
 		if seen[k.name] || seen[k.ru] || k.ru == "" {
-			t.Errorf("%s – %s: a name twice or none", k.name, k.ru)
+			t.Errorf("%s, %s: a name twice or none", k.name, k.ru)
 		}
 		seen[k.name], seen[k.ru] = true, true
 	}

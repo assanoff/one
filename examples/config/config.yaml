@@ -7,11 +7,11 @@ conf: C:\1C\bases\conf        # проекты (git); по умолчанию <h
 artifacts: C:\1C\artifacts    # сюда one release кладет .cf; по умолчанию <home>\artifacts
 prod-dir: C:\1C\prod          # .cf рабочих баз без агента для one init, one diff и one pull: shop.cf
 
-platform: ""                  # версия (8.3.27) или путь к 1cv8.exe; пусто – самая новая
+platform: ""                  # версия (8.3.27) или путь к 1cv8.exe; если пусто, самая новая
 timeout: 2h                   # предел одного запуска платформы; так же ONE_PLATFORM, ONE_TIMEOUT
 
-# Базы. Имя – то, что пишут в -b. Базу проекта shop-one описывать не нужно:
-# one найдёт её в home, а пользователя возьмёт из .env проекта.
+# Базы. Имя пишут в -b. Базу проекта shop-one описывать не нужно:
+# one найдет ее в home, а пользователя возьмет из .env проекта.
 bases:
   shop-one:                              # файловая база
     file: C:\1C\bases\shop-one
@@ -30,14 +30,14 @@ bases:
     project: shop                        # к какому проекту относится
 
   shop-prod:                             # рабочая база: читают и обновляют через агента
-    agent: srv1                          # в agent.yaml на сервере – под тем же именем
+    agent: srv1                          # в agent.yaml на сервере она под тем же именем
     role: prod
 
   crm-main:
     agent: srv1
     role: prod
 
-# Проекты – только если имена не по соглашению. Справа – что было бы без настройки.
+# Проекты описывают, только если имена не по соглашению. Справа: что было бы без настройки.
 projects:
   crm:
     dir: C:\work\crm-config              # <conf>\crm

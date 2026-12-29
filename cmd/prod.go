@@ -85,8 +85,8 @@ func orFile(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
-	return fmt.Errorf("%w\nбез агента – только явно, из файла .cf: --prod-dir <каталог>. "+
-		"Сам one файл не берёт: он может быть старым", err)
+	return fmt.Errorf("%w\nбез агента прод берут только явно, из файла .cf: --prod-dir <каталог>. "+
+		"Сам one файл не берет: он может быть старым", err)
 }
 
 // fileSource is the prod .cf of a project: cf of the project in the
@@ -152,7 +152,7 @@ func (a *app) projects(names []string, all bool, command string) ([]*config.Proj
 			if a.cfg.Conf != "" {
 				where = "в " + a.cfg.Conf
 			}
-			return nil, config.NotFound("нет проекта %s %s – развернуть его из прода: one init %s", n, where, n)
+			return nil, config.NotFound("нет проекта %s %s; развернуть его из прода: one init %s", n, where, n)
 		}
 		ps = append(ps, cp)
 	}
@@ -226,7 +226,7 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 		return err
 	}
 	if head != "" {
-		return config.Refused("%s уже развёрнут (%s) – сверка с продом: one diff %s", cp.Name, cp.Dir, cp.Name)
+		return config.Refused("%s уже развернут (%s); сверка с продом: one diff %s", cp.Name, cp.Dir, cp.Name)
 	}
 	src, err := a.source(c, cp)
 	if err != nil {
@@ -336,7 +336,7 @@ func newPullCmd(a *app) *cobra.Command {
 		if !c.Flags().Changed("apply") {
 			return nil
 		}
-		return wrongCall(c, "--apply не нужен: one pull переносит правки прода; только сверить – one diff")
+		return wrongCall(c, "--apply не нужен: one pull переносит правки прода; только сверить: one diff")
 	})
 	return c
 }
@@ -387,7 +387,7 @@ func (a *app) prodOf(c *cobra.Command, cp *config.Project, carry bool) (*prod.Re
 		return nil, err
 	}
 	if head == "" {
-		return nil, config.Refused("в %s нет коммитов – развернуть: one init %s", cp.Dir, cp.Name)
+		return nil, config.Refused("в %s нет коммитов; развернуть: one init %s", cp.Dir, cp.Name)
 	}
 	src, err := a.source(c, cp)
 	if err != nil {
@@ -449,8 +449,8 @@ func printUnaccepted(w io.Writer, c *platform.Comparison, base string) {
 		_, _ = fmt.Fprintf(w, "    непринятых правок (F7) в %s нет\n", base)
 		return
 	}
-	_, _ = fmt.Fprintf(w, "    в основной конфигурации %s правки, не принятые F7, – в сверку не входят "+
-		"(подробно – one cfg diff %s):\n", base, base)
+	_, _ = fmt.Fprintf(w, "    в основной конфигурации %s правки, не принятые F7, в сверку они не входят "+
+		"(подробно: one cfg diff %s):\n", base, base)
 	objects := c.Objects()
 	if len(objects) == 0 {
 		objects = []string{"сама конфигурация: свойства, модули приложения или порядок объектов"}
@@ -466,7 +466,7 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 	if r.BaseIsHead {
 		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к HEAD: %s\n", r.Project, s.Name, r.CF, r.CFDate, r.Base)
 	} else {
-		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к %s – коммитов после него ещё нет %s\n",
+		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к %s, коммитов после него еще нет %s\n",
 			r.Project, s.Name, r.CF, r.CFDate, r.Base, s.In)
 	}
 	if r.Reordered {
@@ -484,18 +484,18 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 	printObjects(w, s.In+", нет в git", edited)
 	printObjects(w, "удалено "+s.In+", а в git есть", deleted)
 	if len(r.Old) > 0 {
-		_, _ = fmt.Fprintf(w, "    %s СТАРАЯ версия – наша правка там пропала или ещё не доставлена (файлов: %d):\n",
+		_, _ = fmt.Fprintf(w, "    %s СТАРАЯ версия: наша правка там пропала или еще не доставлена (файлов: %d):\n",
 			s.In, len(r.Old))
 		for _, o := range r.Old {
-			_, _ = fmt.Fprintf(w, "      %s – как в %s\n", o.Path, o.Commit)
+			_, _ = fmt.Fprintf(w, "      %s: как в %s\n", o.Path, o.Commit)
 		}
 	}
 	printObjects(w, "конфликт: правили и у нас, и "+s.In, r.Conflicts)
 	printObjects(w, "из них удалено "+s.In, slices.DeleteFunc(slices.Clone(r.Deleted), func(f string) bool {
 		return !slices.Contains(r.Conflicts, f)
 	}))
-	printObjects(w, "у нас, ещё нет "+s.In, r.Ours)
-	printObjects(w, "из них ещё не доставлены или удалены "+s.In+", one не знает", r.Unsure)
+	printObjects(w, "у нас, еще нет "+s.In, r.Ours)
+	printObjects(w, "из них еще не доставлены или удалены "+s.In+", one не знает", r.Unsure)
 	printObjects(w, "из них роли без части прав (--drop-rights), доставьте их снова", r.Narrowed)
 	printObjects(w, "только запись XML, это не правка", r.Noise)
 	if r.Diff != "" {
@@ -529,7 +529,7 @@ func objectsOf(files []string) []string {
 }
 
 // objectOf is the metadata object a file of a dump belongs to: Catalogs/X;
-// Configuration for its own file, Ext/… for its modules.
+// Configuration for its own file, Ext/... for its modules.
 func objectOf(file string) string {
 	parts := strings.SplitN(file, "/", 3)
 	o := parts[0]

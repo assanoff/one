@@ -163,7 +163,7 @@ func newOpView(op Op, can bool) opView {
 			v.Note = "Принимать нечего: конфигурация базы данных уже такая же."
 		default:
 			v.Note = "Доставлено в основную конфигурацию, база данных работает по прежней. " +
-				"Базу данных примет F7 в Конфигураторе; передумали – «Вернуть» на странице базы."
+				"Базу данных примет F7 в Конфигураторе; передумали: кнопка Вернуть на странице базы."
 		}
 	case *RollbackResult:
 		report("Что изменил возврат к конфигурации базы данных", swapped(res.Lost))
@@ -212,7 +212,7 @@ func pretty(v any) string {
 
 // stateWords are the states of an operation for people.
 var stateWords = map[string]string{
-	StateQueued: "в очереди", StateRunning: "идёт", StateDone: "выполнена",
+	StateQueued: "в очереди", StateRunning: "идет", StateDone: "выполнена",
 	StateFailed: "ошибка", StateCanceled: "прервана",
 }
 
@@ -220,10 +220,10 @@ func stateWord(state string) string { return stateWords[state] }
 
 // markSigns are the marks of a report for people, and their classes.
 var markSigns = map[string][2]string{
-	platform.Changed:    {"≠", "changed"},
-	platform.FirstOnly:  {"−", "gone"},
+	platform.Changed:    {"*", "changed"},
+	platform.FirstOnly:  {"-", "gone"},
 	platform.SecondOnly: {"+", "new"},
-	platform.Moved:      {"↕", "moved"},
+	platform.Moved:      {"~", "moved"},
 	"":                  {"", "plain"},
 }
 
@@ -247,13 +247,13 @@ func roleWord(role string) string {
 // formView is a form that is one button: it starts an operation.
 type formView struct {
 	Base, Op, Label string
-	Confirm         string // what it asks before; "" – nothing
+	Confirm         string // what it asks before; "" for nothing
 	Args            []formArg
 }
 
 type formArg struct{ Name, Value string }
 
-// newForm is for the pages; args are the operation's: name, value, ….
+// newForm is for the pages; args are the operation's: name, value and so on.
 func newForm(base, op, label, confirm string, args ...string) formView {
 	f := formView{Base: base, Op: op, Label: label, Confirm: confirm}
 	for p := range slices.Chunk(args, 2) {

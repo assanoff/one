@@ -128,7 +128,7 @@ func (s *Server) withAdmin(ctx context.Context, op *Op, f func(*data.Conn) (*dat
 		err = cerr
 	}
 	if out != nil {
-		say(op, "сообщений от кода: %d; они и результат – в result", len(out.Messages))
+		say(op, "сообщений от кода: %d; они и результат в result", len(out.Messages))
 		s.ops.set(op, func(o *Op) { o.Result = out })
 	}
 	if err == nil && ctx.Err() != nil {

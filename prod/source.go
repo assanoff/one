@@ -70,7 +70,7 @@ func Find(dir, name string) (Source, error) {
 	if st, err := os.Stat(p); err == nil && !st.IsDir() {
 		return Source{Path: p}, nil
 	}
-	return Source{}, config.NotFound("нет %s (prod-dir); файл с другим именем – cf проекта "+
+	return Source{}, config.NotFound("нет %s (prod-dir); файл с другим именем задает cf проекта "+
 		"в файле настроек (projects: {%s: {cf: <файл>.cf}})", p, name)
 }
 
@@ -337,7 +337,7 @@ func (j *Job) fetch(ctx context.Context) (string, stamp, error) {
 			return local, s, nil
 		}
 		if try == 3 {
-			return "", stamp{}, fmt.Errorf("%s не скопирован с трёх попыток (облачная папка ещё не скачала файл?): %w",
+			return "", stamp{}, fmt.Errorf("%s не скопирован с трех попыток (облачная папка еще не скачала файл?): %w",
 				j.Src.Name(), err)
 		}
 		j.P.Say("Копирование не удалось (%v), повтор через %s (%d/3)", err, retryPause, try)

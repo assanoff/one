@@ -149,7 +149,7 @@ func (a args) duration(k string, def time.Duration) (time.Duration, error) {
 	return 0, errUsage("%s: срок как 5m", k)
 }
 
-// note is the arguments of an operation op for the audit: " name=value …",
+// note is the arguments of an operation op for the audit: " name=value ...",
 // sorted, without the permission code of a lock, which lets in past it. The
 // code data.exec runs is there, cut at 4000 characters.
 func (a args) note(op string) string {
@@ -168,7 +168,7 @@ func (a args) note(op string) string {
 		}
 		s := strings.Trim(string(v), `"`)
 		if r := []rune(s); len(r) > 4000 {
-			s = string(r[:4000]) + "…"
+			s = string(r[:4000]) + "..."
 		}
 		fmt.Fprintf(&b, " %s=%s", k, s)
 	}

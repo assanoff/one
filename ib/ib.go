@@ -20,8 +20,8 @@ import (
 	"github.com/assanoff/one/platform"
 )
 
-// dataFile is the file that is the base. The rest of its folder – the
-// event log, the full-text index, caches – the platform keeps for itself.
+// dataFile is the file that is the base. The rest of its folder, the
+// event log, the full-text index, caches, the platform keeps for itself.
 const dataFile = "1Cv8.1CD"
 
 // errInUse is what hold says of a base someone has open.
@@ -40,15 +40,15 @@ func InUse(dir string) (bool, error) {
 
 // inUseError is the refusal for a base that is open.
 func inUseError(dir string) error {
-	return config.Refused("база %s открыта – Конфигуратором, клиентом или COM-соединением "+
-		"(one mcp serve держит базу открытой до --idle-close): закройте её и повторите", dir)
+	return config.Refused("база %s открыта в Конфигураторе, клиенте или через COM "+
+		"(one mcp serve держит базу открытой до --idle-close): закройте ее и повторите", dir)
 }
 
 // Create makes a file base in dir: an empty one, or one from from, a .cf or
 // a .dt. It refuses a folder that already holds a base.
 func Create(ctx context.Context, r *platform.Runner, dir, from string) error {
 	if IsBase(dir) {
-		return config.Refused("в %s уже есть база – другой каталог или one base rm", dir)
+		return config.Refused("в %s уже есть база: укажите другой каталог или удалите ее, one base rm", dir)
 	}
 	if from != "" && !fileflow.Exists(from) {
 		return config.NotFound("нет файла %s", from)
@@ -76,7 +76,7 @@ func Copy(from, to string) error {
 		return config.NotFound("нет файловой базы %s", from)
 	}
 	if IsBase(to) {
-		return config.Refused("в %s уже есть база – другой каталог или сначала one base rm", to)
+		return config.Refused("в %s уже есть база: укажите другой каталог или сначала удалите ее, one base rm", to)
 	}
 	return copyData(from, filepath.Join(to, dataFile))
 }

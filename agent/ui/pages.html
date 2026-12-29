@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
-<title>{{.Title}} · one agent {{.Host}}</title>
+<title>{{.Title}} | one agent {{.Host}}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css?v={{.Assets}}">
 <script src="/static/htmx.min.js"></script>
@@ -22,7 +22,7 @@
 <a href="/ui/files" {{if eq .Page "files"}}class="on"{{end}}>Файлы</a>
 <a href="/ui/audit" {{if eq .Page "audit"}}class="on"{{end}}>Аудит</a>
 </nav>
-<span class="me">{{.User.Name}} · {{join .User.Scopes ", "}}
+<span class="me">{{.User.Name}}: {{join .User.Scopes ", "}}
 <button hx-post="/v1/logout">Выйти</button></span>
 </header>{{end}}
 <main>
@@ -35,9 +35,9 @@
 {{define "login"}}{{template "head" .}}
 <form class="login" method="post" action="/v1/login">
 <h1>one agent</h1>
-<p class="muted">{{.Host}} · вход ключом, который выдаёт <code>one agent user add</code> на сервере</p>
-{{if .Bad}}<p class="err">Ключ неверен, отозван или истёк.</p>{{end}}
-<input type="password" name="key" placeholder="one_k1_…" autocomplete="off" autofocus required>
+<p class="muted">{{.Host}}, вход ключом, который выдает <code>one agent user add</code> на сервере</p>
+{{if .Bad}}<p class="err">Ключ неверен, отозван или истек.</p>{{end}}
+<input type="password" name="key" placeholder="one_k1_..." autocomplete="off" autofocus required>
 <button type="submit">Войти</button>
 </form>
 {{template "foot" .}}{{end}}
@@ -45,7 +45,7 @@
 {{define "overview"}}{{template "head" .}}
 <h1>Обзор</h1>
 <table class="kv">
-<tr><th>Агент</th><td>{{.Info.Version}} · {{.Info.OS}} · с {{fmtTime .Info.Started}}</td></tr>
+<tr><th>Агент</th><td>{{.Info.Version}}, {{.Info.OS}}, работает с {{fmtTime .Info.Started}}</td></tr>
 <tr><th>Платформа</th><td>{{.Info.Platform}}</td></tr>
 <tr><th>Базы</th><td>{{len .Info.Bases}}: {{join .Info.Bases ", "}}</td></tr>
 <tr><th>Мои права</th><td>{{join .User.Scopes ", "}}; базы {{join .User.Bases ", "}}</td></tr>
@@ -58,7 +58,7 @@ curl {{.Curl}} https://{{.Addr}}/v1/info</pre></details>
 
 {{define "bases"}}{{template "head" .}}
 <h1>Базы</h1>
-{{if not .Bases}}<p class="muted">У ключа нет баз. Базы описывают в agent.yaml, доступ к ним даёт на сервере
+{{if not .Bases}}<p class="muted">У ключа нет баз. Базы описывают в agent.yaml, доступ к ним дает на сервере
 <code>one agent user add ИМЯ --scope read,act --bases '*'</code>.</p>{{else}}
 {{range .Bases}}<section class="card">
 <h2><a href="/ui/bases/{{.Name}}">{{.Name}}</a> {{template "base-tag" .}}</h2>
@@ -80,17 +80,17 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cfg.compare", "bas
 
 {{define "base-tag"}}<span class="tag{{if .Prod}} prod{{end}}">{{role .Role}}</span>{{end}}
 
-{{define "base-about"}}<p class="muted">{{.Where}} · соединение для запросов
+{{define "base-about"}}<p class="muted">{{.Where}}, соединение для запросов
 {{if .Conn.Busy}}занято запросом{{else if .Conn.Open}}открыто{{else}}закрыто{{end}}{{if .Conn.Waiting}}, в очереди {{.Conn.Waiting}}{{end}}
-{{with .Cf}}· последний .cf: <a href="/v1/files/{{.Name}}">{{.Name}}</a>, {{fmtSize .Size}}{{end}}</p>
-{{with .Under}}<p>Идёт операция: <a href="/ui/ops/{{.ID}}">{{.Op}}</a>, начата {{fmtTime .Started}}</p>{{end}}{{end}}
+{{- with .Cf}}, последний .cf: <a href="/v1/files/{{.Name}}">{{.Name}}</a>, {{fmtSize .Size}}{{end}}</p>
+{{with .Under}}<p>Идет операция: <a href="/ui/ops/{{.ID}}">{{.Op}}</a>, начата {{fmtTime .Started}}</p>{{end}}{{end}}
 
 {{define "base-actions"}}<div class="actions">
 {{if index .Can "cfg.compare"}}{{template "op-form" (form .Name "cfg.compare" "Что изменит F7" "")}}{{end}}
 {{if index .Can "cfg.dump"}}{{template "op-form" (form .Name "cfg.dump" "Выгрузить .cf: основная" "")}}
 {{template "op-form" (form .Name "cfg.dump" "Выгрузить .cf: база данных" "" "which" "db")}}{{end}}
 {{if index .Can "base.dump"}}{{template "op-form" (form .Name "base.dump" "Копия .dt" (print "Выгрузить " .Name " в .dt? Сеансов в базе быть не должно; файл останется на сервере."))}}{{end}}
-{{if index .Can "cfg.rollback"}}{{template "op-form" (form .Name "cfg.rollback" "Вернуть" (print "Вернуть основную конфигурацию " .Name " к конфигурации базы данных? Всё, что ещё не принято F7, из неё уйдёт; прежняя останется в файлах агента."))}}{{end}}
+{{if index .Can "cfg.rollback"}}{{template "op-form" (form .Name "cfg.rollback" "Вернуть" (print "Вернуть основную конфигурацию " .Name " к конфигурации базы данных? Все, что еще не принято F7, из нее уйдет; прежняя останется в файлах агента."))}}{{end}}
 </div>
 <div class="said"></div>{{end}}
 
@@ -125,7 +125,7 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cfg.compare", "bas
 <h2>Сравнить</h2>
 <form class="row" hx-post="/ui/ops" hx-target="next .said" hx-disabled-elt="find button">
 <input type="hidden" name="op" value="cfg.compare"><input type="hidden" name="base" value="{{.Name}}">
-<select name="arg.with" aria-label="Что сравнить"><option value="main">что изменит F7</option><option value="db">что изменит «Вернуть»</option></select>
+<select name="arg.with" aria-label="Что сравнить"><option value="main">что изменит F7</option><option value="db">что изменит возврат</option></select>
 <label><input type="checkbox" name="arg.full" value="true"> со значениями и текстами модулей</label>
 <button>Сравнить</button></form>
 <form class="row" hx-post="/ui/ops" hx-target="next .said" hx-disabled-elt="find button">
@@ -183,7 +183,7 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "push", "base": "{{
 {{define "cluster"}}{{template "head" .}}
 <h1>Кластер</h1>
 {{with .Cluster}}{{if not .Bases}}<p class="muted">Серверных баз у ключа нет: у файловых баз кластера нет,
-сеансы и запрет входа – только для баз в кластере (<code>ref</code> в agent.yaml).</p>{{else}}
+сеансы и запрет входа есть только у баз в кластере (<code>ref</code> в agent.yaml).</p>{{else}}
 <form method="get" action="/ui/cluster" class="row"><label>База <select name="base">{{range .Bases}}<option{{if eq . $.Cluster.Base}} selected{{end}}>{{.}}</option>{{end}}</select></label>
 <button>Показать</button></form>
 {{if .CanManage}}<section class="card">
@@ -197,7 +197,7 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "push", "base": "{{
 <label>по <input type="datetime-local" name="arg.to"></label>
 <label><input type="checkbox" name="arg.jobs" value="true"> и регламентные задания</label>
 <button>Запретить вход</button></form>
-<p class="muted">С кодом входят Конфигуратор агента и тот, кто укажет /UC&lt;код&gt;. Без кода не войдёт никто: ни копия .dt,
+<p class="muted">С кодом входят Конфигуратор агента и тот, кто укажет /UC&lt;код&gt;. Без кода не войдет никто: ни копия .dt,
 ни доставка, ни F7.</p>
 <form class="row" hx-post="/ui/ops" hx-target="#cluster-op" hx-disabled-elt="find button">
 <input type="hidden" name="stay" value="true">
@@ -218,7 +218,7 @@ printf %s '{"op": "cluster.lock", "base": "{{.Base}}", "args": {"message": "Об
 {{template "foot" .}}{{end}}
 
 {{define "cluster-state"}}{{if .Err}}<p class="err">{{.Err}}</p>{{else}}
-{{if .LockErr}}<p class="err">{{.LockErr}}</p>{{end}}{{with .Lock}}<p>Вход {{if .SessionsDeny}}<b class="st-failed">запрещён</b>{{with .Message}}: «{{.}}»{{end}}{{if not .From.IsZero}}, с {{fmtTime .From}}{{end}}{{if not .To.IsZero}}, по {{fmtTime .To}}{{end}}{{if .CodeSet}}, с кодом разрешения{{else}}, без кода разрешения{{end}}{{else}}<b class="st-done">разрешён</b>{{end}}; регламентные задания {{if .JobsDeny}}<b class="st-failed">запрещены</b>{{else}}разрешены{{end}}.</p>{{end}}
+{{if .LockErr}}<p class="err">{{.LockErr}}</p>{{end}}{{with .Lock}}<p>Вход {{if .SessionsDeny}}<b class="st-failed">запрещен</b>{{with .Message}}: "{{.}}"{{end}}{{if not .From.IsZero}}, с {{fmtTime .From}}{{end}}{{if not .To.IsZero}}, по {{fmtTime .To}}{{end}}{{if .CodeSet}}, с кодом разрешения{{else}}, без кода разрешения{{end}}{{else}}<b class="st-done">разрешен</b>{{end}}; регламентные задания {{if .JobsDeny}}<b class="st-failed">запрещены</b>{{else}}разрешены{{end}}.</p>{{end}}
 <h2>Сеансы: {{len .Sessions}}</h2>
 {{if .Sessions}}{{if .CanManage}}<form class="row" hx-post="/ui/ops" hx-target="#sessions-op" hx-disabled-elt="find button" hx-confirm="Завершить все сеансы {{.Base}}, кроме служебных?">
 <input type="hidden" name="stay" value="true">
@@ -226,7 +226,7 @@ printf %s '{"op": "cluster.lock", "base": "{{.Base}}", "args": {"message": "Об
 <label>Сообщение <input name="arg.message" size="30" placeholder="Обновление"></label>
 <button>Завершить все</button></form>{{end}}
 <div class="scroll"><table>
-<tr><th>№</th><th>Пользователь</th><th>Приложение</th><th>Компьютер</th><th>Начало</th><th>Активен</th><th>Ждёт блокировку</th>{{if .CanManage}}<th></th>{{end}}</tr>
+<tr><th>№</th><th>Пользователь</th><th>Приложение</th><th>Компьютер</th><th>Начало</th><th>Активен</th><th>Ждет блокировку</th>{{if .CanManage}}<th></th>{{end}}</tr>
 {{range .Sessions}}<tr><td>{{.Number}}</td><td>{{.User}}</td><td>{{.App}}</td><td>{{.Host}}</td>
 <td class="nowrap">{{fmtTime .Started}}</td><td class="nowrap">{{if not .LastActive.IsZero}}{{fmtTime .LastActive}}{{end}}</td>
 <td>{{if .BlockedByLS}}сеанса {{.BlockedByLS}}{{end}}{{if .BlockedByDBMS}} соединения {{.BlockedByDBMS}}{{end}}</td>
@@ -268,7 +268,7 @@ printf %s '{"op": "cluster.lock", "base": "{{.Base}}", "args": {"message": "Об
 </table></div>{{end}}{{end}}
 
 {{define "op"}}{{template "head" .}}
-{{with .Op}}<h1>{{.Op.Op}}{{if .Preview}} (план){{end}} · <a href="/ui/bases/{{.Base}}">{{.Base}}</a></h1>
+{{with .Op}}<h1>{{.Op.Op}}{{if .Preview}} (план){{end}}: <a href="/ui/bases/{{.Base}}">{{.Base}}</a></h1>
 <div{{if .Under}} hx-get="/ui/ops/{{.ID}}/state" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "op-state" .}}</div>
 <h2>Лог</h2>
 <pre class="log" hx-get="/ui/ops/{{.ID}}/log" hx-trigger="load, every 2s" hx-swap="innerHTML"></pre>
@@ -280,12 +280,12 @@ curl {{$.Curl}} -X DELETE https://{{$.Addr}}/v1/ops/{{.ID}}</pre></details>{{end
 
 {{define "op-state"}}<p><span class="st st-{{.State}}">{{state .State}}</span>
 {{if .CanCancel}} <button hx-delete="/v1/ops/{{.ID}}" hx-swap="none" hx-confirm="Прервать операцию?">Прервать</button>{{end}}
-<span class="muted">· начата {{fmtTime .Started}}, {{.User}}{{with .Took}} · заняла {{.}}{{end}} · {{.ID}}</span></p>
+<span class="muted">Начата {{fmtTime .Started}}, {{.User}}{{with .Took}}, заняла {{.}}{{end}}, {{.ID}}</span></p>
 {{with .Error}}<p class="err">{{.}}</p>{{end}}
 {{with .Note}}<p>{{.}}</p>{{end}}
 {{if .Files}}<p>Файлы: {{range $i, $f := .Files}}{{if $i}}, {{end}}<a href="/v1/files/{{$f}}">{{$f}}</a>{{end}}</p>{{end}}
 {{range .Reports}}<h2>{{.Title}}</h2>
-{{if .Same}}<p>Отличий нет.</p>{{else}}<p class="muted"><span class="sign new">+</span> появится, <span class="sign gone">−</span> исчезнет, <span class="sign changed">≠</span> изменится, ↕ другой порядок</p>
+{{if .Same}}<p>Отличий нет.</p>{{else}}<p class="muted"><span class="sign new">+</span> появится, <span class="sign gone">-</span> исчезнет, <span class="sign changed">*</span> изменится, <span class="sign">~</span> другой порядок</p>
 <ul class="diff">{{range .Rows}}<li class="{{indent .Depth}} {{markClass .Mark}}"><span class="sign">{{sign .Mark}}</span><span class="text">{{.Text}}</span></li>
 {{end}}</ul>{{end}}{{end}}
 {{if .Quiet}}<p class="muted">Код ничего не вернул и не сообщил.</p>{{end}}
@@ -293,7 +293,7 @@ curl {{$.Curl}} -X DELETE https://{{$.Addr}}/v1/ops/{{.ID}}</pre></details>{{end
 {{if .Messages}}<h2>Сообщения</h2><pre class="log">{{range .Messages}}{{.}}
 {{end}}</pre>{{end}}{{end}}
 
-{{define "op-line"}}<a href="/ui/ops/{{.ID}}">{{.Op.Op}} {{.Base}}</a> – <span class="st st-{{.State}}">{{state .State}}</span>{{with .Error}}
+{{define "op-line"}}<a href="/ui/ops/{{.ID}}">{{.Op.Op}} {{.Base}}</a>: <span class="st st-{{.State}}">{{state .State}}</span>{{with .Error}}
 <p class="err">{{.}}</p>{{end}}{{end}}
 
 {{define "op-started"}}<div hx-get="/ui/ops/{{.ID}}/line" hx-trigger="every 700ms" hx-swap="innerHTML">{{template "op-line" .}}</div>{{end}}
@@ -320,7 +320,7 @@ curl {{$.Curl}} -X DELETE https://{{$.Addr}}/v1/ops/{{.ID}}</pre></details>{{end
 {{template "foot" .}}{{end}}
 
 {{define "query-result"}}
-<p class="muted">Строк: {{len .Res.Rows}}{{if .Res.Truncated}} (есть ещё – увеличьте предел){{end}} · {{.MS}} мс</p>
+<p class="muted">Строк: {{len .Res.Rows}}{{if .Res.Truncated}} (есть еще, увеличьте предел){{end}}, {{.MS}} мс</p>
 <div class="scroll"><table>
 <tr>{{range .Res.Columns}}<th>{{.}}</th>{{end}}</tr>
 {{range $row := .Res.Rows}}<tr>{{range $.Res.Columns}}<td>{{cell (index $row .)}}</td>{{end}}</tr>{{end}}
@@ -338,7 +338,7 @@ printf %s {{.Body}} | curl {{.Curl}} https://{{.Addr}}/v1/data/{{.Base}}/query -
 <pre>one metadata -b {{.Base}} {{.Kind}}
 curl {{.Page.Curl}} "https://{{.Page.Addr}}/v1/data/{{.Base}}/metadata?kind={{.Kind | urlquery}}"</pre></details>{{end}}
 
-{{define "describe"}}{{with .Object}}<h2>{{.FullName}}{{with .Synonym}} – {{.}}{{end}}</h2>
+{{define "describe"}}{{with .Object}}<h2>{{.FullName}}{{with .Synonym}}: {{.}}{{end}}</h2>
 <div class="scroll"><table>
 <tr><th>Имя</th><th>Синоним</th><th>Тип</th></tr>
 {{template "fields" (fields "Измерения" .Dimensions)}}{{template "fields" (fields "Ресурсы" .Resources)}}{{template "fields" (fields "Реквизиты" .Attributes)}}
@@ -365,7 +365,7 @@ curl {{.Curl}} -X DELETE https://{{.Addr}}/v1/files/{{(index .Files 0).Name}}</p
 
 {{define "files-table"}}{{if not .Files}}<p class="muted">Файлов нет: их пишут операции.</p>{{else}}
 <div class="scroll"><table>
-<tr><th>Файл</th><th>База</th><th>Размер</th><th>Изменён</th>{{if .CanAct}}<th></th>{{end}}</tr>
+<tr><th>Файл</th><th>База</th><th>Размер</th><th>Изменен</th>{{if .CanAct}}<th></th>{{end}}</tr>
 {{range .Files}}<tr>
 <td><a href="/v1/files/{{.Name}}">{{.Name}}</a></td><td class="nowrap">{{.Base}}</td><td class="nowrap">{{fmtSize .Size}}</td>
 <td class="nowrap">{{fmtTime .Modified}}</td>

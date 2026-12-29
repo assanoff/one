@@ -25,7 +25,7 @@ import (
 //  2. the .cf is copied into .one/prod and loaded into X-one (from the .cf,
 //     not from XML: the roles are not widened), the database is updated;
 //  3. git init, .gitignore and .gitattributes, a full dump of X-one;
-//  4. the first commit «init: prod <date> (<file>.cf)», unless NoCommit.
+//  4. the first commit "init: prod <date> (<file>.cf)", unless NoCommit.
 //
 // After it X-one matches git. A run that was cut short goes on from where it
 // stopped; with everything done but the commit it makes the commit.
@@ -34,7 +34,7 @@ func Init(ctx context.Context, j *Job) error {
 	p.Say("%s: инициализация из %s", p.Name, j.Src.where())
 	done := j.dir("init.done")
 	if data, err := os.ReadFile(done); err == nil {
-		p.Say("Конфигурация уже развёрнута и выгружена (%s)", strings.TrimSpace(string(data)))
+		p.Say("Конфигурация уже развернута и выгружена (%s)", strings.TrimSpace(string(data)))
 		f := strings.SplitN(strings.TrimSpace(string(data)), " ", 3)
 		name := j.Src.Name()
 		if len(f) == 3 { // what it came from, maybe not what it would now
@@ -43,10 +43,10 @@ func Init(ctx context.Context, j *Job) error {
 		return j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", f[0], name))
 	}
 	if p.Base.File == "" {
-		return config.Refused("init разворачивает только файловую базу, а %s – %s", p.Base.Name, p.Base.Connection())
+		return config.Refused("init разворачивает только файловую базу, а %s это %s", p.Base.Name, p.Base.Connection())
 	}
 	if _, err := os.Stat(filepath.Join(p.Root, "Configuration.xml")); err == nil {
-		return fmt.Errorf("в %s уже есть файлы конфигурации, но нет коммитов – "+
+		return fmt.Errorf("в %s уже есть файлы конфигурации, но нет коммитов: "+
 			"разберитесь вручную: удалите их или закоммитьте", p.Root)
 	}
 	if !p.Preview {
@@ -60,7 +60,7 @@ func Init(ctx context.Context, j *Job) error {
 		return err
 	}
 	if !made {
-		p.Say("База %s уже есть: загружаю конфигурацию прода в неё", p.Base.File)
+		p.Say("База %s уже есть: загружаю конфигурацию прода в нее", p.Base.File)
 	}
 	cf, st, err := j.fetch(ctx)
 	if err != nil {
@@ -100,7 +100,7 @@ func Init(ctx context.Context, j *Job) error {
 	if err := fileflow.ReplaceBytes(done, []byte(st.Date+" "+st.SHA1+" "+j.Src.Name()+"\n"), 0o644); err != nil {
 		return err
 	}
-	p.Say("Развёрнуто: %s, %s", p.Base.File, p.Root)
+	p.Say("Развернуто: %s, %s", p.Base.File, p.Root)
 	if err := j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", st.Date, j.Src.Name())); err != nil || j.NoCommit {
 		return err
 	}
@@ -119,11 +119,11 @@ func Init(ctx context.Context, j *Job) error {
 func (j *Job) commit(ctx context.Context, message string) error {
 	p := j.P
 	if p.Preview && !j.NoCommit {
-		p.Say("Коммит «%s» – без -n", message)
+		p.Say("Без -n будет коммит: %s", message)
 		return nil
 	}
 	if j.NoCommit || p.Preview {
-		p.Say("Коммит не делаю: закоммитить – one init %s", p.Name)
+		p.Say("Коммит не делаю, закоммитить: one init %s", p.Name)
 		return nil
 	}
 	r := p.Repo()

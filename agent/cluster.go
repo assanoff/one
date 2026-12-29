@@ -36,7 +36,7 @@ func (s *Server) cluster() (*cluster.Client, error) {
 }
 
 func fileBase(b *Base) error {
-	return config.Refused("%s – файловая база: кластера у неё нет", b.Name)
+	return config.Refused("база %s файловая, кластера у нее нет", b.Name)
 }
 
 // account is who runs the Designer and changes the base's settings in the
@@ -88,7 +88,7 @@ func (s *Server) permission(ctx context.Context, op *Op, a cluster.Auth) (string
 	}
 	switch {
 	case err != nil:
-		say(op, "закрыт ли вход в %s, кластер не сказал, Конфигуратор идёт без кода разрешения: %s",
+		say(op, "закрыт ли вход в %s, кластер не сказал, Конфигуратор идет без кода разрешения: %s",
 			b.Name, firstLine(err.Error()))
 	case l.SessionsDeny && l.Code != "": // before its hours too: they may begin while op runs
 		return l.Code, nil
@@ -413,7 +413,7 @@ func terminateOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) err
 	}
 	s.ops.set(op, func(o *Op) { o.Result = res })
 	for _, x := range res.Ended {
-		_, _ = fmt.Fprintf(op.log, "завершён: %s\n", sessionLine(x))
+		_, _ = fmt.Fprintf(op.log, "завершен: %s\n", sessionLine(x))
 	}
 	for _, x := range res.Left {
 		_, _ = fmt.Fprintf(op.log, "остался: %s\n", sessionLine(x))
@@ -459,12 +459,12 @@ func parseLock(_ *Server, req OpRequest) (any, error) {
 func describeLock(l cluster.Lock) string {
 	var parts []string
 	if l.Message != "" {
-		parts = append(parts, "сообщение «"+l.Message+"»")
+		parts = append(parts, `сообщение "`+l.Message+`"`)
 	}
 	if l.Code != "" {
 		parts = append(parts, "с кодом разрешения (/UC) входить можно")
 	} else {
-		parts = append(parts, "кода разрешения нет: не войдёт никто, снять – unlock")
+		parts = append(parts, "кода разрешения нет: не войдет никто, снять запрет: unlock")
 	}
 	switch {
 	case !l.From.IsZero() && !l.To.IsZero():
@@ -502,7 +502,7 @@ func lockOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error {
 		return err
 	}
 	s.leave(ctx, op) // after the lock: a new one does not open then
-	return s.noteLock(ctx, c, ib, a, op, "вход запрещён")
+	return s.noteLock(ctx, c, ib, a, op, "вход запрещен")
 }
 
 func parseUnlock(_ *Server, req OpRequest) (any, error) {
@@ -552,7 +552,7 @@ func (s *Server) noteLock(ctx context.Context, c *cluster.Client, ib string, a c
 
 func onOff(b bool) string {
 	if b {
-		return "включён"
+		return "включен"
 	}
 	return "выключен"
 }

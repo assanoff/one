@@ -295,7 +295,7 @@ func TestRead(t *testing.T) {
 	if want := (Infobase{ID: "shop", Name: "shop", SessionsDeny: true, From: local, Code: "c1", CodeSet: true}); *i != want {
 		t.Errorf("infobase = %+v, want %+v", *i, want)
 	}
-	broken := object(map[string]any{"SessionID": errors.New("сервер ушёл"), "userName": "Иванов"})
+	broken := object(map[string]any{"SessionID": errors.New("сервер ушел"), "userName": "Иванов"})
 	if s := readSession(broken); broken.err == nil || s.User != "" {
 		t.Errorf("a property that fails: %+v, %v", s, broken.err)
 	}

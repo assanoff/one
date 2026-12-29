@@ -188,7 +188,7 @@ func (s *Users) Add(ctx context.Context, name string, scopes, bases []string, ex
 		}
 	}
 	if len(bases) == 0 && !slices.Equal(scopes, []string{ScopeMetrics}) {
-		return "", badInput("укажите базы пользователя: --bases '*' или шаблоны имён")
+		return "", badInput("укажите базы пользователя: --bases '*' или шаблоны имен")
 	}
 	for _, b := range bases {
 		if _, err := path.Match(b, ""); err != nil {
@@ -198,7 +198,7 @@ func (s *Users) Add(ctx context.Context, name string, scopes, bases []string, ex
 	key := newKey()
 	err := s.change(ctx, func(users map[string]*User) error {
 		if _, ok := users[name]; ok {
-			return config.Refused("пользователь %s уже есть: one agent user rotate %s – новый ключ", name, name)
+			return config.Refused("пользователь %s уже есть: one agent user rotate %s выдаст новый ключ", name, name)
 		}
 		users[name] = &User{
 			Key: hashKey(key), Scopes: scopes, Bases: bases,
@@ -258,7 +258,7 @@ func (s *Users) change(ctx context.Context, f func(map[string]*User) error) erro
 	if err != nil {
 		return err
 	}
-	head := []byte("# one agent: пользователи. Менять только командами one agent user …;\n" +
+	head := []byte("# one agent: пользователи. Менять только командами one agent user ...;\n" +
 		"# хранятся отпечатки ключей (SHA-256), не ключи.\n")
 	if err := fileflow.ReplaceBytes(s.path, append(head, data...), 0o600); err != nil {
 		return err

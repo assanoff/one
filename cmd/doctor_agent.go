@@ -100,7 +100,7 @@ func checkAccess(d *checkup, cfg *agent.Config) {
 			return
 		case len(open) > 0:
 			d.fail(what, path+" читают "+strings.Join(open, ", ")+": там пароли и ключ сертификата",
-				"оставьте его SYSTEM, администраторам и учётке службы: Свойства → Безопасность")
+				"оставьте его SYSTEM, администраторам и учетке службы: свойства каталога, вкладка Безопасность")
 			return
 		}
 		if path == cfg.Dir {
@@ -124,7 +124,7 @@ func checkSecrets(d *checkup, cfg *agent.Config) {
 			read++
 			return
 		case strings.HasPrefix(ref, "env:"):
-			d.warn(what, of+": "+err.Error()+" в этом окне; у службы окружение своё", "проще файл: file:secrets\\имя.txt")
+			d.warn(what, of+": "+err.Error()+" в этом окне; у службы окружение свое", "проще файл: file:secrets\\имя.txt")
 		default:
 			d.fail(what, of+": "+err.Error(), "положите пароль в этот файл или исправьте ссылку")
 		}
@@ -151,7 +151,7 @@ func checkCert(d *checkup, cfg *agent.Config) {
 	case err != nil:
 		d.fail(what, err.Error(), fix)
 	case time.Now().After(until):
-		d.fail(what, "истёк "+date, fix)
+		d.fail(what, "истек "+date, fix)
 	case time.Until(until) < soon:
 		d.warn(what, "истекает "+date, fix)
 	default:
@@ -165,7 +165,7 @@ func checkPort(ctx context.Context, d *checkup, cfg *agent.Config) {
 	what := "порт " + cfg.Listen
 	addr, err := localAddr(cfg.Listen)
 	if err != nil {
-		d.fail(what, err.Error(), "listen – адрес:порт, например "+agent.DefaultListen)
+		d.fail(what, err.Error(), "в listen нужен адрес:порт, например "+agent.DefaultListen)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentLimit)
@@ -174,8 +174,8 @@ func checkPort(ctx context.Context, d *checkup, cfg *agent.Config) {
 	if err != nil {
 		conn, dialErr := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		if dialErr != nil {
-			d.warn(what, "свободен: агент не работает, служба "+agent.ServiceName+" – "+agent.ServiceState(),
-				"one agent install – службой, one agent serve – в этом окне")
+			d.warn(what, "свободен: агент не работает, служба "+agent.ServiceName+": "+agent.ServiceState(),
+				"запустите его: службой one agent install, в этом окне one agent serve")
 			return
 		}
 		_ = conn.Close()
@@ -184,11 +184,11 @@ func checkPort(ctx context.Context, d *checkup, cfg *agent.Config) {
 	switch {
 	case err != nil || !agent.SameFingerprint(own, h.Fingerprint):
 		d.fail(what, "занят другой программой или агентом с другим сертификатом",
-			"освободите порт или задайте другой в listen; сертификат сменили – перезапустите агента")
+			"освободите порт или задайте другой в listen; если сертификат сменили, перезапустите агента")
 	case h.Version != "" && h.Version != version():
 		d.warn(what, "слушает агент версии "+h.Version+", а one здесь "+version(), "перезапустите агента")
 	default:
-		d.ok(what, "слушает этот агент, служба "+agent.ServiceName+" – "+agent.ServiceState())
+		d.ok(what, "слушает этот агент, служба "+agent.ServiceName+": "+agent.ServiceState())
 	}
 }
 
@@ -227,10 +227,10 @@ func checkCluster(ctx context.Context, d *checkup, cfg *agent.Config) {
 	defer cancel()
 	have, err := infobases(ctx, cluster.Options{Agent: k.Agent, Cluster: k.Name, User: k.User, Password: pw})
 	if err != nil {
-		d.fail(what, k.Agent+": "+err.Error(), "работает ли сервер 1С; его адрес – cluster.agent, версия COM-коннектора – версия сервера")
+		d.fail(what, k.Agent+": "+err.Error(), "проверьте, что сервер 1С работает, его адрес в cluster.agent, а версия COM-коннектора равна версии сервера")
 		return
 	}
-	d.ok(what, fmt.Sprintf("%s отвечает, баз в нём %d", k.Agent, len(have)))
+	d.ok(what, fmt.Sprintf("%s отвечает, баз в нем %d", k.Agent, len(have)))
 	for _, b := range refs {
 		if _, ok := have[strings.ToLower(b.Ref)]; ok {
 			d.ok("база "+b.Name, string(b.Role)+", в кластере "+b.Ref)
@@ -251,7 +251,7 @@ func checkDisk(d *checkup, cfg *agent.Config) {
 	if f, err := agent.FilesUsage(cfg); err == nil {
 		found += fmt.Sprintf("; файлов агента %d, %s", f.Count, f.Text)
 	}
-	const fix = "удалите старые .cf и .dt из files; срок хранения – limits.keep-files"
+	const fix = "удалите старые .cf и .dt из files; срок хранения задает limits.keep-files"
 	switch {
 	case free < diskFull:
 		d.fail(what, found, fix)
@@ -282,7 +282,7 @@ func checkUsers(d *checkup, cfg *agent.Config) {
 	}
 	switch {
 	case len(active) == 0:
-		d.warn(what, "ни одного действующего ключа: к агенту никто не войдёт", "one agent user add <имя>")
+		d.warn(what, "ни одного действующего ключа: к агенту никто не войдет", "one agent user add <имя>")
 	case len(ending) > 0:
 		d.warn(what, "скоро кончаются ключи: "+strings.Join(ending, ", "), "one agent user rotate <имя>")
 	default:

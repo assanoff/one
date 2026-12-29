@@ -54,7 +54,7 @@ func (p *Project) Repo() *git.Repo { return git.Open(p.Root) }
 // Check fails unless Root holds a configuration dump.
 func (p *Project) Check() error {
 	if _, err := os.Stat(filepath.Join(p.Root, "Configuration.xml")); err != nil {
-		return config.NotFound("нет Configuration.xml в %s – это не XML-выгрузка 1С", p.Root)
+		return config.NotFound("нет Configuration.xml в %s: это не XML-выгрузка 1С", p.Root)
 	}
 	return nil
 }
@@ -173,7 +173,7 @@ func (p *Project) Dirty(ctx context.Context, pathspecs ...string) ([]string, err
 
 func firstLines(lines []string, n int) string {
 	if len(lines) > n {
-		lines = append(lines[:n:n], fmt.Sprintf("… и ещё %d", len(lines)-n))
+		lines = append(lines[:n:n], fmt.Sprintf("... и еще %d", len(lines)-n))
 	}
 	return "    " + strings.Join(lines, "\n    ")
 }

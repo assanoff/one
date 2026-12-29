@@ -138,12 +138,12 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		return nil, err
 	}
 	if b.Agent != nil {
-		return nil, config.Refused("%s – база через агента %s: %s через агента не работает "+
+		return nil, config.Refused("база %s доступна через агента %s, а %s через агента не работает "+
 			"(через агента: query, metadata, describe, mcp serve, exec, call, run, cfg dump, cfg load, "+
 			"cfg diff, cfg rollback, base dump, push, cluster)", b.Name, b.Agent.Name, c.CommandPath())
 	}
 	if b.CF != "" {
-		return nil, config.Refused("%s – файл .cf, а команде нужна база", b.Name)
+		return nil, config.Refused("%s это файл .cf, а команде нужна база", b.Name)
 	}
 	if b.File != "" && !a.preview && !ib.IsBase(b.File) {
 		return nil, a.cfg.NoBase(b)
@@ -163,7 +163,7 @@ func (a *app) notInProject(command string, others ...string) error {
 		where = filepath.Join(a.cfg.Conf, "<проект>")
 	}
 	ways := append([]string{"перейдите в каталог проекта (" + where + ")"}, others...)
-	return config.NotFound("текущий каталог не в проекте – %s или укажите его: one -C <каталог> %s",
+	return config.NotFound("текущий каталог не в проекте: %s или укажите его: one -C <каталог> %s",
 		strings.Join(ways, ", "), command)
 }
 
@@ -176,7 +176,7 @@ func (a *app) standsIn(c *cobra.Command, b *config.Base) {
 	}
 }
 
-// newProject is the project named name in the folder root ("" – no
+// newProject is the project named name in the folder root ("" for no
 // folder, the logs then go to the state folder) that works on the base.
 func (a *app) newProject(c *cobra.Command, b *config.Base, root, name string) (*project.Project, error) {
 	p := &project.Project{

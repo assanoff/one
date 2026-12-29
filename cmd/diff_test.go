@@ -89,7 +89,7 @@ func TestCfgDiff(t *testing.T) {
 		{"-b copy live vendor", ExitUsage, []string{"-b copy лишний"}},
 		{"live copy vendor", ExitUsage, []string{"лишний аргумент vendor"}},
 		{"copy --with main", ExitUsage, []string{"нет флага --with"}},
-		{before + " " + after + " --db", ExitUsage, []string{"--db – для баз"}},
+		{before + " " + after + " --db", ExitUsage, []string{"--db работает для баз"}},
 		{before + " " + after + " --full --objects", ExitUsage, nil},
 		{before + " none.cf", ExitNotFound, []string{"нет файла"}},
 		{before + " gone", ExitNotFound, []string{"нет файловой базы"}},
@@ -159,7 +159,7 @@ func TestCfgDiffOne(t *testing.T) {
 	for _, base := range []string{"shop-test", there} {
 		code, out, errOut := run(t, "cfg", "diff", base)
 		if code != ExitOK || !strings.Contains(out, "***Справочник.Бренды") ||
-			!strings.Contains(errOut, "конфигурация базы данных → основная конфигурация: отличается объектов – 1") {
+			!strings.Contains(errOut, "первая: конфигурация базы данных; вторая: основная конфигурация; отличается объектов: 1") {
 			t.Errorf("%s: exit %d\n%s%s", base, code, out, errOut)
 		}
 		if code, out, errOut = run(t, "cfg", "diff", "-b", base, "--objects"); code != ExitOK || out != "Catalog.Бренды\n" {
@@ -176,7 +176,7 @@ func TestCfgDiffOne(t *testing.T) {
 		}
 	}
 	code, out, errOut := run(t, "cfg", "diff", "shop-prod")
-	if code != ExitOK || out != "" || !strings.Contains(errOut, "отличий нет: конфигурация базы данных → основная конфигурация") {
+	if code != ExitOK || out != "" || !strings.Contains(errOut, "отличий нет: конфигурация базы данных и основная конфигурация") {
 		t.Errorf("nothing pending: exit %d\n%s%s", code, out, errOut)
 	}
 	if left := s.left(t); len(left) > 0 {
@@ -199,10 +199,10 @@ func TestCfgMergeExitCodes(t *testing.T) {
 		{"vendor", ExitUsage, "one cfg diff <база> <источник> --objects"},
 		{"--take Catalog.Товары", ExitUsage, "нужно указать <источник>"},
 		{"vendor --take Товары", ExitUsage, "нужно полное имя объекта"},
-		{"vendor --take Справочник.Товары.Реквизит.Цена", ExitUsage, "объект берётся целиком, например Catalog.Товары"},
+		{"vendor --take Справочник.Товары.Реквизит.Цена", ExitUsage, "объект берется целиком, например Catalog.Товары"},
 		{"gone --take Catalog.Товары -b vendor", ExitRefused, "файл .cf, а не база"},
-		{"vendor --take Catalog.Товары -b live", ExitRefused, "рабочая база"},
-		{"vendor --take Catalog.Товары -b live -n", ExitRefused, "рабочая база"},
+		{"vendor --take Catalog.Товары -b live", ExitRefused, "база live рабочая"},
+		{"vendor --take Catalog.Товары -b live -n", ExitRefused, "база live рабочая"},
 		{"vendor --take Catalog.Товары -b gone", ExitNotFound, "нет файловой базы"},
 		{"vendor --take Catalog.Товары -b other-one", ExitRefused, "one -C " + other + " cfg merge"},
 	} {
@@ -247,13 +247,13 @@ func TestBaseCheck(t *testing.T) {
 		{"-n", ExitOK, []string{shop, "/IBCheckAndRepair -LogAndRefsIntegrity -TestOnly"}},
 		{"-b copy --repair -n", ExitOK, []string{"before-repair-", "-ReIndex -LogIntegrity -RecalcTotals -BadRefNone", "-TestOnly"}},
 		{"-b copy --repair --bad-refs clear --no-backup -n", ExitOK, []string{"-LogAndRefsIntegrity -RecalcTotals -BadRefClear"}},
-		{"-b copy --repair", ExitUsage, []string{"подтвердите флагом --yes"}},
-		{"-b copy --bad-refs clear", ExitUsage, []string{"--bad-refs – только вместе с --repair"}},
-		{"-b copy --no-backup", ExitUsage, []string{"--no-backup – только вместе с --repair"}},
+		{"-b copy --repair", ExitUsage, []string{"Подтвердите флагом --yes"}},
+		{"-b copy --bad-refs clear", ExitUsage, []string{"--bad-refs работает только вместе с --repair"}},
+		{"-b copy --no-backup", ExitUsage, []string{"--no-backup работает только вместе с --repair"}},
 		{"-b copy --repair --bad-refs all", ExitUsage, []string{"нужно clear или create"}},
 		{"-b copy --repair --bad-refs=", ExitUsage, []string{"нужно clear или create"}},
-		{"-b live", ExitRefused, []string{"рабочая база"}},
-		{"-b live --repair --yes", ExitRefused, []string{"рабочая база"}},
+		{"-b live", ExitRefused, []string{"база live рабочая"}},
+		{"-b live --repair --yes", ExitRefused, []string{"база live рабочая"}},
 		{"-b server", ExitRefused, []string{"роль не указана"}},
 		{"-b vendor", ExitRefused, []string{"файл .cf"}},
 		{"-b gone", ExitNotFound, nil},
@@ -298,7 +298,7 @@ func TestPrintCheck(t *testing.T) {
 		says string // "" for no error
 	}{
 		{repairOpts{}, nil, ""},
-		{repairOpts{}, []ib.Problem{{Where: "a"}}, "исправить – --repair"},
+		{repairOpts{}, []ib.Problem{{Where: "a"}}, "исправить: --repair"},
 		{repairOpts{repair: true}, []ib.Problem{{Where: "a"}}, "только --bad-refs"},
 		{repairOpts{repair: true, badRefs: ib.BadRefsClear}, []ib.Problem{{Where: "a"}}, "осталось ошибок: 1"},
 	} {

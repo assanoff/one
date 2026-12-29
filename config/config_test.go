@@ -205,7 +205,7 @@ func TestFileSecret(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		data []byte
-		want string // "" – an error
+		want string // "" for an error
 		err  string
 	}{
 		"plain":         {[]byte("Пароль1"), "Пароль1", ""},
@@ -216,7 +216,7 @@ func TestFileSecret(t *testing.T) {
 		"utf-16":        {utf16le("Пароль1\r\n"), "Пароль1", ""},
 		"empty":         {nil, "", "пуст"},
 		"bom only":      {[]byte("\xEF\xBB\xBF\r\n"), "", "пуст"},
-		"ansi":          {[]byte{0xCF, 0xE0, 0xF0, 0xEE, 0xEB, 0xFC}, "", "не в UTF-8"}, // «Пароль» in cp1251
+		"ansi":          {[]byte{0xCF, 0xE0, 0xF0, 0xEE, 0xEB, 0xFC}, "", "не в UTF-8"}, // the word Пароль in cp1251
 		"utf-16 broken": {append(utf16le("П"), 0x41), "", "обрезан"},
 	} {
 		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".txt")
@@ -392,7 +392,7 @@ func TestOldDev(t *testing.T) {
 	}
 	makeBase(t, c.Home, "shop-dev")
 	if s := hint(c); !strings.Contains(s, filepath.Join(c.Home, "shop-dev")) ||
-		!strings.Contains(s, "переименуйте каталог в shop-one или назовите её в "+c.File+": projects.shop.dev: shop-dev") {
+		!strings.Contains(s, "переименуйте каталог в shop-one или назовите ее в "+c.File+": projects.shop.dev: shop-dev") {
 		t.Errorf("the old folder: %s", s)
 	}
 	c.Projects = map[string]*ProjectSpec{"shop": {Dev: "shop-build"}}

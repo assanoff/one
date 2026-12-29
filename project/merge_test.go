@@ -48,7 +48,7 @@ func TestPlanWay(t *testing.T) {
 			"изменена роль Roles/Админ", false,
 			[]string{"Catalogs/Цены", "Roles/Админ"},
 		},
-		{"Configuration.xml alone", []string{"Configuration.xml"}, nil, "изменён Configuration.xml", true, nil},
+		{"Configuration.xml alone", []string{"Configuration.xml"}, nil, "изменен Configuration.xml", true, nil},
 		{
 			"an object deleted",
 			[]string{"Configuration.xml"},
@@ -306,7 +306,7 @@ func TestDeployMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pl.Merge != "изменён Configuration.xml" || !slices.Equal(pl.Objects, []string{"Catalogs/Цены"}) {
+	if pl.Merge != "изменен Configuration.xml" || !slices.Equal(pl.Objects, []string{"Catalogs/Цены"}) {
 		t.Errorf("plan %+v", pl)
 	}
 	want := []string{
@@ -319,7 +319,7 @@ func TestDeployMerge(t *testing.T) {
 	if !slices.Equal(s.runs, want) {
 		t.Errorf("runs\n%q\nwant\n%q", s.runs, want)
 	}
-	if !strings.Contains(s.out.String(), "Через служебную базу: изменён Configuration.xml") {
+	if !strings.Contains(s.out.String(), "Через служебную базу: изменен Configuration.xml") {
 		t.Errorf("the way is not told:\n%s", s.out.String())
 	}
 	if data, _ := os.ReadFile(s.state().dumpInfo()); string(data) != "v2" {
@@ -343,7 +343,7 @@ func TestDeployMergeRefused(t *testing.T) {
 		want       []string
 	}{
 		{"a role widened", "", map[string]string{"Roles/Админ/Ext/Rights.xml": wide}, []string{"Roles/Админ/Ext/Rights.xml", "верните файл роли из git"}},
-		{"another object changed", "", map[string]string{"Catalogs/Товары.xml": "x"}, []string{"Catalogs/Товары.xml", "сделайте её в Конфигураторе shop-one"}},
+		{"another object changed", "", map[string]string{"Catalogs/Товары.xml": "x"}, []string{"Catalogs/Товары.xml", "сделайте ее в Конфигураторе shop-one"}},
 		{"an object more", "", map[string]string{"Catalogs/Лишний.xml": "x"}, []string{"Catalogs/Лишний.xml"}},
 		{"the merge fails", "/MergeCfg", nil, []string{"правка не собрана"}},
 	} {
@@ -394,7 +394,7 @@ func TestDeployWay(t *testing.T) {
 		{"--full", edit, DeployOptions{Full: true}, []string{"shop-one /LoadConfigFromFiles"}, "может расширить при ней права ролей"},
 		{"an empty base", func(s *shop) {
 			put(t, s.snapDir("files"), "Configuration.xml", conf("Language.Русский"), time.Now())
-		}, DeployOptions{Merge: true}, []string{"shop-one /DumpConfigToFiles", "shop-one /LoadConfigFromFiles"}, "ещё нет конфигурации"},
+		}, DeployOptions{Merge: true}, []string{"shop-one /DumpConfigToFiles", "shop-one /LoadConfigFromFiles"}, "еще нет конфигурации"},
 	} {
 		s := newShop(t)
 		tc.change(s)

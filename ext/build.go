@@ -49,8 +49,8 @@ type Built struct {
 
 // Build writes the extension in o.Src, made for the configuration in
 // o.Target, into o.Out. An extension repeats a few properties of the
-// configuration it extends – its run mode and interface compatibility
-// mode, the UUIDs of the objects it borrows – and may not have a
+// configuration it extends (its run mode and interface compatibility
+// mode, the UUIDs of the objects it borrows) and may not have a
 // compatibility mode above the configuration's; everything else, the UUIDs
 // of its own objects included, stays as in the source, so a role given to
 // users survives a rebuild.
@@ -59,7 +59,7 @@ type Built struct {
 // modules nor roles. Then the code of each common module moves into the
 // HTTP services that call it, and the roles go; the services are then open
 // to every user of the base, so Users or Roles (checked by the service
-// module, in its lines РазрешённыеПользователи and РазрешённыеРоли), or
+// module, in its lines of usersVar and rolesVar), or
 // Open, must be given.
 func Build(o BuildOptions) (*Built, error) {
 	ext, err := readSource(o.Src)
@@ -85,7 +85,7 @@ func Build(o BuildOptions) (*Built, error) {
 	}
 	if b.Legacy && len(ext.services) > 0 && len(o.Users)+len(o.Roles) == 0 && !o.Open {
 		return nil, config.Refused("%s в режиме совместимости %s: ролей в расширении тогда быть не может, "+
-			"и HTTP-сервисы будут открыты любому пользователю базы – укажите --users и/или --roles, "+
+			"и HTTP-сервисы будут открыты любому пользователю базы. Укажите --users и/или --roles, "+
 			"кому можно, или --open, чтобы разрешить всем", target.name, compat)
 	}
 	// Every borrowed object must be in the configuration; a role may be
@@ -105,7 +105,7 @@ func Build(o BuildOptions) (*Built, error) {
 		return nil, err
 	}
 	if err := os.CopyFS(o.Out, os.DirFS(o.Src)); err != nil {
-		return nil, fmt.Errorf("копия %s → %s: %w", o.Src, o.Out, err)
+		return nil, fmt.Errorf("копия %s в %s: %w", o.Src, o.Out, err)
 	}
 	cfgPath := filepath.Join(o.Out, "Configuration.xml")
 	cfg, err := read(cfgPath)
@@ -300,8 +300,15 @@ func dropObject(out, cfg, kind, name string) string {
 	return regexp.MustCompile(`\s*<`+kind+`>`+regexp.QuoteMeta(name)+`</`+kind+`>`).ReplaceAllString(cfg, "")
 }
 
-// allow puts the users and roles allowed in into the lines
-// РазрешённыеПользователи and РазрешённыеРоли of the HTTP service modules.
+// The variables of a service module that say who may call it. A module that
+// is already written has the letter yo in them, \u0451.
+const (
+	usersVar = "Разреш\u0451нныеПользователи"
+	rolesVar = "Разреш\u0451нныеРоли"
+)
+
+// allow puts the users and roles allowed in into the lines of usersVar and
+// rolesVar in the HTTP service modules.
 func allow(out string, services, users, roles []string) error {
 	found := false
 	for _, svc := range services {
@@ -314,7 +321,7 @@ func allow(out string, services, users, roles []string) error {
 		for _, v := range []struct {
 			name   string
 			values []string
-		}{{"РазрешённыеПользователи", users}, {"РазрешённыеРоли", roles}} {
+		}{{usersVar, users}, {rolesVar, roles}} {
 			line := "\t" + v.name + ` = "";`
 			switch strings.Count(changed, line) {
 			case 0:
@@ -334,8 +341,8 @@ func allow(out string, services, users, roles []string) error {
 		}
 	}
 	if !found && len(users)+len(roles) > 0 {
-		return config.Refused("в HTTP-сервисах расширения нет строк РазрешённыеПользователи = \"\" и " +
-			"РазрешённыеРоли = \"\": --users и --roles задать некуда")
+		return config.Refused("в HTTP-сервисах расширения нет строк %s = \"\" и %s = \"\": "+
+			"--users и --roles задать некуда", usersVar, rolesVar)
 	}
 	return nil
 }
@@ -390,7 +397,7 @@ func replaceOut(out string) error {
 	if len(entries) > 0 {
 		cfg, err := read(filepath.Join(out, "Configuration.xml"))
 		if err != nil || !adopted.MatchString(cfg) {
-			return config.Refused("%s не пуст и не сборка расширения – укажите другой каталог -o", out)
+			return config.Refused("%s не пуст и не сборка расширения: укажите другой каталог -o", out)
 		}
 	}
 	return os.RemoveAll(out)

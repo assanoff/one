@@ -97,7 +97,7 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 func (s *Server) Run(ctx context.Context) error {
 	cert, err := tls.LoadX509KeyPair(s.cfg.Path(CertFile), s.cfg.Path(KeyFile))
 	if err != nil {
-		return fmt.Errorf("сертификат агента: %w – one agent init", err)
+		return fmt.Errorf("сертификат агента: %w; создать: one agent init", err)
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.cfg.Listen)
 	if err != nil {
@@ -157,7 +157,7 @@ func (s *Server) Run(ctx context.Context) error {
 // route is one address of the API: who may call it and what it does.
 type route struct {
 	method, path string
-	scope        string // "" – any key; "-" – no key
+	scope        string // "" for any key; "-" for no key
 	summary      string
 	h            func(w http.ResponseWriter, r *http.Request, u *User) error
 }
@@ -180,12 +180,12 @@ func (s *Server) routes() []route {
 		{"POST", "/v1/ops", "", "запустить операцию: {op, base, args, preview, verbose}", s.startOp},
 		{"GET", "/v1/ops", ScopeRead, "операции: ?state=running&base=", s.listOps},
 		{"GET", "/v1/ops/{id}", ScopeRead, "статус операции", s.getOp},
-		{"GET", "/v1/ops/{id}/log", ScopeRead, "лог операции потоком, пока идёт", s.opLog},
+		{"GET", "/v1/ops/{id}/log", ScopeRead, "лог операции потоком, пока идет", s.opLog},
 		{"DELETE", "/v1/ops/{id}", "", "отменить идущую операцию", s.cancelOp},
 		{"GET", "/v1/files", ScopeRead, "файлы результатов: .cf, .dt", s.listFiles},
 		{"GET", "/v1/files/{name}", ScopeRead, "скачать файл (с докачкой)", s.getFile},
-		{"PUT", "/v1/files/{name}", "", "загрузить .cf (push, cfg.load, cfg.compare) или .epf (enterprise.run): <база>-…", s.putFile},
-		{"DELETE", "/v1/files/{name}", "", "удалить файл: act, а .cf своей операции cfg.dump – и read", s.deleteFile},
+		{"PUT", "/v1/files/{name}", "", "загрузить .cf (push, cfg.load, cfg.compare) или .epf (enterprise.run): <база>-...", s.putFile},
+		{"DELETE", "/v1/files/{name}", "", "удалить файл: act, а для .cf своей операции cfg.dump хватает read", s.deleteFile},
 		{"GET", "/v1/audit", ScopeRead, "журнал вызовов: ?since=&user=&base=&limit=", s.getAudit},
 		{"GET", "/metrics", ScopeMetrics, "метрики агента для Prometheus", s.getMetrics},
 		{"POST", "/v1/login", "-", "вход в UI ключом", s.login},
@@ -374,7 +374,7 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 	if h := r.Header.Get("Authorization"); h != "" {
 		key, ok := strings.CutPrefix(h, "Bearer ")
 		if !ok {
-			return nil, errUnauthenticated("Authorization: нужно Bearer one_…")
+			return nil, errUnauthenticated("Authorization: нужно Bearer one_...")
 		}
 		u, err := s.users.Find(strings.TrimSpace(key), time.Now())
 		if err != nil {
@@ -382,7 +382,7 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 		}
 		if u == nil {
 			s.limiter.fail(ip)
-			return nil, errUnauthenticated("ключ неверен, отозван или истёк")
+			return nil, errUnauthenticated("ключ неверен, отозван или истек")
 		}
 		return u, nil
 	}
@@ -396,7 +396,7 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 		}
 		return u, nil
 	}
-	return nil, errUnauthenticated("нужен ключ: Authorization: Bearer one_… (выдаёт one agent user add на сервере)")
+	return nil, errUnauthenticated("нужен ключ: Authorization: Bearer one_... (выдает one agent user add на сервере)")
 }
 
 // base is a base the user may reach.
@@ -537,7 +537,7 @@ func (s *Server) listOps(w http.ResponseWriter, r *http.Request, u *User) error 
 }
 
 // visibleOps are the operations u sees in the state and of the base given
-// ("" – any).
+// ("" for any).
 func (s *Server) visibleOps(u *User, state, base string) []Op {
 	out := []Op{}
 	for _, op := range s.ops.snapshot(state, base) {
@@ -607,7 +607,7 @@ func (s *Server) cancelOp(w http.ResponseWriter, r *http.Request, u *User) error
 	c := noteCall(r)
 	c.base, c.op, c.detail = op.Base, op.Op, op.ID
 	if !mayCancel(u, op) {
-		return errForbidden("операцию %s запустил %s: отменить её может он или ключ с правом act на %s",
+		return errForbidden("операцию %s запустил %s: отменить ее может он или ключ с правом act на %s",
 			op.ID, op.User, op.Base)
 	}
 	op.cancel()
@@ -680,13 +680,13 @@ func decodeJSON(r *http.Request, v any) error {
 	dec.DisallowUnknownFields()
 	dec.UseNumber()
 	if err := dec.Decode(v); err != nil {
-		return errUsage("тело запроса – JSON: %v", err)
+		return errUsage("тело запроса должно быть JSON: %v", err)
 	}
 	return nil
 }
 
 // AgentState is state.json: what one agent status shows of a running
-// agent without a key – the file is the agent's own, readable by the
+// agent without a key: the file is the agent's own, readable by the
 // server's administrators only.
 type AgentState struct {
 	PID     int                  `json:"pid"`

@@ -45,7 +45,7 @@ func newBaseCheckCmd(a *app) *cobra.Command {
 
 С --repair база исправляется: перестраиваются индексы, исправляется логическая
 целостность, пересчитываются итоги; затем база проверяется еще раз. Сначала
-делается копия, ее путь печатается: у файловой базы файл before-repair-….1CD в
+делается копия, ее путь печатается: у файловой базы файл before-repair-....1CD в
 ее же каталоге (для возврата им заменяется 1Cv8.1CD), у серверной .dt в каталоге
 состояния one. Битые ссылки меняются, только если задано, что с ними делать:
 
@@ -78,7 +78,7 @@ func newBaseCheckCmd(a *app) *cobra.Command {
 	alsoCheck(c, func() error {
 		for _, name := range []string{"bad-refs", "no-backup"} {
 			if f.Changed(name) && !o.repair {
-				return wrongCall(c, "--%s – только вместе с --repair", name)
+				return wrongCall(c, "--%s работает только вместе с --repair", name)
 			}
 		}
 		if f.Changed("bad-refs") && o.badRefs != ib.BadRefsClear && o.badRefs != ib.BadRefsCreate {
@@ -98,13 +98,13 @@ func (a *app) checked(name string) (*config.Base, error) {
 	}
 	switch {
 	case b.Agent != nil:
-		return nil, config.Refused("%s – база через агента %s: проверка занимает базу целиком, а исправление меняет "+
-			"данные, поэтому на сервере это делает человек – Конфигуратор, «Администрирование → Тестирование и исправление»",
+		return nil, config.Refused("база %s доступна через агента %s: проверка занимает базу целиком, а исправление меняет "+
+			"данные, поэтому на сервере это делает человек в Конфигураторе: меню Администрирование, Тестирование и исправление",
 			b.Name, b.Agent.Name)
 	case b.CF != "":
-		return nil, config.Refused("%s – файл .cf, а команде нужна база с данными", b.Name)
+		return nil, config.Refused("%s это файл .cf, а команде нужна база с данными", b.Name)
 	case b.Role == config.RoleProd:
-		return nil, config.Refused("%s – рабочая база (role: prod): проверка занимает её целиком, поэтому её делает "+
+		return nil, config.Refused("база %s рабочая (role: prod): проверка занимает ее целиком, поэтому ее делает "+
 			"человек в Конфигураторе, когда в базе никого нет. Можно проверить копию", b.Name)
 	case b.Unstated() != nil:
 		return nil, b.Unstated()
@@ -154,7 +154,7 @@ func (a *app) baseCheck(c *cobra.Command, name string, o repairOpts) error {
 			say(a, c, "%s", p)
 		}
 		if !a.preview {
-			say(a, c, "Исправлено, проверяю ещё раз")
+			say(a, c, "Исправлено, проверяю еще раз")
 		}
 	}
 	if res.Errors, err = ib.Check(ctx, r, cn); err != nil {
@@ -211,7 +211,7 @@ func (a *app) printCheck(c *cobra.Command, res *baseCheck, o repairOpts) error {
 		say(a, c, "Ошибок в базе %s нет", res.Base)
 		return nil
 	case !o.repair:
-		return fmt.Errorf("ошибок в базе %s: %d; исправить – --repair, битые ссылки – ещё и --bad-refs clear или create",
+		return fmt.Errorf("ошибок в базе %s: %d; исправить: --repair, битые ссылки: еще и --bad-refs clear или create",
 			res.Base, len(res.Errors))
 	case o.badRefs == ib.BadRefsKeep:
 		return fmt.Errorf("после исправления в базе %s осталось ошибок: %d; битые ссылки исправляет только --bad-refs "+

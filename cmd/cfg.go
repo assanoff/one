@@ -323,7 +323,7 @@ func newCfgChangesCmd(a *app) *cobra.Command {
 func changes(c *cobra.Command, p *project.Project) ([]string, error) {
 	info := p.BaseDumpInfo()
 	if _, err := os.Stat(info); err != nil {
-		return nil, config.NotFound("нет %s – сравнивать не с чем", info)
+		return nil, config.NotFound("нет %s, сравнивать не с чем", info)
 	}
 	tmp, err := os.MkdirTemp("", "one-changes-")
 	if err != nil {

@@ -33,7 +33,7 @@ func (b *bench) rehearse(t *testing.T, drop bool, objects ...string) (*Rehearsal
 	}
 	m := &ObjectMerge{
 		Runner: b.Runner, Say: b.Say, Dir: dir, Source: "vendor.cf", Base: "shop-test", Objects: objects,
-		DropRights: drop, Advice: Advice{Refs: "и их: %s", Rights: "и на них: %s", Parts: "не всё"},
+		DropRights: drop, Advice: Advice{Refs: "и их: %s", Rights: "и на них: %s", Parts: "не все"},
 	}
 	return m.Rehearse(t.Context(), filepath.Join(dir, "source.cf"), filepath.Join(dir, "was.cf"))
 }

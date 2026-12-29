@@ -28,8 +28,8 @@ type compareArgs struct {
 }
 
 // parseCompare reads with, the second configuration: main (the default)
-// against the database's – what F7 will change; db against the main one –
-// what a rollback will; a .cf of the agent's files against the main one –
+// against the database's: what F7 will change; db against the main one:
+// what a rollback will; a .cf of the agent's files against the main one:
 // what its load will.
 func parseCompare(s *Server, req OpRequest) (any, error) {
 	a := args(req.Args)
@@ -83,7 +83,7 @@ func cfgCompare(ctx context.Context, s *Server, op *Op, r *platform.Runner) erro
 	if c.Same {
 		say(op, "отличий нет")
 	} else {
-		say(op, "строк отличий: %d; отчёт – в result", len(c.Lines()))
+		say(op, "строк отличий: %d; отчет в result", len(c.Lines()))
 	}
 	return nil
 }
@@ -128,7 +128,7 @@ func cfgRollback(ctx context.Context, s *Server, op *Op, r *platform.Runner) err
 	}
 	say(op, "возврат к конфигурации базы данных")
 	if _, err := r.Designer(ctx, conn, "rollback", "/RollbackCfg"); err != nil {
-		return fmt.Errorf("возврат не выполнен (прежняя основная конфигурация – %s): %w", name, err)
+		return fmt.Errorf("возврат не выполнен (прежняя основная конфигурация: %s): %w", name, err)
 	}
 	if !op.Preview {
 		say(op, "основная конфигурация = конфигурация базы данных")
@@ -153,7 +153,7 @@ const briefLines = 40
 func brief(c *platform.Comparison) string {
 	lines := strings.Split(c.Report, "\n")
 	if n := len(lines); n > briefLines {
-		lines = append(lines[:briefLines:briefLines], fmt.Sprintf("\t… и ещё строк: %d (все – one cfg diff)", n-briefLines))
+		lines = append(lines[:briefLines:briefLines], fmt.Sprintf("\t... и еще строк: %d (все покажет one cfg diff)", n-briefLines))
 	}
 	return strings.Join(lines, "\n")
 }

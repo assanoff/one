@@ -170,10 +170,10 @@ func (c *comparing) ask(ctx context.Context, files []wording) error {
 		c.tried[key(w)] = true
 	}
 	if p.Preview {
-		p.Say("может быть, те же, что в git, но записаны иначе – с -n Конфигуратором не проверяю: %s", strings.Join(objects, ", "))
+		p.Say("может быть, те же, что в git, но записаны иначе, с -n Конфигуратором не проверяю: %s", strings.Join(objects, ", "))
 		return nil
 	}
-	p.Say("может быть, те же, что в git, но записаны иначе – проверяю Конфигуратором: %s", strings.Join(objects, ", "))
+	p.Say("может быть, те же, что в git, но записаны иначе, проверяю Конфигуратором: %s", strings.Join(objects, ", "))
 	same, err := c.sameObjects(ctx, files, objects)
 	if ctx.Err() != nil {
 		return ctx.Err()

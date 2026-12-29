@@ -56,16 +56,16 @@ func (a *app) dataBaseOf(c *cobra.Command, name string, kind config.Kind, change
 func (a *app) dataCheck(b *config.Base, change bool) error {
 	switch {
 	case b.Agent != nil && change:
-		return config.Refused("%s – база через агента %s: запись через агента (mcp serve --write) не работает; "+
+		return config.Refused("база %s доступна через агента %s: запись через агента (mcp serve --write) не работает; "+
 			"данные меняет код: one exec, one call", b.Name, b.Agent.Name)
 	case b.Agent != nil:
 		return nil
 	case b.CF != "":
-		return config.Refused("%s – файл .cf, а команде нужна база с данными", b.Name)
+		return config.Refused("%s это файл .cf, а команде нужна база с данными", b.Name)
 	case b.Role == config.RoleProd && change:
-		return config.Refused("%s – рабочая база (role: prod): выполнять код и писать в неё нельзя", b.Name)
+		return config.Refused("база %s рабочая (role: prod): выполнять код и писать в нее нельзя", b.Name)
 	case b.Role == config.RoleProd:
-		return config.Refused("%s – рабочая база (role: prod): one к ней напрямую не ходит – "+
+		return config.Refused("база %s рабочая (role: prod): one к ней напрямую не ходит, "+
 			"читайте через агента (agent: в настройках базы)", b.Name)
 	case change && b.Unstated() != nil:
 		return b.Unstated()
@@ -131,7 +131,7 @@ func (a *app) withReader(c *cobra.Command, b *config.Base, f func(reader) error)
 func agentClient(ag *config.Agent) (*agent.Client, error) {
 	key, err := ag.Key.Value()
 	if err != nil {
-		return nil, config.Refused("ключ агента %s: %s – ключ выдаёт one agent user add на сервере",
+		return nil, config.Refused("ключ агента %s: %s; ключ выдает one agent user add на сервере",
 			ag.Name, strings.TrimPrefix(err.Error(), "пароль: "))
 	}
 	return agent.NewClient(ag.Name, ag.URL, ag.Fingerprint, key), nil
@@ -205,7 +205,7 @@ var oneLine = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 func tableCell(v any) string {
 	s := oneLine.Replace(cell(v))
 	if r := []rune(s); len(r) > 60 {
-		s = string(r[:59]) + "…"
+		s = string(r[:57]) + "..."
 	}
 	return s
 }
@@ -263,7 +263,7 @@ func (a *app) readCode(c *cobra.Command, arg string) (string, error) {
 	var err error
 	if arg == "-" {
 		if isTerminal(c.InOrStdin()) {
-			say(a, c, "текст со stdin; конец – Ctrl+Z и Enter (Ctrl+D вне Windows)")
+			say(a, c, "текст со stdin; конец ввода: Ctrl+Z и Enter (Ctrl+D вне Windows)")
 		}
 		b, err = io.ReadAll(c.InOrStdin())
 	} else {

@@ -11,7 +11,7 @@ import (
 	"errors"
 )
 
-var errNoService = errors.New("служба – только в Windows; здесь запускайте one agent serve " +
+var errNoService = errors.New("служба есть только в Windows; здесь запускайте one agent serve " +
 	"под systemd или другим менеджером служб")
 
 // Install is Windows only.

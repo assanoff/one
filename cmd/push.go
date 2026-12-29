@@ -99,7 +99,7 @@ allow-prod-writes.
 				}
 			}
 			if dropRights && len(merge) == 0 {
-				return wrongCall(c, "--drop-rights – только с --merge: целиком .cf приносит и роли, и всё, на что они дают права")
+				return wrongCall(c, "--drop-rights работает только с --merge: целиком .cf приносит и роли, и все, на что они дают права")
 			}
 			if cf != "" && !fileflow.Exists(cf) {
 				return config.NotFound("нет файла %s", cf)
@@ -116,7 +116,7 @@ allow-prod-writes.
 				return err
 			}
 			if b.Role == config.RoleProd && !allowProd {
-				return config.Refused("%s – рабочая база (role: prod): доставка на неё – только с --allow-prod", b.Name)
+				return config.Refused("база %s рабочая (role: prod): доставка на нее только с --allow-prod", b.Name)
 			}
 			unlock, err := a.lockProject(cp)
 			if err != nil {
@@ -167,7 +167,7 @@ allow-prod-writes.
 			if dropRights { // an agent of an older version does not know it
 				req.Args["drop_rights"] = true
 			}
-			say(a, c, "%s → %s (агент %s)", cf, b.Name, b.Agent.Name)
+			say(a, c, "%s в базу %s (агент %s)", cf, b.Name, b.Agent.Name)
 			if !a.preview {
 				say(a, c, "загружаю .cf на агента: %s", remote)
 			}
@@ -186,7 +186,7 @@ allow-prod-writes.
 				return err
 			}
 			if a.quiet && res.Unaccepted != nil { // else the log has said it
-				_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: затёрты непринятые правки (--overwrite):\n%s\n",
+				_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: затерты непринятые правки (--overwrite):\n%s\n",
 					b.Name, res.Unaccepted.Report)
 			}
 			if a.quiet && len(res.LostRights) > 0 {
@@ -239,7 +239,7 @@ func (a *app) sayPending(c *cobra.Command, b *config.Base, pending *platform.Com
 	if b.Role == config.RoleProd {
 		flag = " --allow-prod"
 	}
-	say(a, c, "осталось принять: Конфигуратор, F7. Передумали – one cfg rollback -b %s%s", b.Name, flag)
+	say(a, c, "осталось принять: Конфигуратор, F7. Передумали: one cfg rollback -b %s%s", b.Name, flag)
 }
 
 // releaseOf is the .cf one release made of the commit: the newest
@@ -251,7 +251,7 @@ func (a *app) releaseOf(cp *config.Project, commit string) (string, error) {
 		return "", err
 	}
 	if len(found) == 0 {
-		return "", config.Refused("нет .cf из HEAD (%s) в %s: выпустите его – one release, или укажите --cf",
+		return "", config.Refused("нет .cf из HEAD (%s) в %s: выпустите его (one release) или укажите --cf",
 			commit, dir)
 	}
 	return found[len(found)-1], nil
@@ -296,7 +296,7 @@ func (a *app) releases(cp *config.Project, commit string) (dir string, found []s
 	return dir, found, nil
 }
 
-// objectDir is where an object lies in a dump: Catalog.Товары →
+// objectDir is where an object lies in a dump: Catalog.Товары is
 // Catalogs/Товары.
 func objectDir(full string) (string, error) {
 	kind, name, ok := strings.Cut(full, ".")
@@ -333,9 +333,9 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 	if a.preview {
 		what := "отказ"
 		if overwrite {
-			what = "будут показаны и затёрты (--overwrite)"
+			what = "будут показаны и затерты (--overwrite)"
 		}
-		say(a, c, "до доставки: свежая конфигурация базы данных %s сверяется с git; правки, которых нет в git, – %s",
+		say(a, c, "до доставки: свежая конфигурация базы данных %s сверяется с git; правки, которых нет в git: %s",
 			b.Name, what)
 		_, err := a.agentCF(c, b, cl, platform.DBCfg, "")
 		return nil, err
@@ -374,21 +374,21 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 		}
 	}
 	if len(unsure) > 0 {
-		say(a, c, "ещё не доставлены или удалены %s, one не знает; доставка их принесёт: %s",
+		say(a, c, "еще не доставлены или удалены %s, one не знает; доставка их принесет: %s",
 			subject.In, strings.Join(objectsOf(unsure), ", "))
 	}
 	if r.Lost = edits; len(edits) == 0 {
-		say(a, c, "затирать нечего: всё, что заменит доставка, есть в git")
+		say(a, c, "затирать нечего: все, что заменит доставка, есть в git")
 		return r, nil
 	}
 	lines := lostLines(r, j.Files())
 	if overwrite {
-		_, _ = fmt.Fprintf(c.ErrOrStderr(), "==> %s правки, которых нет в git, доставка их затрёт (--overwrite):\n%s\nпатч: %s\n",
+		_, _ = fmt.Fprintf(c.ErrOrStderr(), "==> %s правки, которых нет в git, доставка их затрет (--overwrite):\n%s\nпатч: %s\n",
 			subject.In, strings.Join(lines, "\n"), r.Diff)
 		return r, nil
 	}
-	return r, config.Refused("%s правки, которых нет в git, доставка их затёрла бы; база не тронута:\n%s\nпатч: %s\n"+
-		"нужны – %s, коммит, one release и снова one push; не нужны – доставить поверх: --overwrite",
+	return r, config.Refused("%s правки, которых нет в git, доставка их затерла бы; база не тронута:\n%s\nпатч: %s\n"+
+		"если они нужны: %s, коммит, one release и снова one push; если не нужны, доставьте поверх: --overwrite",
 		subject.In, strings.Join(firstN(lines, 40), "\n"), r.Diff, toGit(r, j.Files(), b.Name == cp.Prod))
 }
 
@@ -404,7 +404,7 @@ func toGit(r *prod.Report, files string, isProd bool) string {
 	if slices.ContainsFunc(r.Deleted, func(f string) bool {
 		return slices.Contains(r.Lost, f)
 	}) {
-		how += ", удалённые там удалить"
+		how += ", удаленные там удалить"
 	}
 	return how + ", one deploy"
 }
@@ -438,12 +438,12 @@ func lostLines(r *prod.Report, files string) []string {
 		l := fmt.Sprintf("  %s (%d)", name, o.n)
 		switch {
 		case o.gone == o.n && !exists(name+".xml"):
-			l += " – удалён на базе"
+			l += ": удален на базе"
 		case o.gone > 0:
-			l += fmt.Sprintf(" – на базе удалено файлов: %d", o.gone)
+			l += fmt.Sprintf(": на базе удалено файлов %d", o.gone)
 		}
 		if o.ours > 0 {
-			l += " – правили и у нас"
+			l += ", правили и у нас"
 		}
 		lines = append(lines, l)
 	}
@@ -531,14 +531,14 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 	}
 	r, err := prod.Pull(c.Context(), j, false)
 	if err != nil {
-		return nil, fmt.Errorf("доставлено, но сверка с git не сделана (.cf базы – %s): %w", cf, err)
+		return nil, fmt.Errorf("доставлено, но сверка с git не сделана (.cf базы: %s): %w", cf, err)
 	}
 	if r == nil {
 		return nil, nil
 	}
 	if len(merge) == 0 {
 		if !r.Same() {
-			return r, fmt.Errorf("после доставки %s отличается от git (%s): выше – что именно", subject.Name, r.Base)
+			return r, fmt.Errorf("после доставки %s отличается от git (%s), что именно: выше", subject.Name, r.Base)
 		}
 		say(a, c, "%s = git (%s)", subject.Name, r.Base)
 		return r, nil
@@ -553,7 +553,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 	if len(d.lost) > 0 {
 		but = ", кроме прав на то, чего в базе нет (--drop-rights)"
 	}
-	say(a, c, "доставленные объекты = git%s; остальные отличия базы – выше, их push не трогал", but)
+	say(a, c, "доставленные объекты = git%s; остальные отличия базы выше, их push не трогал", but)
 	return r, nil
 }
 
@@ -563,11 +563,11 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 // configuration of a database: that is F7, a person's.
 func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB bool) error {
 	if updateDB {
-		return config.Refused("%s – база через агента: конфигурацию базы данных агент не обновляет, загруженное "+
-			"принимает человек – Конфигуратор, F7. Загрузить: one cfg load без --update-db", b.Name)
+		return config.Refused("база %s доступна через агента: конфигурацию базы данных агент не обновляет, загруженное "+
+			"принимает человек в Конфигураторе, F7. Загрузить: one cfg load без --update-db", b.Name)
 	}
 	if b.Role == config.RoleProd {
-		return config.Refused("%s – рабочая база: .cf на неё доставляет one push (проверка непринятых правок, "+
+		return config.Refused("база %s рабочая: .cf на нее доставляет one push (проверка непринятых правок, "+
 			"прежняя конфигурация в .cf, сверка с git)", b.Name)
 	}
 	file, err := filepath.Abs(cf)
@@ -582,7 +582,7 @@ func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB bo
 		return err
 	}
 	remote := fmt.Sprintf("%s-load-%s.cf", b.Name, time.Now().Format("20060102-150405"))
-	say(a, c, "%s → %s (агент %s)", file, b.Name, b.Agent.Name)
+	say(a, c, "%s в базу %s (агент %s)", file, b.Name, b.Agent.Name)
 	if !a.preview {
 		say(a, c, "загружаю .cf на агента: %s", remote)
 	}
@@ -619,7 +619,7 @@ func (a *app) agentCompare(c *cobra.Command, b *config.Base, full bool) (*platfo
 // it returns where the .cf saved is.
 func (a *app) agentRollback(c *cobra.Command, b *config.Base, allowProd bool, res *agent.RollbackResult) (string, error) {
 	if b.Role == config.RoleProd && !allowProd {
-		return "", config.Refused("%s – рабочая база (role: prod): возврат на ней – только с --allow-prod", b.Name)
+		return "", config.Refused("база %s рабочая (role: prod): возврат на ней только с --allow-prod", b.Name)
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {

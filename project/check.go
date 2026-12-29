@@ -136,10 +136,10 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 		}
 		switch {
 		case o.Baseline:
-			p.Say("Базовый список ошибок проверки: %d – %s", len(errs), file)
+			p.Say("Базовый список ошибок проверки (%d): %s", len(errs), file)
 		case len(errs) > 0:
-			p.Say("Базового списка ошибок проверки ещё не было: ошибки этой проверки (%d) записаны как известные – %s. "+
-				"Дальше код 1 только на новые; все ошибки – в логе %s", len(errs), file, res.LogFile)
+			p.Say("Базового списка ошибок проверки еще не было: ошибки этой проверки (%d) записаны как известные в %s. "+
+				"Дальше код 1 только на новые; все ошибки в логе %s", len(errs), file, res.LogFile)
 		default:
 			p.Done("Проверка модулей: ошибок нет")
 		}
@@ -179,8 +179,8 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 			p.Line("    %s", e.code)
 		}
 	}
-	return fmt.Errorf("проверка модулей: новых ошибок %d (выше), %s – %s. "+
-		"Если новые – не ошибки, а так и задумано: one cfg check --baseline", len(fresh), summary, file)
+	return fmt.Errorf("проверка модулей: новых ошибок %d (выше), %s: %s. "+
+		"Если это не ошибки, а так и задумано: one cfg check --baseline", len(fresh), summary, file)
 }
 
 // checkError is one error of the module check: its line with the module

@@ -140,7 +140,7 @@ func (a *app) listBases(c *cobra.Command) error {
 			if r.Current {
 				mark = "*"
 			}
-			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", mark, r.Name, cmp.Or(r.Role, "–"), r.Connection, r.Source)
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", mark, r.Name, cmp.Or(r.Role, "-"), r.Connection, r.Source)
 			continue
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.Name, r.Role, r.Connection, r.Source)
@@ -193,7 +193,7 @@ func (a *app) agentNamed(name string) (*config.Agent, error) {
 	case len(names) == 0:
 		return nil, config.NotFound("агентов в %s нет: one agent trust <имя> https://сервер:3230", a.cfg.File)
 	case name == "" && len(names) > 1:
-		return nil, usageError{fmt.Errorf("агентов несколько: %s – укажите, какой: --agent <имя>", strings.Join(names, ", "))}
+		return nil, usageError{fmt.Errorf("агентов несколько: %s. Укажите, какой: --agent <имя>", strings.Join(names, ", "))}
 	case name == "":
 		name = names[0]
 	}

@@ -185,7 +185,7 @@ func TestCheckBaseline(t *testing.T) {
 	ctx, o := t.Context(), CheckOptions{}
 
 	log = a + b
-	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "ещё не было") {
+	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "еще не было") {
 		t.Fatalf("the first check: %v\n%s", err, out.String())
 	}
 	if strings.Contains(out.String(), "Инициализировать") {
@@ -218,7 +218,7 @@ func TestCheckBaseline(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := p.CheckModules(ctx, CheckOptions{Baseline: true}); err != nil || !strings.Contains(out.String(), "Базовый список ошибок проверки: 2") {
+	if err := p.CheckModules(ctx, CheckOptions{Baseline: true}); err != nil || !strings.Contains(out.String(), "Базовый список ошибок проверки (2)") {
 		t.Errorf("--baseline: %v\n%s", err, out.String())
 	}
 	if err := p.CheckModules(ctx, o); err != nil {

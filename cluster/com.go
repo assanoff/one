@@ -126,7 +126,7 @@ func (a *comAdmin) connect(method, addr string) (*ole.IDispatch, error) {
 		if e, ok := errors.AsType[*com.Error](err); ok {
 			err = errors.New(serverError(e.Text()))
 		}
-		return nil, fmt.Errorf("%w (COM-коннектор – %s, сервер должен быть той же версии)",
+		return nil, fmt.Errorf("%w (версия COM-коннектора %s, сервер должен быть той же версии)",
 			err, platform.ConnectorVersion(platform.Connector(com.ProgID)))
 	}
 	d, err := com.Object(v, method)
@@ -137,8 +137,8 @@ func (a *comAdmin) connect(method, addr string) (*ole.IDispatch, error) {
 }
 
 // serverError is what a message of the platform's network layer says, of
-// "server_addr=… descr=<what> ;\n<the same of another address> line=1068
-// file=src\…": without the address, already named, and the place in its
+// "server_addr=... descr=<what> ;\n<the same of another address> line=1068
+// file=src\...": without the address, already named, and the place in its
 // sources.
 func serverError(s string) string {
 	if _, rest, ok := strings.Cut(s, "descr="); ok {

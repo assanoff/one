@@ -122,7 +122,7 @@ func (s *Server) takeBase(ctx context.Context, op *Op) (platform.Conn, func(), e
 	if err != nil {
 		return conn, nil, err
 	}
-	release, err := s.pool.hold(ctx, b.Name, fmt.Sprintf("идёт операция %s %s", op.Op, op.ID))
+	release, err := s.pool.hold(ctx, b.Name, fmt.Sprintf("идет операция %s %s", op.Op, op.ID))
 	if err != nil {
 		return conn, nil, err
 	}
@@ -132,8 +132,8 @@ func (s *Server) takeBase(ctx context.Context, op *Op) (platform.Conn, func(), e
 		case errors.Is(err, fs.ErrNotExist):
 			err = config.NotFound("нет файловой базы %s (%s)", b.Name, b.File)
 		case err == nil && open:
-			err = config.Refused("база %s открыта – Конфигуратором, клиентом или COM-соединением: "+
-				"закройте её и повторите", b.Name)
+			err = config.Refused("база %s открыта в Конфигураторе, клиенте или через COM: "+
+				"закройте ее и повторите", b.Name)
 		}
 		if err != nil {
 			release()
@@ -175,7 +175,7 @@ func (s *Server) upload(req OpRequest, name string) (string, error) {
 		want = ".epf или .erf"
 	}
 	if name == "" {
-		return "", errUsage("нужен file: %s в файлах агента (PUT /v1/files/%s-…)", want, req.Base)
+		return "", errUsage("нужен file: %s в файлах агента (PUT /v1/files/%s-...)", want, req.Base)
 	}
 	if err := checkFileName(name); err != nil {
 		return "", err
@@ -188,7 +188,7 @@ func (s *Server) upload(req OpRequest, name string) (string, error) {
 		return "", errUsage("файл %s загружен только для сравнения (cfg.compare)", name)
 	}
 	if s.baseOfFile(name) != req.Base {
-		return "", errUsage("файл %s не базы %s: его имя должно начинаться с «%s-»", name, req.Base, req.Base)
+		return "", errUsage("файл %s не базы %s: его имя должно начинаться с %s-", name, req.Base, req.Base)
 	}
 	path := s.cfg.Path(FilesDir + "/" + name)
 	if !req.Preview && !fileflow.Exists(path) {
@@ -213,7 +213,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 	}
 	base := s.baseOfFile(name)
 	if base == "" {
-		return errUsage("файл %s не назван по базе: имя начинается с «<база>-»", name)
+		return errUsage("файл %s не назван по базе: имя начинается с <база>-", name)
 	}
 	b, err := s.base(u, base)
 	if err != nil {
@@ -253,7 +253,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 	sum := hex.EncodeToString(h.Sum(nil))
 	if want := r.Header.Get("X-Content-SHA256"); want != "" && !strings.EqualFold(want, sum) {
 		_ = os.Remove(tmp)
-		return errUsage("файл %s пришёл не целым: SHA-256 %s, а ждали %s", name, sum, want)
+		return errUsage("файл %s пришел не целым: SHA-256 %s, а ждали %s", name, sum, want)
 	}
 	if err := os.Rename(tmp, dst); err != nil {
 		return err
@@ -272,7 +272,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 
 // uploadOp is the operation a file of that name is uploaded for: a .cf is
 // push's (and cfg.load's, which takes less), or cfg.compare's when named so;
-// a processor or report enterprise.run's; "" – none.
+// a processor or report enterprise.run's; "" for none.
 func uploadOp(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".cf":
@@ -361,7 +361,7 @@ func parsePush(s *Server, req OpRequest) (any, error) {
 	case "", "load":
 		p.mode = "load"
 		if len(p.objects) > 0 {
-			return nil, errUsage("objects – только с mode: merge")
+			return nil, errUsage("objects указывают только с mode: merge")
 		}
 	case "merge":
 		if len(p.objects) == 0 {
@@ -382,7 +382,7 @@ func parsePush(s *Server, req OpRequest) (any, error) {
 		return nil, err
 	}
 	if p.dropRights && p.mode != "merge" {
-		return nil, errUsage("drop_rights – только с mode: merge")
+		return nil, errUsage("drop_rights указывают только с mode: merge")
 	}
 	return p, nil
 }
@@ -438,7 +438,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		if a.mode == "merge" {
 			what = "в названных объектах они будут заменены, остальные останутся и примутся вместе с доставленным"
 		}
-		say(op, "непринятые правки (--overwrite): %s; прежняя конфигурация – в %s", what, before)
+		say(op, "непринятые правки (--overwrite): %s; прежняя конфигурация сохранена в %s", what, before)
 		writeReport(op, was)
 	}
 	var done *project.Rehearsal
@@ -469,7 +469,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	}
 	if err != nil {
 		return fmt.Errorf("%w\nбаза данных работает по прежней конфигурации; изменилась ли основная, покажет "+
-			"one cfg diff %s, вернуть её: %s", err, op.Base, back)
+			"one cfg diff %s, вернуть ее: %s", err, op.Base, back)
 	}
 	// From here on the new configuration is in the base, whatever fails.
 	loaded := func(err error) error {
@@ -479,7 +479,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	say(op, "что изменит F7: конфигурация базы данных против основной")
 	now, err := r.Compare(ctx, conn, "push-pending", platform.DBCfg, platform.MainCfg, false)
 	if err != nil {
-		return loaded(fmt.Errorf("отчёт о том, что изменит F7, не сделан: %w", err))
+		return loaded(fmt.Errorf("отчет о том, что изменит F7, не сделан: %w", err))
 	}
 	if !op.Preview {
 		res.Pending = now
@@ -505,7 +505,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 func (s *Server) wayBack(op *Op, over bool, before string) string {
 	back := "one cfg rollback -b " + op.Base + allowProd(s.cfg.Bases[op.Base])
 	if over {
-		back += " (к конфигурации базы данных; непринятые правки – в " + before + ")"
+		back += " (к конфигурации базы данных; непринятые правки сохранены в " + before + ")"
 	}
 	return back
 }
@@ -520,7 +520,7 @@ func mergeObjects(ctx context.Context, op *Op, r *platform.Runner, conn platform
 		say(op, "объединять нечего: в %s эти объекты уже как в %s", op.Base, a.name)
 		return nil
 	}
-	say(op, "объединение: из %s – %s; остальные объекты – какие есть в базе", a.name, strings.Join(a.objects, ", "))
+	say(op, "объединение: из %s берутся %s, остальные объекты остаются как в базе", a.name, strings.Join(a.objects, ", "))
 	if _, err := r.Designer(ctx, conn, "push-merge", "/MergeCfg", a.path, "-Settings", done.Settings); err != nil {
 		return fmt.Errorf("объекты не объединены: %w", err)
 	}
@@ -579,7 +579,7 @@ func (s *Server) rehearse(ctx context.Context, op *Op, r *platform.Runner, conn 
 var pushAdvice = project.Advice{
 	Refs: "назовите и их: --merge %s",
 	Rights: "назовите и эти объекты: --merge %s\n" +
-		"или доставьте роли без этих прав: --drop-rights; появятся объекты – доставьте роли снова",
+		"или доставьте роли без этих прав: --drop-rights; когда объекты появятся, доставьте роли снова",
 	Parts: "обычно это значит, что доставляемое опирается на реквизиты объектов, которых в базе нет: " +
 		"назовите и эти объекты в --merge или доставьте .cf целиком",
 }

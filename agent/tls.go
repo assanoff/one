@@ -76,7 +76,7 @@ func MakeCert(certFile, keyFile string, hosts []string) (fingerprint string, err
 	return Fingerprint(der), nil
 }
 
-// Fingerprint is the SHA-256 of a certificate, as hex pairs: AB:CD:….
+// Fingerprint is the SHA-256 of a certificate, as hex pairs: AB:CD and so on.
 func Fingerprint(der []byte) string {
 	sum := sha256.Sum256(der)
 	h := strings.ToUpper(hex.EncodeToString(sum[:]))
@@ -146,7 +146,7 @@ func PinnedTLS(fingerprint string) *tls.Config {
 			}
 			got := Fingerprint(cs.PeerCertificates[0].Raw)
 			if !SameFingerprint(got, fingerprint) {
-				return fmt.Errorf("сертификат агента не тот: отпечаток %s, а записан %s – "+
+				return fmt.Errorf("сертификат агента не тот: отпечаток %s, а записан %s; "+
 					"если агент переустановлен, сверьте отпечаток с one agent status на сервере "+
 					"и повторите one agent trust", got, fingerprint)
 			}

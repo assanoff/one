@@ -250,7 +250,7 @@ bases:
 		t.Errorf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
-		"ошибка\tagent.yaml\tстрока 3: неизвестный ключ bogus\n", `allow-from "vpn"`, "база plain: пароль – только ссылка",
+		"ошибка\tagent.yaml\tстрока 3: неизвестный ключ bogus\n", `allow-from "vpn"`, "база plain: пароль задают только ссылкой",
 		"ошибка\tпароли\tбаза shop, data:", "внимание\tпароли\tбаза crm, admin:", "в порядке\tкластер\tsrv:1540",
 		"в порядке\tбаза shop\t", "ошибка\tбаза crm\tв кластере нет базы crm", "ошибка\tбаза plain\tнет файловой базы",
 		"внимание\tпользователи\t",

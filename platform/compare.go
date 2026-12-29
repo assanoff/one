@@ -203,7 +203,7 @@ func (r *Runner) compareBy(ctx context.Context, conn Conn, step, first, second, 
 func (r *Runner) sameTwice(ctx context.Context, conn Conn, step, dir, first, second, mapping string, full bool) (
 	*Comparison, error,
 ) {
-	r.say("отличий нет – проверяю: изредка платформа отвечает так и о разных конфигурациях")
+	r.say("отличий нет, проверяю еще раз: изредка платформа отвечает так и о разных конфигурациях")
 	var sums []string
 	files := []string{first, second}
 	for i, cfg := range files {
@@ -281,7 +281,7 @@ func (r *Runner) compare(ctx context.Context, conn Conn, step, dir, first, secon
 	}
 	data, err := os.ReadFile(file)
 	if err = cmp.Or(err, os.Remove(file)); err != nil { // the next run must write its own
-		return nil, fmt.Errorf("отчёт о сравнении не прочитан: %w", err)
+		return nil, fmt.Errorf("отчет о сравнении не прочитан: %w", err)
 	}
 	report := strings.Trim(DecodeLog(data), "\n")
 	legend, lines := splitReport(report)
@@ -291,7 +291,7 @@ func (r *Runner) compare(ctx context.Context, conn Conn, step, dir, first, secon
 	case legend:
 		c.Same = true
 	default: // never called the same for want of a report
-		return nil, fmt.Errorf("отчёт о сравнении пуст: %s", file)
+		return nil, fmt.Errorf("отчет о сравнении пуст: %s", file)
 	}
 	return c, nil
 }

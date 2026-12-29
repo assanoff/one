@@ -83,11 +83,11 @@ type take struct {
 
 // takeAdvice is what one cfg merge says to do about a refusal.
 var takeAdvice = Advice{
-	Refs: "возьмите и их: добавьте --take %s\nили очистите ссылки: --clear-unresolved – реквизит такого типа " +
+	Refs: "возьмите и их: добавьте --take %s\nили очистите ссылки: --clear-unresolved, тогда реквизит такого типа " +
 		"станет строкой, а роль, подсистема и подобные потеряют такую строку",
 	Rights: "возьмите и эти объекты или согласитесь на потерю: --clear-unresolved",
 	Parts: "обычно это значит, что взятое опирается на реквизиты объектов, которых в базе нет: " +
-		"возьмите и эти объекты или согласитесь на потерю – --clear-unresolved",
+		"возьмите и эти объекты или согласитесь на потерю: --clear-unresolved",
 }
 
 // Take is one cfg merge. With no Root there are no files: only the base.
@@ -178,7 +178,7 @@ func (t *take) committed(ctx context.Context) error {
 	if err != nil || len(dirty) == 0 {
 		return err
 	}
-	return refused("в файлах этих объектов незакоммиченные правки, объединение их затрёт:\n%s\n"+
+	return refused("в файлах этих объектов незакоммиченные правки, объединение их затрет:\n%s\n"+
 		"закоммитьте их или уберите", firstLines(dirty, 10))
 }
 
@@ -195,7 +195,7 @@ func (t *take) inSync(ctx context.Context) error {
 	if empty, err := noObjects(t.files); err != nil {
 		return err
 	} else if empty {
-		return refused("в базе %s ещё нет конфигурации: сначала one deploy", p.Base.Name)
+		return refused("в базе %s еще нет конфигурации: сначала one deploy", p.Base.Name)
 	}
 	at, ok := p.state().valid(p.Target())
 	var saved []string
@@ -211,12 +211,12 @@ func (t *take) inSync(ctx context.Context) error {
 	all := slices.Concat(d.edits, d.load, d.gone)
 	switch {
 	case !ok && len(all) > 0:
-		return refused("%s отличается от файлов проекта (файлов: %d), и что новее, неизвестно: one их ещё не сверял "+
-			"или в базу загружали .cf\n%s\nверны файлы – one deploy --overwrite; верна база – one cfg export и коммит",
+		return refused("%s отличается от файлов проекта (файлов: %d), и что новее, неизвестно: one их еще не сверял "+
+			"или в базу загружали .cf\n%s\nесли верны файлы: one deploy --overwrite; если верна база: one cfg export и коммит",
 			p.Base.Name, len(all), firstLines(all, 20))
 	case len(d.edits) > 0:
 		return refused("в %s правки, которых нет ни в рабочем дереве, ни в git (файлов: %d):\n%s\n"+
-			"нужны – one cfg export и коммит; не нужны – one deploy --overwrite",
+			"если они нужны: one cfg export и коммит; если не нужны: one deploy --overwrite",
 			p.Base.Name, len(d.edits), firstLines(d.edits, 20))
 	case len(d.load)+len(d.gone) > 0:
 		return refused("в файлах проекта то, чего нет в %s (файлов: %d):\n%s\nсначала загрузите их: one deploy",
@@ -242,7 +242,7 @@ func (t *take) assemble(ctx context.Context) (*Taken, string, error) {
 	if err := t.resolve(); err != nil {
 		return nil, "", err
 	}
-	t.Say("Объединение: %s из %s; остальное – как в %s", strings.Join(t.objects, ", "), t.Source, t.Base)
+	t.Say("Объединение: %s из %s; остальное как в %s", strings.Join(t.objects, ", "), t.Source, t.Base)
 	var done *Taken
 	err = t.build(ctx, source, was, func() error {
 		dump, _ := DumpToFiles(t.files)
@@ -322,10 +322,10 @@ func (t *take) resolve() error {
 		return refused("объект переименован:\n%s\nобъединение переименовало бы его и там, где на него ссылаются: "+
 			"сначала дайте ему в обеих конфигурациях одно имя", firstLines(renamed, 20))
 	case len(t.objects) == 0:
-		return refused("брать нечего: %s – только в %s, а объединение объекты не удаляет",
+		return refused("брать нечего: %s есть только в %s, а объединение объекты не удаляет",
 			strings.Join(t.skipped, ", "), t.Base)
 	case len(t.skipped) > 0:
-		t.Say("Пропущено: %s – только в %s, в источнике их нет, а объединение объекты не удаляет",
+		t.Say("Пропущено: %s есть только в %s, в источнике их нет, а объединение объекты не удаляет",
 			strings.Join(t.skipped, ", "), t.Base)
 	}
 	return nil
@@ -391,7 +391,7 @@ func (t *take) verify(ctx context.Context, source, was, built string) (*Taken, e
 // in anything but the objects taken, and returns the files that differ. Two
 // things follow from a change of the objects taken and are let through: their
 // lines in Configuration.xml, and another object that names a renamed or
-// deleted part of one taken – to the Designer it is the same. The order of
+// deleted part of one taken, as to the Designer it is the same. The order of
 // the objects can come from the source too, and that is told.
 func (t *take) verifyFiles(ctx context.Context) ([]string, error) {
 	after, err := WriteTree(ctx, t.repo)
@@ -446,7 +446,7 @@ func (t *take) verifyFiles(ctx context.Context) ([]string, error) {
 		t.p.Say("Порядок объектов в конфигурации стал как в источнике: Конфигуратор взял и его")
 	}
 	if len(renamed) > 0 {
-		t.p.Say("Реквизиты взятого названы и в других объектах – их файлы изменились вслед:")
+		t.p.Say("Реквизиты взятого названы и в других объектах, их файлы изменились вслед:")
 		for _, f := range renamed {
 			t.p.Line("%s", f)
 		}

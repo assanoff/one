@@ -54,7 +54,7 @@ type Op struct {
 	Finished *time.Time `json:"finished_at,omitempty"`
 	Files    []string   `json:"files"`
 	Error    *string    `json:"error"`
-	Code     string     `json:"error_code,omitempty"` // of the error, as an answer of the API has: NOT_FOUND, REFUSED…
+	Code     string     `json:"error_code,omitempty"` // of the error, as an answer of the API has: NOT_FOUND, REFUSED...
 	Result   any        `json:"result,omitempty"`     // what the operation found or did: sessions, the lock
 
 	args    any // the arguments, parsed by the kind
@@ -106,7 +106,7 @@ func (o *ops) add(op *Op) error {
 	}
 	for _, x := range o.list {
 		if x.Base == op.Base && x.under() {
-			return config.Refused("на базе %s уже идёт операция %s (%s): дождитесь её или отмените", x.Base, x.ID, x.Op)
+			return config.Refused("на базе %s уже идет операция %s (%s): дождитесь ее или отмените", x.Base, x.ID, x.Op)
 		}
 	}
 	o.list = append(o.list, op)

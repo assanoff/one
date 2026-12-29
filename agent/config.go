@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 // Package agent is one agent: the service on a 1C server that does there,
-// over HTTPS, what one cannot do from another machine – read data over COM,
+// over HTTPS, what one cannot do from another machine: read data over COM,
 // dump configurations, list the cluster. Its users and their keys are made
 // on the server only, never over the network.
 package agent
@@ -43,7 +43,7 @@ const (
 	SecretsDir = "secrets"
 )
 
-// DefaultListen is the port the agent listens on: in the range 3210–3240
+// DefaultListen is the port the agent listens on: in the range 3210-3240
 // the servers' firewalls leave open.
 const DefaultListen = ":3230"
 
@@ -84,7 +84,7 @@ type Limits struct {
 	KeepFiles   Age           `yaml:"keep-files"`  // files\ older than this are deleted; 0 keeps them
 }
 
-// Age is how long a file is kept: 30d, 720h; 0 – for good.
+// Age is how long a file is kept: 30d, 720h; 0 is for good.
 type Age time.Duration
 
 // maxDays is as good as for good, and fits a time.Duration.
@@ -100,7 +100,7 @@ func (a *Age) UnmarshalYAML(n *yaml.Node) error {
 		d = time.Duration(min(k, maxDays)) * 24 * time.Hour
 	}
 	if err != nil || d < 0 {
-		return fmt.Errorf("line %d: keep-files: нужен срок – 30d, 720h или 0 (не удалять), а дано %q", n.Line, n.Value)
+		return fmt.Errorf("line %d: keep-files: срок задают как 30d, 720h или 0 (не удалять), а дано %q", n.Line, n.Value)
 	}
 	*a = Age(d)
 	return nil
@@ -179,8 +179,8 @@ func ReadConfig(dir string) (*Config, []error) {
 		}
 		old := oldKey(data)
 		if old != "" {
-			wrong = append(wrong, fmt.Errorf("ключа cluster.%s больше нет: сеансы и запрет входа агент берёт через "+
-				"COM-коннектор, ras и rac.exe не нужны. Вместо cluster.ras и cluster.rac – cluster.agent, "+
+			wrong = append(wrong, fmt.Errorf("ключа cluster.%s больше нет: сеансы и запрет входа агент берет через "+
+				"COM-коннектор, ras и rac.exe не нужны. Вместо cluster.ras и cluster.rac укажите cluster.agent, "+
 				"адрес агента сервера 1С (ragent), по умолчанию %s", old, cluster.DefaultAgent))
 		}
 		for _, line := range types.Errors {
@@ -295,7 +295,7 @@ func (b *Base) fill(name string) error {
 	b.Role = cmp.Or(b.Role, config.RoleProd) // unknown means it may be prod
 	for _, p := range []string{b.Data.Password, b.Admin.Password} {
 		if p != "" && !config.IsSecretRef(p) {
-			return fmt.Errorf("база %s: пароль – только ссылка file:ПУТЬ или env:ИМЯ", name)
+			return fmt.Errorf("база %s: пароль задают только ссылкой file:ПУТЬ или env:ИМЯ", name)
 		}
 	}
 	return nil
@@ -347,17 +347,17 @@ func DefaultDir() string {
 }
 
 // ConfigTemplate is the agent.yaml init writes; %s is listen.
-const ConfigTemplate = `# one agent: настройки. Пароли – только ссылками: file:secrets\имя.txt (от этого
-# каталога) или env:ИМЯ; каталог secrets – только администраторам и учётке службы.
+const ConfigTemplate = `# one agent: настройки. Пароли задают только ссылками: file:secrets\имя.txt (от этого
+# каталога) или env:ИМЯ; каталог secrets доступен только администраторам и учетке службы.
 listen: %s
-# С каких адресов принимать запросы: сети VPN и офиса. Пока – только эта машина.
+# С каких адресов принимать запросы: сети VPN и офиса. Пока это только сама машина.
 allow-from: [127.0.0.1/32, "::1/128"]
 # platform: 8.3.25.1336            # по умолчанию самая новая с Конфигуратором
 allow-prod-writes: false           # изменения прод-баз выключены
-# Сеансы и запрет входа – через COM-коннектор: его версия равна версии сервера (one platform com).
+# Сеансы и запрет входа идут через COM-коннектор, его версия равна версии сервера (one platform com).
 cluster: {agent: "localhost:1540"} # агент сервера 1С (ragent)
 # cluster: {agent: "localhost:1540", name: "Локальный кластер", user: admin, password: file:secrets\cluster.txt}
-# keep-files – сколько хранить .cf и .dt в files\: 30d, 720h; 0 – не удалять.
+# keep-files: сколько хранить .cf и .dt в files\, например 30d или 720h; 0 отключает удаление.
 limits: {connections: 1, idle-close: 5m, queue-wait: 30s, rows: 1000, timeout: 60s, keep-files: 0}
 bases: {}
 # bases:                           # агент обслуживает только перечисленные базы

@@ -48,10 +48,11 @@ var kinds = []struct{ name, ru, one, oneRu string }{
 }
 
 // Kind is the platform's name of a kind of metadata given in either
-// language, plural or singular: "Справочники", "catalog" → "Catalogs".
-// The platform's Russian names have no ё: "Отчёты" is "Отчеты".
+// language, plural or singular: "Справочники", "catalog" give "Catalogs".
+// The platform's Russian names have no \u0451, the letter yo: a name typed
+// with it is the one with \u0435.
 func Kind(name string) (string, error) {
-	plain := strings.NewReplacer("ё", "е", "Ё", "Е").Replace(name)
+	plain := strings.NewReplacer("\u0451", "е", "\u0401", "Е").Replace(name)
 	for _, k := range kinds {
 		for _, n := range []string{k.name, k.ru, k.one, k.oneRu} {
 			if strings.EqualFold(n, plain) {
@@ -368,7 +369,7 @@ func (s *session) oneType(td, t *ole.IDispatch) (string, error) {
 	return callStr(s.conn, "String", t)
 }
 
-// xmlName asks from.method(arg) – XMLType of a type, XMLTypeOf of a value –
+// xmlName asks from.method(arg), XMLType of a type or XMLTypeOf of a value,
 // for the XML name of its type ("string", "decimal", "CatalogRef.Items"),
 // or "" for a type without one.
 func xmlName(from *ole.IDispatch, method string, arg *ole.IDispatch) (string, error) {

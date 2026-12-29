@@ -30,7 +30,7 @@ func newExecCmd(a *app) *cobra.Command {
 Параметры: -p Имя=значение для строки; -p Имя:=JSON для числа, булева, ссылки,
 даты или массива, как у one query. Коду они доступны в структуре Параметры
 (Параметры.Файл, Параметры.Объекты); без -p она пустая. Ссылка и дата
-записываются как {"type": "…", "id": "…"}, массив становится Массивом.
+записываются как {"type": "...", "id": "..."}, массив становится Массивом.
 
 С --rollback код выполняется в транзакции, которая откатывается в любом случае:
 данные базы остаются прежними. Действия вне базы (файлы, HTTP-запросы, письма)
@@ -46,7 +46,7 @@ func newExecCmd(a *app) *cobra.Command {
 ` + dataLong,
 		Example: `  one exec --rollback проверка.bsl
   echo 'Результат = Справочники.Валюты.НайтиПоКоду("398");' | one exec -b shop-one --rollback -
-  one exec -p Файл=C:\Temp\цены.xml -p 'Объекты:=[{"type":"CatalogRef.Номенклатура","id":"7f3c…"}]' загрузка.bsl
+  one exec -p Файл=C:\Temp\цены.xml -p 'Объекты:=[{"type":"CatalogRef.Номенклатура","id":"7f3c..."}]' загрузка.bsl
   one exec -b shop-test --rollback проверка.bsl   через агента на сервере
   one exec -n --rollback проверка.bsl        что будет сделано`,
 		Args: args(1, 1),
@@ -104,7 +104,7 @@ func newExecCmd(a *app) *cobra.Command {
 func newCallCmd(a *app) *cobra.Command {
 	var base string
 	c := &cobra.Command{
-		Use:   "call <Модуль.Функция> [аргумент…]",
+		Use:   "call <Модуль.Функция> [аргумент...]",
 		Short: "Вызов экспортной функции модуля (не на проде)",
 		Long: `Вызывает экспортную функцию или процедуру, доступную во внешнем соединении:
 общего модуля с флагом "Внешнее соединение" (Модуль.Функция) или модуля
@@ -112,21 +112,21 @@ func newCallCmd(a *app) *cobra.Command {
 JSON, сообщения (Сообщить()) печатаются строками.
 
 Аргументы задаются значениями JSON: строка в кавычках ('"00-001234"'), число,
-true, false, null, ссылка или дата {"type": "…", "id": "…"}, список массивом.
+true, false, null, ссылка или дата {"type": "...", "id": "..."}, список массивом.
 Вызов идет без транзакции: изменения, которые сделала функция, остаются. Для
 рабочих баз (role: prod) и серверных баз без роли отказ. В базе через агента
 функцию вызывает агент на сервере (операция data.call, ключу нужно право act).
 ` + dataLong,
 		Example: `  one call ОбщегоНазначения.ТекущаяДатаСеанса
   one call -b shop-one Справочники.Валюты.НайтиПоКоду '"398"'
-  one call -n ОбменДанными.Проверить '{"type":"CatalogRef.Узлы","id":"7f3c…"}'`,
+  one call -n ОбменДанными.Проверить '{"type":"CatalogRef.Узлы","id":"7f3c..."}'`,
 		Args: args(1, -1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			callArgs := make([]any, 0, len(operands)-1)
 			for i, s := range operands[1:] {
 				v, err := decodeJSON(s)
 				if err != nil {
-					return usageError{fmt.Errorf("аргумент %d %q – не JSON (%w): строку пишите в кавычках, '\"%s\"'",
+					return usageError{fmt.Errorf("аргумент %d %q не JSON (%w): строку пишите в кавычках, '\"%s\"'",
 						i+1, s, err, s)}
 				}
 				callArgs = append(callArgs, v)
@@ -176,7 +176,7 @@ func (a *app) codeBase(c *cobra.Command, name string) (*config.Base, *agent.Clie
 		return b, nil, nil
 	}
 	if b.Role == config.RoleProd {
-		return nil, nil, config.Refused("%s – рабочая база (role: prod): код в ней не выполняется никогда, "+
+		return nil, nil, config.Refused("база %s рабочая (role: prod): код в ней не выполняется никогда, "+
 			"и агент этого не делает", b.Name)
 	}
 	cl, err := agentClient(b.Agent)

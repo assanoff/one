@@ -16,7 +16,7 @@ import (
 // Stdio is the stdio transport with one change: when the client closes its
 // end of the input, the server first answers the requests it has read. The
 // SDK ends the session at the end of input at once, so a script that wrote
-// its requests and closed the pipe (echo … | one mcp serve) got no answers.
+// its requests and closed the pipe (echo ... | one mcp serve) got no answers.
 func Stdio(in io.Reader, out io.Writer) mcp.Transport {
 	p := &pending{}
 	p.cond = sync.NewCond(&p.mu)

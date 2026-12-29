@@ -39,7 +39,7 @@ bases:
 	all := errors.Join(wrong...).Error()
 	for _, want := range []string{
 		"строка 2: неизвестный ключ bogus", "строка 3: значение не того вида", `allow-from "vpn"`,
-		"база both: file и ref вместе", "база open: пароль – только ссылка",
+		"база both: file и ref вместе", "база open: пароль задают только ссылкой",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no %q in\n%s", want, all)
@@ -75,7 +75,7 @@ func TestOldAgent(t *testing.T) {
 		t.Errorf("without -v: %+v, %v", op, err)
 	}
 	_, err := cl.Start(t.Context(), OpRequest{Op: "cfg.dump", Base: "shop", Verbose: true})
-	if !errors.Is(err, config.ErrRefused) || !strings.Contains(err.Error(), "ещё не умеет -v") {
+	if !errors.Is(err, config.ErrRefused) || !strings.Contains(err.Error(), "еще не умеет -v") {
 		t.Errorf("with -v: %v", err)
 	}
 	if _, err := cl.Start(t.Context(), OpRequest{Op: "", Args: map[string]any{"a": 1}, Verbose: false}); err != nil {

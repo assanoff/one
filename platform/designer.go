@@ -97,7 +97,7 @@ func (r *Runner) Designer(ctx context.Context, conn Conn, step string, opts ...s
 // with an error in its log rather than waits. What the code it runs says
 // with Сообщить() goes to the log too (Messages). A client the code does
 // not end, or one that shows a window later (an error, a question), runs
-// until Timeout. opts are e.g. "/C", "…" or "/Execute", "x.epf".
+// until Timeout. opts are e.g. "/C", "..." or "/Execute", "x.epf".
 func (r *Runner) Enterprise(ctx context.Context, conn Conn, step string, opts ...string) (*Result, error) {
 	return r.batch(ctx, "ENTERPRISE", conn, step, opts)
 }
@@ -157,8 +157,8 @@ const NoWindows = "Запрещено использование окон"
 // CreateInfobase makes a file base in dir: an empty one, or one from
 // template, a .cf or a .dt.
 func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Result, error) {
-	// File= without quotes: with them CREATEINFOBASE answers «Неверные или
-	// отсутствующие параметры соединения» (8.3.27).
+	// File= without quotes: with them CREATEINFOBASE answers "Неверные или
+	// отсутствующие параметры соединения" (8.3.27).
 	var opts []string
 	if template != "" {
 		opts = []string{"/UseTemplate", template}
@@ -256,7 +256,7 @@ func (r *Runner) PrintLog(res *Result) {
 		_, _ = fmt.Fprintln(r.Out, "    "+l)
 	}
 	if res.Hidden > 0 {
-		hint := "все – с -v"
+		hint := "все покажет -v"
 		if r.LogFileHint {
 			hint += " или в " + res.LogFile
 		}

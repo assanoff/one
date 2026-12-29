@@ -21,7 +21,7 @@ var gitignore = []string{".env", ".one/"}
 // there mixed line ends, and reads it byte for byte; git converts nothing.
 var gitattributes = []string{
 	"# 1С пишет выгрузку с CRLF, BOM и местами смешанными окончаниями строк",
-	"# и читает её байт в байт: git ничего не конвертирует. cr-at-eol – чтобы",
+	"# и читает ее байт в байт: git ничего не конвертирует. cr-at-eol нужен, чтобы",
 	"# git diff не подсвечивал CR в конце строк.",
 	"* -text whitespace=cr-at-eol",
 }

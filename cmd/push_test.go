@@ -151,7 +151,7 @@ func TestPrintReportSubject(t *testing.T) {
 	printReport(&b, r, prod.BaseSubject("shop-test"))
 	out := b.String()
 	for _, want := range []string{
-		"shop: база shop-test (", "в базе shop-test СТАРАЯ версия", "у нас, ещё нет в базе shop-test",
+		"shop: база shop-test (", "в базе shop-test СТАРАЯ версия", "у нас, еще нет в базе shop-test",
 		"патч отличий базы shop-test от git",
 	} {
 		if !strings.Contains(out, want) {
@@ -169,7 +169,7 @@ func TestPrintReportSubject(t *testing.T) {
 }
 
 func TestFirstN(t *testing.T) {
-	if got := firstN([]string{"a", "b", "c"}, 2); !slices.Equal(got, []string{"a", "b", "… и ещё 1"}) {
+	if got := firstN([]string{"a", "b", "c"}, 2); !slices.Equal(got, []string{"a", "b", "... и еще 1"}) {
 		t.Errorf("firstN = %q", got)
 	}
 	if got := firstN([]string{"a"}, 2); !slices.Equal(got, []string{"a"}) {
@@ -194,13 +194,13 @@ func TestLostLines(t *testing.T) {
 		},
 	}
 	want := []string{
-		"  Catalogs/Нет (2) – удалён на базе",
-		"  Catalogs/Товары (1) – на базе удалено файлов: 1",
+		"  Catalogs/Нет (2): удален на базе",
+		"  Catalogs/Товары (1): на базе удалено файлов 1",
 		"  Configuration (1)",
-		"  Склады (1) – правили и у нас",
+		"  Склады (1), правили и у нас",
 		"  Товары (1)",
-		"  Товары/Ext (1) – удалён на базе",
-		"  Цены (1) – удалён на базе – правили и у нас",
+		"  Товары/Ext (1): удален на базе",
+		"  Цены (1): удален на базе, правили и у нас",
 	}
 	if got := lostLines(r, files); !slices.Equal(got, want) {
 		t.Errorf("lostLines =\n%s", strings.Join(got, "\n"))

@@ -142,8 +142,8 @@ func (a *app) printRun(c *cobra.Command, out *platform.RunResult, err error) err
 		}
 	}
 	if err != nil && strings.Contains(strings.Join(out.Messages, "\n"), platform.NoWindows) {
-		err = fmt.Errorf("%w – клиенту понадобилось окно: проверьте пользователя и пароль базы, "+
-			"а код – что он не задаёт вопросов", err)
+		err = fmt.Errorf("%w; клиенту понадобилось окно: проверьте пользователя и пароль базы, "+
+			"а в коде, что он не задает вопросов", err)
 	}
 	return err
 }
@@ -152,7 +152,7 @@ func (a *app) printRun(c *cobra.Command, out *platform.RunResult, err error) err
 // and is removed after the run.
 func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
 	if b.Role == config.RoleProd {
-		return config.Refused("%s – рабочая база (role: prod): клиента на ней агент не запускает никогда", b.Name)
+		return config.Refused("база %s рабочая (role: prod): клиента на ней агент не запускает никогда", b.Name)
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {
@@ -166,7 +166,7 @@ func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
 		remote := fmt.Sprintf("%s-run-%s%s", b.Name, time.Now().Format("20060102-150405"),
 			strings.ToLower(filepath.Ext(o.execute)))
 		args["file"] = remote
-		say(a, c, "%s → агент %s: %s", o.execute, b.Agent.Name, remote)
+		say(a, c, "%s на агент %s: %s", o.execute, b.Agent.Name, remote)
 		drop, err := a.upload(c, cl, o.execute, remote, "обработка осталась на агенте")
 		if err != nil {
 			return err

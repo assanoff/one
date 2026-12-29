@@ -84,7 +84,7 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request, u *User) error
 	}
 	kind := r.URL.Query().Get("kind")
 	if kind == "" {
-		return errUsage("нет kind: вид объектов (Catalogs, Справочники, …)")
+		return errUsage("нет kind: вид объектов (Catalogs, Справочники, ...)")
 	}
 	noteCall(r).detail = kind
 	res, err := b.Metadata(r.Context(), kind, r.URL.Query().Get("contains"))
@@ -102,7 +102,7 @@ func (s *Server) describe(w http.ResponseWriter, r *http.Request, u *User) error
 	}
 	name := r.URL.Query().Get("name")
 	if name == "" {
-		return errUsage("нет name: Справочник.Имя, Документ.Имя, …")
+		return errUsage("нет name: Справочник.Имя, Документ.Имя, ...")
 	}
 	noteCall(r).detail = name
 	res, err := b.Describe(r.Context(), name)
@@ -116,7 +116,7 @@ func (s *Server) describe(w http.ResponseWriter, r *http.Request, u *User) error
 func firstLine(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > 200 {
-		return string(r[:200]) + "…"
+		return string(r[:200]) + "..."
 	}
 	return s
 }
@@ -330,7 +330,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *User) error {
 			http.Redirect(w, r, "/login?bad=1", http.StatusSeeOther)
 			return nil
 		}
-		return errUnauthenticated("ключ неверен, отозван или истёк")
+		return errUnauthenticated("ключ неверен, отозван или истек")
 	}
 	id, sess := s.sessions.add(u.Name)
 	http.SetCookie(w, &http.Cookie{
@@ -482,8 +482,8 @@ func withUser(ctx context.Context, u *User) context.Context {
 	return context.WithValue(ctx, userKey{}, u)
 }
 
-// mcpServer is the MCP server of a request: /mcp/{base} – the data tools
-// of mcpserver over that base; /mcp – the agent's own lists.
+// mcpServer is the MCP server of a request: /mcp/{base} is the data tools
+// of mcpserver over that base; /mcp is the agent's own lists.
 func (s *Server) mcpServer(r *http.Request) *mcp.Server {
 	u, _ := r.Context().Value(userKey{}).(*User)
 	if name := r.PathValue("base"); name != "" {

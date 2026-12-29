@@ -44,7 +44,7 @@ func (p *Project) Plan(full bool) (*Plan, error) {
 	}
 	at, ok := p.state().valid(p.Target())
 	if !ok {
-		return &Plan{Full: "эта база ещё не загружалась из этого проекта"}, nil
+		return &Plan{Full: "эта база еще не загружалась из этого проекта"}, nil
 	}
 	files, err := configFiles(p.Root)
 	if err != nil {
@@ -116,7 +116,7 @@ func (p *Project) planOf(changed, gone, files []string) *Plan {
 	}
 	switch {
 	case pl.root && len(gone) == 0:
-		pl.Merge = "изменён Configuration.xml"
+		pl.Merge = "изменен Configuration.xml"
 	case len(gone) > 0:
 		pl.Merge = "удалены файлы, например " + gone[0]
 	case role != "":
@@ -177,7 +177,7 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 		pl.Merge = mergeAsked
 	}
 	if !o.Full && p.Preview {
-		p.Say("План по времени файлов: на деле one сначала выгрузит изменённые объекты базы и сверит их с рабочим деревом")
+		p.Say("План по времени файлов: на деле one сначала выгрузит измененные объекты базы и сверит их с рабочим деревом")
 	}
 	return pl, p.deploy(ctx, pl, o)
 }
@@ -221,8 +221,8 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 func (p *Project) deployXML(ctx context.Context, pl *Plan) error {
 	load := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
 	if pl.Full != "" {
-		p.Say("Полная загрузка из XML: %s. Платформа 8.3.27 может расширить при ней права ролей: "+
-			"сверить их с git – one cfg roles", pl.Full)
+		p.Say("Полная загрузка из XML: %s. Платформа 8.3.27 может расширить при ней права ролей, "+
+			"сверить их с git: one cfg roles", pl.Full)
 		return p.load(ctx, load)
 	}
 	p.Say("Частичная загрузка: объектов %d, файлов %d", len(pl.Objects), len(pl.Files))
@@ -278,7 +278,7 @@ func (p *Project) load(ctx context.Context, args []string) error {
 	_, err := p.Runner.Designer(ctx, p.Conn, "load", append(args, "-updateConfigDumpInfo")...)
 	if err != nil {
 		err = fmt.Errorf("загрузка не выполнена: %w. Конфигуратор базы должен быть закрыт; "+
-			"если дело в частичной загрузке – повторите с --full", err)
+			"если дело в частичной загрузке, повторите с --full", err)
 	} else {
 		err = p.SaveState()
 	}

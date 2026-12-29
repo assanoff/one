@@ -93,7 +93,7 @@ func waitRunning(query func() (svc.Status, error), wait, every time.Duration) er
 			}
 			return fmt.Errorf("служба остановилась, не запустившись (код выхода %d)", code)
 		case time.Now().After(deadline):
-			return fmt.Errorf("служба не перешла в состояние «работает» за %s (%s)", wait, stateName(st.State))
+			return fmt.Errorf("служба не перешла в состояние работы за %s (%s)", wait, stateName(st.State))
 		}
 		time.Sleep(every)
 	}
@@ -284,7 +284,7 @@ func Uninstall() error {
 		return adminHint(err)
 	}
 	if err := eventlog.Remove(ServiceName); err != nil && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
-		return fmt.Errorf("служба удалена, источник журнала %s – нет: %w", ServiceName, adminHint(err))
+		return fmt.Errorf("служба удалена, источник журнала %s не удален: %w", ServiceName, adminHint(err))
 	}
 	return nil
 }
@@ -332,7 +332,7 @@ func stateName(s svc.State) string {
 
 func adminHint(err error) error {
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-		return config.Refused("%v – службы ставит и удаляет администратор: PowerShell «от имени администратора»", err)
+		return config.Refused("%v: службы ставит и удаляет администратор, запустите PowerShell от имени администратора", err)
 	}
 	return err
 }

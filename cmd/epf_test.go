@@ -28,7 +28,7 @@ func TestExternalRoot(t *testing.T) {
 	}
 	epf := write("epf/Цены.xml", `<MetaDataObject><ExternalDataProcessor uuid="1">`)
 	write("epf/Цены/Ext/ObjectModule.bsl", "")
-	erf := write("erf/Отчёт.xml", `<MetaDataObject><ExternalReport uuid="2">`)
+	erf := write("erf/Отчет.xml", `<MetaDataObject><ExternalReport uuid="2">`)
 	write("two/a.xml", "")
 	write("two/b.xml", "")
 	cfg := write("cfg/Configuration.xml", `<MetaDataObject><Configuration uuid="3">`)

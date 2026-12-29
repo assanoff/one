@@ -43,7 +43,7 @@ func newQueryCmd(a *app) *cobra.Command {
 данные не меняет.
 
 Параметры: -p Имя=значение для строки; -p Имя:=JSON для числа, булева, ссылки,
-даты или списка. Ссылка и дата записываются как {"type": "…", "id": "…"}, так же
+даты или списка. Ссылка и дата записываются как {"type": "...", "id": "..."}, так же
 их возвращает запрос с --json; список для В (&Имя) записывается массивом.
 
 В таблице длинные значения обрезаны; в таблице и TSV ссылки показаны
@@ -93,9 +93,9 @@ func newQueryCmd(a *app) *cobra.Command {
 			}
 			switch {
 			case res.Truncated && b.Agent != nil && (limit == 0 || len(res.Rows) < limit):
-				say(a, c, "показаны первые %d строк: больше агент не отдаёт (limits.rows в agent.yaml)", len(res.Rows))
+				say(a, c, "показаны первые %d строк: больше агент не отдает (limits.rows в agent.yaml)", len(res.Rows))
 			case res.Truncated:
-				say(a, c, "показаны первые %d строк; все – --limit 0", limit)
+				say(a, c, "показаны первые %d строк; все покажет --limit 0", limit)
 			}
 			switch {
 			case format == "json":
@@ -162,7 +162,7 @@ func decodeJSON(s string) (any, error) {
 	}
 	// More would let "1}" through: it looks for the end of an array or object.
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("после значения ещё что-то: %q", s)
+		return nil, fmt.Errorf("после значения еще что-то: %q", s)
 	}
 	return v, nil
 }

@@ -154,11 +154,11 @@ func printStatus(w io.Writer, s projectStatus) {
 	}
 	switch {
 	case s.Dev.Synced:
-		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; мимо one – увидит one deploy)\n", s.Dev.Base)
+		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; правку мимо one увидит one deploy)\n", s.Dev.Base)
 	case s.Dev.Full != "":
-		_, _ = fmt.Fprintf(w, "    %s: %s – one deploy сверит базу с рабочим деревом\n", s.Dev.Base, s.Dev.Full)
+		_, _ = fmt.Fprintf(w, "    %s: %s, one deploy сверит базу с рабочим деревом\n", s.Dev.Base, s.Dev.Full)
 	case s.Dev.Merge != "":
-		_, _ = fmt.Fprintf(w, "    %s: %s – one deploy загрузит через служебную базу\n", s.Dev.Base, s.Dev.Merge)
+		_, _ = fmt.Fprintf(w, "    %s: %s, one deploy загрузит через служебную базу\n", s.Dev.Base, s.Dev.Merge)
 	default:
 		_, _ = fmt.Fprintf(w, "    %s: загрузить объектов %d (one deploy): %s\n",
 			s.Dev.Base, len(s.Dev.Objects), strings.Join(s.Dev.Objects, ", "))
@@ -186,7 +186,7 @@ func printStatus(w io.Writer, s projectStatus) {
 				parts = append(parts, fmt.Sprintf("%s %d", kv.name, kv.n))
 			}
 		}
-		_, _ = fmt.Fprintf(w, "    прод (%s): файлов – %s (one diff)\n", r.CFDate, strings.Join(parts, ", "))
+		_, _ = fmt.Fprintf(w, "    прод (%s), файлов: %s (one diff)\n", r.CFDate, strings.Join(parts, ", "))
 	}
 	switch {
 	case s.Prod.Stale:
@@ -196,6 +196,6 @@ func printStatus(w io.Writer, s projectStatus) {
 		if r.Agent == "" {
 			with = " с файлом " + r.CF
 		}
-		_, _ = fmt.Fprintf(w, "    сверка%s – %s; что на проде сейчас – one diff\n", with, r.Checked.Format("02.01.2006 15:04"))
+		_, _ = fmt.Fprintf(w, "    сверка%s: %s; что на проде сейчас, покажет one diff\n", with, r.Checked.Format("02.01.2006 15:04"))
 	}
 }

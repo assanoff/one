@@ -69,7 +69,7 @@ func TestConfigFiles(t *testing.T) {
 
 func TestPlan(t *testing.T) {
 	p := tree(t, files...)
-	if pl, _ := p.Plan(false); !strings.Contains(pl.Full, "ещё не загружалась") {
+	if pl, _ := p.Plan(false); !strings.Contains(pl.Full, "еще не загружалась") {
 		t.Errorf("no state: %+v", pl)
 	}
 	if err := p.SaveState(); err != nil {
@@ -90,7 +90,7 @@ func TestPlan(t *testing.T) {
 	}
 
 	later(t, p.Root, "Configuration.xml")
-	if pl, _ := p.Plan(false); pl.Full != "" || pl.Merge != "изменён Configuration.xml" {
+	if pl, _ := p.Plan(false); pl.Full != "" || pl.Merge != "изменен Configuration.xml" {
 		t.Errorf("Configuration.xml changed: %+v", pl)
 	}
 
@@ -105,7 +105,7 @@ func TestPlan(t *testing.T) {
 	}
 
 	p.Base = &config.Base{Name: "y-one", File: `C:\bases\y-one`}
-	if pl, _ := p.Plan(false); !strings.Contains(pl.Full, "ещё не загружалась") {
+	if pl, _ := p.Plan(false); !strings.Contains(pl.Full, "еще не загружалась") {
 		t.Errorf("another base: %+v", pl)
 	}
 }
