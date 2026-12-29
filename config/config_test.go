@@ -233,9 +233,56 @@ func TestFileSecret(t *testing.T) {
 	}
 }
 
-// TestNoBuiltInFolders: no folder has a default but conf, from home; one a
-// command needs and no one set says how to set it.
-func TestNoBuiltInFolders(t *testing.T) {
+// userHome makes dir the home folder of the user, "" none at all.
+func userHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("HOME", dir)
+}
+
+// TestDefaultFolders: the folders nobody set are in ~/one, a set home takes
+// conf and artifacts along, and what is set stays. Nothing is made.
+func TestDefaultFolders(t *testing.T) {
+	user := t.TempDir()
+	userHome(t, user)
+	one := filepath.Join(user, "one")
+	for _, tc := range []struct {
+		name            string
+		set             Config
+		home, conf, art string
+		byDefault       string
+	}{
+		{"nothing", Config{}, one, filepath.Join(one, "conf"), filepath.Join(one, "artifacts"), "home conf artifacts"},
+		{"home", Config{Home: "b"}, "b", filepath.Join("b", "conf"), filepath.Join("b", "artifacts"), "conf artifacts"},
+		{"conf", Config{Conf: "p"}, one, "p", filepath.Join(one, "artifacts"), "home artifacts"},
+		{"all", Config{Home: "b", Conf: "p", Artifacts: "a"}, "b", "p", "a", ""},
+	} {
+		c := tc.set
+		if err := c.Fill(); err != nil {
+			t.Fatal(err)
+		}
+		if c.Home != tc.home || c.Conf != tc.conf || c.Artifacts != tc.art || c.ProdDir != "" {
+			t.Errorf("%s: %s, %s, %s, prod-dir %q", tc.name, c.Home, c.Conf, c.Artifacts, c.ProdDir)
+		}
+		var byDefault []string
+		for _, key := range []string{"home", "conf", "artifacts", "prod-dir"} {
+			if c.IsDefault(key) {
+				byDefault = append(byDefault, key)
+			}
+		}
+		if got := strings.Join(byDefault, " "); got != tc.byDefault {
+			t.Errorf("%s: by default %q, want %q", tc.name, got, tc.byDefault)
+		}
+	}
+	if _, err := os.Stat(one); err == nil {
+		t.Errorf("%s is made", one)
+	}
+}
+
+// TestUnsetFolders: who has no home folder has no default folders, and
+// prod-dir has none at all: one a command needs says how to set it.
+func TestUnsetFolders(t *testing.T) {
+	userHome(t, "")
 	c := &Config{File: `C:\cfg\config.yaml`}
 	if err := c.Fill(); err != nil {
 		t.Fatal(err)
@@ -271,11 +318,6 @@ func TestNoBuiltInFolders(t *testing.T) {
 	c.ProdDir = `C:\prod`
 	if got, err := c.ProdCF("shop.cf"); err != nil || got != `C:\prod\shop.cf` {
 		t.Errorf("ProdCF(a name) = %q, %v", got, err)
-	}
-
-	h := &Config{Home: `C:\1C\bases`}
-	if err := h.Fill(); err != nil || h.Conf != `C:\1C\bases\conf` {
-		t.Errorf("conf from home = %q, %v", h.Conf, err)
 	}
 }
 

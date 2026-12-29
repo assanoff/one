@@ -1,10 +1,10 @@
 # Настройки one: ~/.config/one/config.yaml (или --config, $ONE_CONFIG).
-# Обязательных ключей нет. Для работы с проектом обычно хватает home и artifacts.
+# Обязательных ключей нет, и сам файл не обязателен.
 
 # Каталоги. Каждый можно задать и переменной: ONE_HOME, ONE_CONF, ONE_ARTIFACTS, ONE_PROD_DIR.
-home: C:\1C\bases             # файловые базы проектов: C:\1C\bases\shop-one
+home: C:\1C\bases             # файловые базы проектов: C:\1C\bases\shop-one; по умолчанию ~/one
 conf: C:\1C\bases\conf        # проекты (git); по умолчанию <home>\conf
-artifacts: C:\1C\artifacts    # сюда one release кладёт .cf
+artifacts: C:\1C\artifacts    # сюда one release кладет .cf; по умолчанию <home>\artifacts
 prod-dir: C:\1C\prod          # .cf рабочих баз без агента для one init, one diff и one pull: shop.cf
 
 platform: ""                  # версия (8.3.27) или путь к 1cv8.exe; пусто – самая новая

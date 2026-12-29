@@ -5,7 +5,7 @@
 этого каталога.
 
 ```sh
-one ext build src --for C:/1C/bases/conf/shop           # build\Магазин
+one ext build src --for ~/one/conf/shop                 # build\Магазин
 one ext load build/Магазин -b shop-one --update-db
 one ext list -b shop-one
 one call -b shop-one УчетТоваров.Оценка_Стоимость '"MUG-01"'   # 16800: 14 штук по 1200

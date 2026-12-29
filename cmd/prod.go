@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,7 +129,13 @@ func (a *app) projects(names []string, all bool, command string) ([]*config.Proj
 			return nil, err
 		}
 		entries, err := os.ReadDir(conf)
-		if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist) && a.cfg.IsDefault("conf"):
+			// Nobody has made a project yet: the first one init makes it.
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, config.NotFound("нет каталога проектов %s: его создаст one init <проект>, "+
+				"а если проекты в другом месте, исправьте conf", conf)
+		case err != nil:
 			return nil, config.NotFound("%v", err)
 		}
 		for _, e := range entries {
@@ -150,6 +157,14 @@ func (a *app) projects(names []string, all bool, command string) ([]*config.Proj
 		ps = append(ps, cp)
 	}
 	return ps, nil
+}
+
+// sayNoProjects says that there is nothing to work on, lest the empty answer
+// look like a good one. Not with --json, as in standsIn.
+func (a *app) sayNoProjects(c *cobra.Command, ps []*config.Project) {
+	if len(ps) == 0 && !a.json {
+		say(a, c, "проектов в %s нет: новый создает one init <проект>", a.cfg.Conf)
+	}
 }
 
 func newInitCmd(a *app) *cobra.Command {
@@ -337,6 +352,7 @@ func (a *app) withProd(c *cobra.Command, carry bool) {
 		if err != nil {
 			return err
 		}
+		a.sayNoProjects(c, ps)
 		reports := []*prod.Report{}
 		var errs []error
 		for _, cp := range ps {

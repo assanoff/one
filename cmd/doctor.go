@@ -165,8 +165,12 @@ func (a *app) checkSettings(d *checkup) {
 	switch {
 	case a.unread != nil:
 		d.fail(what, a.unread.Error(), "исправьте файл: образец – examples/config")
+	case file == "":
+		d.warn(what, "файла нет: у пользователя нет домашнего каталога", "задайте файл: --config или $ONE_CONFIG")
+	case !fileflow.Exists(file) && a.from == fromEnv:
+		d.warn(what, "нет файла "+file+" ("+a.from+")", "исправьте $ONE_CONFIG или создайте файл: образец в examples/config")
 	case !fileflow.Exists(file):
-		d.warn(what, "нет файла "+file+" ("+a.from+")", "опишите в нём базы: образец – examples/config")
+		d.ok(what, "нет файла "+file+" ("+a.from+"), действуют умолчания")
 	default:
 		d.ok(what, file+" ("+a.from+")")
 	}
@@ -195,15 +199,19 @@ func isDir(path string) bool {
 func (a *app) checkFolders(d *checkup) {
 	for _, key := range []string{"home", "conf", "artifacts", "prod-dir"} {
 		dir, err := a.cfg.Need(key)
+		shown := dir
+		if a.cfg.IsDefault(key) {
+			shown += " (по умолчанию)"
+		}
 		switch {
 		case err != nil:
 			d.ok(key, "не задан; команда, которой он нужен, скажет, как задать")
 		case remote(dir):
-			d.ok(key, dir+" – сетевой, не проверялся")
+			d.ok(key, shown+" – сетевой, не проверялся")
 		case isDir(dir):
-			d.ok(key, dir)
-		case key == "conf" && a.v.GetString(key) == "":
-			d.warn(key, "нет каталога "+dir+" (по умолчанию <home>/conf)", "создайте его или задайте conf")
+			d.ok(key, shown)
+		case a.cfg.IsDefault(key):
+			d.ok(key, shown+", еще не создан: создаст первая команда, которая в него пишет")
 		default:
 			d.fail(key, "нет каталога "+dir, "создайте его или исправьте "+key)
 		}

@@ -6,7 +6,7 @@
 
 ```sh
 one exec -b shop-one admin.bsl -p Имя=admin -p Пароль=local
-printf 'ONE_USER=admin\nONE_PASSWORD=local\n' > C:/1C/bases/conf/shop/.env   # с ними one входит в базу
+printf 'ONE_USER=admin\nONE_PASSWORD=local\n' > ~/one/conf/shop/.env   # с ними one входит в базу
 one exec -b shop-one fill.bsl
 ```
 

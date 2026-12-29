@@ -65,6 +65,7 @@ func newStatusCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			a.sayNoProjects(c, ps)
 			list := []projectStatus{}
 			for _, cp := range ps {
 				s, err := a.status(c, cp)

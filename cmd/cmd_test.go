@@ -6,12 +6,56 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// TestMain gives the tests a home folder of their own: the default folders
+// are in it, and none of the tests may touch those of who runs them. What go
+// build of the fake platform keeps there stays where it was.
+func TestMain(m *testing.M) {
+	os.Exit(func() int {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		home, err := os.MkdirTemp("", "one-home-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer os.RemoveAll(home) //nolint:errcheck // a temporary folder
+		for key, value := range map[string]string{
+			"GOPATH":  cmp.Or(os.Getenv("GOPATH"), filepath.Join(user, "go")),
+			"GOCACHE": cmp.Or(os.Getenv("GOCACHE"), filepath.Join(cache, "go-build")),
+			"HOME":    home, "USERPROFILE": home,
+		} {
+			if err := os.Setenv(key, value); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+		return m.Run()
+	}())
+}
+
+// noUserHome takes the home folder away: the default folders are gone too.
+func noUserHome(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+}
 
 // run executes the tree as a user types it and returns the exit code with
 // stdout and stderr.
@@ -99,11 +143,13 @@ func TestNotInProject(t *testing.T) {
 			}
 		}
 		t.Setenv("ONE_HOME", "") // and so no conf
+		noUserHome(t)
 	}
 }
 
-// TestUnsetFolders: with no folder set, a command that needs one fails
-// with exit 2 and says how to set it; --prod-dir sets prod-dir.
+// TestUnsetFolders: with no folder set and none by default, a command that
+// needs one fails with exit 2 and says how to set it; --prod-dir sets
+// prod-dir.
 func TestUnsetFolders(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("ONE_CONFIG", filepath.Join(h, "none.yaml"))
@@ -111,6 +157,7 @@ func TestUnsetFolders(t *testing.T) {
 	for _, k := range []string{"ONE_HOME", "ONE_PROD_DIR", "ONE_ARTIFACTS"} {
 		t.Setenv(k, "") // empty is unset
 	}
+	noUserHome(t)
 	t.Chdir(h)
 	code, _, stderr := run(t, "init", "shop")
 	if code != ExitUsage || !strings.Contains(stderr, "не задан prod-dir") ||
@@ -133,6 +180,59 @@ func TestUnsetFolders(t *testing.T) {
 	code, _, stderr = run(t, "deploy", "-C", proj)
 	if code != ExitUsage || !strings.Contains(stderr, "не задан home") {
 		t.Errorf("deploy with no home and no .env: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestNoSettings: with no settings one works in ~/one. The commands that only
+// look find nothing there, say so and make no folder.
+func TestNoSettings(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	for _, k := range []string{"ONE_CONFIG", "XDG_CONFIG_HOME", "ONE_HOME", "ONE_CONF", "ONE_ARTIFACTS", "ONE_PROD_DIR"} {
+		t.Setenv(k, "")
+	}
+	t.Chdir(t.TempDir())
+	one := filepath.Join(user, "one")
+	for _, tc := range []struct {
+		call        string
+		code        int
+		out, stderr string
+	}{
+		{"ls", ExitOK, "", "баз нет"},
+		{"status", ExitOK, "", "проектов в " + filepath.Join(one, "conf") + " нет"},
+		{"status --json", ExitOK, "[]\n", ""},
+		{"diff --all", ExitOK, "", "one init"},
+		{"config view", ExitOK, "home: " + one + " # по умолчанию\n", "нет файла"},
+		{"query -b shop x", ExitNotFound, "", filepath.Join(one, "shop")},
+		{"status shop", ExitNotFound, "", "нет проекта shop в " + filepath.Join(one, "conf")},
+		{"base create shop-one -n", ExitOK, "", filepath.Join(one, "shop-one")},
+		{"init shop -n --prod-dir " + user, ExitNotFound, "", "shop.cf"},
+		{"deploy", ExitNotFound, "", filepath.Join(one, "conf", "<проект>")},
+	} {
+		code, out, stderr := run(t, strings.Fields(tc.call)...)
+		if code != tc.code || !strings.Contains(out, tc.out) || tc.out == "" && out != "" || !strings.Contains(stderr, tc.stderr) {
+			t.Errorf("one %s: exit %d, want %d\n%s%s", tc.call, code, tc.code, out, stderr)
+		}
+	}
+	_, found := doctor(t, "doctor")
+	is(t, found, "настройки", statusOK, "умолчания")
+	for key, dir := range map[string]string{"home": "", "conf": "conf", "artifacts": "artifacts"} {
+		is(t, found, key, statusOK, filepath.Join(one, dir)+" (по умолчанию), еще не создан")
+	}
+	if _, err := os.Stat(one); err == nil {
+		t.Errorf("%s is made", one)
+	}
+
+	// A file named in the environment and a folder somebody set are meant to
+	// be there.
+	t.Setenv("ONE_CONFIG", filepath.Join(user, "none.yaml"))
+	t.Setenv("ONE_CONF", filepath.Join(user, "nowhere"))
+	_, found = doctor(t, "doctor")
+	is(t, found, "настройки", statusWarning, "$ONE_CONFIG")
+	is(t, found, "conf", statusError, "нет каталога")
+	if code, _, stderr := run(t, "status"); code != ExitNotFound || !strings.Contains(stderr, "нет каталога проектов") {
+		t.Errorf("status with no folder of conf: exit %d\n%s", code, stderr)
 	}
 }
 

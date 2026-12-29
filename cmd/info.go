@@ -145,16 +145,18 @@ func newConfigCmd(a *app) *cobra.Command {
 --config, $ONE_CONFIG, $XDG_CONFIG_HOME/one/config.yaml или
 ~/.config/one/config.yaml, первое из заданного.
 
-  home       каталог файловых баз проектов (X-one)    ONE_HOME       нет умолчания
+  home       каталог файловых баз проектов (X-one)    ONE_HOME       ~/one
   conf       каталог проектов                         ONE_CONF       <home>/conf
-  artifacts  каталог выпусков .cf (one release)       ONE_ARTIFACTS  нет умолчания
+  artifacts  каталог выпусков .cf (one release)       ONE_ARTIFACTS  <home>/artifacts
   prod-dir   каталог .cf рабочих баз без агента       ONE_PROD_DIR   нет; --prod-dir
   platform   версия платформы, --platform             ONE_PLATFORM   самая новая
   timeout    предел запуска платформы, --timeout      ONE_TIMEOUT    2h
   bases, projects, agents                             только в файле
 
-Без файла one работает в проекте с базой из -b или .env проекта (ONE_IB_PATH);
-команда, которой нужен незаданный каталог, просит его задать.
+Файл не обязателен. Значения, которых никто не задал, в выводе отмечены: "по
+умолчанию". Каталог создает команда, которая в него пишет: one init,
+one base create, one release. У prod-dir умолчания нет, команда, которой он
+нужен, просит его задать.
 
 Ошибки в файле (неизвестный ключ, неполное описание базы или агента) команда
 называет в stderr и показывает остальное. Другие команды с такими настройками не
@@ -177,9 +179,18 @@ func newConfigCmd(a *app) *cobra.Command {
 			if a.json {
 				return printJSON(c, a.cfg.View())
 			}
+			var view yaml.Node
+			if err := view.Encode(a.cfg.View()); err != nil {
+				return err
+			}
+			for i := 0; i+1 < len(view.Content); i += 2 {
+				if a.cfg.IsDefault(view.Content[i].Value) {
+					view.Content[i+1].LineComment = "# по умолчанию"
+				}
+			}
 			enc := yaml.NewEncoder(c.OutOrStdout())
 			enc.SetIndent(2)
-			if err := enc.Encode(a.cfg.View()); err != nil {
+			if err := enc.Encode(&view); err != nil {
 				return err
 			}
 			return enc.Close()

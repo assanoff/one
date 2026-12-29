@@ -13,19 +13,20 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 )
 
-// Config is the configuration file decoded. Every key may be left out: a
-// folder no one set is an error of the command that needs it (Need), and
-// one in a project with a base named works with no file at all.
+// Config is the configuration file decoded. Every key may be left out, and so
+// may the file: the folders are then in ~/one (Fill). prod-dir has no default:
+// not set, it is an error of the command that needs it (Need).
 type Config struct {
-	Home      string        `mapstructure:"home"`      // file bases of the projects; no default
+	Home      string        `mapstructure:"home"`      // file bases of the projects, default ~/one
 	Conf      string        `mapstructure:"conf"`      // projects, default <home>/conf
-	Artifacts string        `mapstructure:"artifacts"` // released .cf; no default
+	Artifacts string        `mapstructure:"artifacts"` // released .cf, default <home>/artifacts
 	ProdDir   string        `mapstructure:"prod-dir"`  // .cf of the prod bases; no default
 	Platform  string        `mapstructure:"platform"`  // version; "" = the newest with a Designer
 	Timeout   time.Duration `mapstructure:"timeout"`   // one run of the platform
@@ -36,6 +37,8 @@ type Config struct {
 
 	// File is the configuration file, whether it exists or not.
 	File string `mapstructure:"-"`
+
+	defaults map[string]bool // the keys nobody set, with a value from Fill
 }
 
 // BaseSpec is one base of the file.
@@ -70,14 +73,25 @@ type ProjectSpec struct {
 	CheckModes []string `mapstructure:"check-modes"`
 }
 
-// Fill puts the defaults that depend on other keys in and checks the agents
-// and the bases: the error has all that is wrong with them.
+// Fill puts the defaults in and checks the agents and the bases: the error
+// has all that is wrong with them. The folders are only named here: the
+// command that writes into one makes it. Who has no home folder, as a service
+// may, has no default for them.
 func (c *Config) Fill() error {
-	if c.Conf == "" && c.Home != "" {
-		c.Conf = filepath.Join(c.Home, "conf")
+	if c.defaults == nil {
+		c.defaults = map[string]bool{}
 	}
+	under := func(key string, dir *string, parent, name string) {
+		if *dir == "" && parent != "" {
+			*dir, c.defaults[key] = filepath.Join(parent, name), true
+		}
+	}
+	user, _ := os.UserHomeDir()
+	under("home", &c.Home, user, "one")
+	under("conf", &c.Conf, c.Home, "conf")
+	under("artifacts", &c.Artifacts, c.Home, "artifacts")
 	if c.Timeout == 0 {
-		c.Timeout = 2 * time.Hour
+		c.Timeout, c.defaults["timeout"] = 2*time.Hour, true
 	}
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(c.Agents)) {
@@ -93,15 +107,18 @@ func (c *Config) Fill() error {
 	return errors.Join(errs...)
 }
 
+// IsDefault reports whether nobody set the key and its value is a default.
+func (c *Config) IsDefault(key string) bool { return c.defaults[key] }
+
 // folders are the folder settings: what each is for, and the flags that
 // set it besides ONE_<KEY> and the file.
 var folders = map[string]struct {
 	what  string
 	flags []string
 }{
-	"home":      {"каталог файловых баз проектов: X-one", nil},
+	"home":      {"каталог файловых баз проектов: X-one; по умолчанию ~/one", nil},
 	"conf":      {"каталог проектов; по умолчанию <home>/conf", nil},
-	"artifacts": {"каталог выпусков .cf", nil},
+	"artifacts": {"каталог выпусков .cf; по умолчанию <home>/artifacts", nil},
 	"prod-dir":  {"каталог .cf рабочих баз", []string{"--prod-dir"}},
 }
 

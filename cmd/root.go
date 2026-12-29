@@ -73,9 +73,10 @@ func NewRootCmd() *cobra.Command {
 		Long: `Единый командный интерфейс для типовых задач разработки и администрирования баз
 1С: информационные базы, конфигурация, данные, расширения, сеансы сервера 1С.
 
-Базу задает флаг -b, файл .env проекта (ONE_IB_PATH) или файл настроек. Файловые
-базы по соглашению лежат в <home>, проекты в <conf>. Если нужный каталог не
-задан, команда сообщит, как его задать.
+Базу задает флаг -b, файл .env проекта (ONE_IB_PATH) или файл настроек. Файл
+настроек не обязателен: файловые базы по соглашению лежат в <home>, по умолчанию
+~/one, проекты в <home>/conf, выпуски .cf в <home>/artifacts. Действующие
+каталоги показывает one config view.
 
 Проект X: репозиторий git с XML-выгрузкой конфигурации. Его базы:
 
@@ -251,12 +252,16 @@ func (a *app) load(c *cobra.Command) error {
 	return nil
 }
 
+// fromEnv is what says where the settings file is when a person named it in
+// the environment: a file that is not there is then a mistake.
+const fromEnv = "$ONE_CONFIG"
+
 // configPath is where the configuration file is – $ONE_CONFIG, else
 // $XDG_CONFIG_HOME/one/config.yaml, else ~/.config/one/config.yaml – and
 // what says so.
 func configPath() (file, from string) {
 	if p := os.Getenv("ONE_CONFIG"); p != "" {
-		return p, "$ONE_CONFIG"
+		return p, fromEnv
 	}
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
 		return filepath.Join(dir, "one", "config.yaml"), "$XDG_CONFIG_HOME"

@@ -1,14 +1,14 @@
 # Где что лежит
 
-Все файлы и каталоги one: что это, где находится, что можно удалить. Примеры – для проекта `shop`
-с `home: C:\1C\bases`.
+Все файлы и каталоги one: что это, где находится, что можно удалить. Примеры для проекта `shop` и
+каталогов по умолчанию.
 
 ## Файлы настроек
 
 | Файл | Где | Что в нём | Кто пишет |
 |---|---|---|---|
 | `config.yaml` | `C:\Users\<вы>\.config\one\config.yaml` | каталоги, базы, проекты, агенты | вы; раздел `agents` – `one agent trust` |
-| `.env` | корень проекта, `C:\1C\bases\conf\shop\.env` | вход в базу проекта: `ONE_USER`, `ONE_PASSWORD` | вы |
+| `.env` | корень проекта, `C:\Users\<вы>\one\conf\shop\.env` | вход в базу проекта: `ONE_USER`, `ONE_PASSWORD` | вы |
 | `.mcp.json` | каталог, где работает ИИ-агент | какие базы ему доступны | вы |
 | файл пароля | где удобно, на него ссылается `password: file:ПУТЬ` | один пароль | вы |
 | `agent.yaml` | сервер 1С, `C:\ProgramData\one\agent.yaml` | порт, сети, базы агента | вы, заготовку делает `one agent init` |
@@ -38,24 +38,24 @@ C:\Users\<вы>\
   go\bin\one.exe                   программа
   .config\one\config.yaml          настройки one
   AppData\Local\one\               логи и служебные базы вне проектов
+  one\                             home
+    shop-one\1Cv8.1CD              база проекта
+    shop\1Cv8.1CD                  копия с данными, если она нужна
+    conf\                          conf
+      shop\                        проект: git с XML-выгрузкой
+        Configuration.xml, Catalogs\, Documents\, …
+        .env                       доступ к базе проекта, не в git
+        .one\                      служебные файлы one, не в git
+    artifacts\                     artifacts: выпуски shop-<дата>-<коммит>.cf
 
-C:\1C\bases\                       home
-  shop-one\1Cv8.1CD                база проекта
-  shop\1Cv8.1CD                    копия с данными, если она нужна
-  conf\                            conf
-    shop\                          проект: git с XML-выгрузкой
-      Configuration.xml, Catalogs\, Documents\, …
-      .env                         доступ к базе проекта, не в git
-      .one\                        служебные файлы one, не в git
-
-C:\1C\artifacts\                   artifacts: выпуски shop-<дата>-<коммит>.cf
 C:\1C\prod\shop.cf                 prod-dir: .cf рабочей базы для init, diff и pull, если
                                    она без агента; кладёте вы или задание на сервере
 
 C:\ProgramData\one\                агент, только на сервере 1С
 ```
 
-Каталоги `home`, `conf`, `artifacts` и `prod-dir` задаёте вы: [settings.md](settings.md).
+Каталоги `home`, `conf` и `artifacts` можно задать свои, `prod-dir` умолчания не имеет:
+[settings.md](settings.md#каталоги-и-платформа). Каталог создает команда, которая первой в него пишет.
 
 ## Проект
 

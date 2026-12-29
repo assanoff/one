@@ -149,7 +149,7 @@ func (a *app) listBases(c *cobra.Command) error {
 		return err
 	}
 	if len(rows) == 0 {
-		say(a, c, "баз нет: опишите их в bases в %s или задайте home – каталог баз проектов", a.cfg.File)
+		say(a, c, "баз нет: здесь базы проектов (новый проект: one init <проект>) и описанные в bases в %s", a.cfg.File)
 	}
 	return nil
 }

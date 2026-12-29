@@ -57,29 +57,31 @@ one doctor                       # проверка окружения
 
 ## Быстрый старт
 
-Описание баз, `C:\Users\<имя>\.config\one\config.yaml`:
-
-```yaml
-home: C:\1C\bases                # каталог файловых баз
-bases:
-  shop:                          # база вне home или с паролем
-    file: D:\1C\shop
-    user: admin
-    password: env:SHOP_PASSWORD  # значение из переменной окружения
-```
-
-Работа с базой по имени:
+Настройки не обязательны: базы, проекты и выпуски лежат в каталоге `C:\Users\<имя>\one`.
 
 ```sh
+one base create shop --from shop.cf        # база C:\Users\<имя>\one\shop из .cf
 one base open -b shop                      # открыть в клиенте
 one describe -b shop Справочник.Товары     # реквизиты и табличные части
 one base dump -b shop -o C:/Temp/shop.dt   # выгрузить в .dt
 ```
 
-Разработка в git. `one init shop` создает [проект](docs/project.md): репозиторий с конфигурацией рабочей
+База в другом каталоге или с паролем описывается в `C:\Users\<имя>\.config\one\config.yaml`:
+
+```yaml
+bases:
+  shop:
+    file: D:\1C\shop
+    user: admin
+    password: env:SHOP_PASSWORD  # значение из переменной окружения
+```
+
+Разработка в git. `one init` создает [проект](docs/project.md): репозиторий с конфигурацией рабочей
 базы и базу разработки. Дальше цикл, общий для локальной машины и CI:
 
 ```sh
+one init shop --prod-dir C:/1C/prod   # проект из C:/1C/prod/shop.cf, каталог ~/one/conf/shop
+cd ~/one/conf/shop
 one deploy --update-db   # загрузка изменений в базу разработки, проверка модулей
 one release              # выпуск .cf из коммита со сверкой с git
 one push --allow-prod    # доставка в рабочую базу через агента
