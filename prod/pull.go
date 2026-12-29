@@ -5,10 +5,12 @@
 package prod
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,6 +38,7 @@ type Report struct {
 	Prod      []string `json:"prod"`      // edits of prod that git does not have
 	Old       []Old    `json:"old"`       // prod has an older version from git: our edit is lost there or has not come yet
 	Conflicts []string `json:"conflicts"` // edited both here and on prod
+	Merged    []string `json:"merged"`    // edits of prod with no line git does not have: put together here by hand
 	Ours      []string `json:"ours"`      // ours, not on prod yet
 	Noise     []string `json:"noise"`     // the same in other words
 	Diff      string   `json:"diff,omitempty"`
@@ -61,8 +64,9 @@ type Report struct {
 	// before one looked.
 	Unsure []string `json:"unsure,omitempty"`
 
-	asked bool   // some of Noise the Designer called the same
-	root  []byte // Configuration.xml with the edits of Prod in it, when it is not the base's own
+	over  map[string]string // the commits with the versions the edits of Conflicts and Merged were made over
+	asked bool              // some of Noise the Designer called the same
+	root  []byte            // Configuration.xml with the edits of Prod in it, when it is not the base's own
 
 	// Lost are the files of Prod and Conflicts a push would take away for
 	// good; one push tells.
@@ -77,7 +81,7 @@ type Old struct {
 
 // Same reports that prod has what git has, the noise aside.
 func (r *Report) Same() bool {
-	return len(r.Prod)+len(r.Old)+len(r.Conflicts)+len(r.Ours) == 0
+	return len(r.Prod)+len(r.Old)+len(r.Conflicts)+len(r.Merged)+len(r.Ours) == 0
 }
 
 // Pull compares the project with prod: the .cf is loaded into a scratch
@@ -234,12 +238,12 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 		return nil, err
 	}
 	for _, rev := range revs {
-		d, err := project.ConfigDiff(ctx, c.s, rev, c.tree)
+		was, err := project.Changed(ctx, c.s, rev, c.tree)
 		if err != nil {
 			return nil, err
 		}
-		c.diffs = append(c.diffs, delta{rev, d})
-		if len(d) == 0 {
+		c.diffs = append(c.diffs, delta{rev: rev, paths: slices.Sorted(maps.Keys(was)), was: was})
+		if len(was) == 0 {
 			break
 		}
 	}
@@ -254,7 +258,7 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 		return nil, err
 	}
 	for !j.Exact {
-		ask, err := c.unasked(ctx, slices.Concat(r.Prod, r.Conflicts))
+		ask, err := c.unasked(ctx, slices.Concat(r.Prod, r.Conflicts, r.Merged))
 		if err != nil {
 			return nil, err
 		}
@@ -268,7 +272,10 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 			return nil, err
 		}
 	}
-	if len(r.Prod)+len(r.Conflicts)+len(r.Old) > 0 && !j.P.Preview {
+	if err := c.note(ctx); err != nil {
+		return nil, err
+	}
+	if len(r.Prod)+len(r.Conflicts)+len(r.Merged)+len(r.Old) > 0 && !j.P.Preview {
 		diff, err := c.diff(ctx, r)
 		if err != nil {
 			return nil, err
@@ -281,8 +288,8 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 	return r, nil
 }
 
-// diff is the patch of the edits of the base: from HEAD, and of what we
-// changed too from the closest commit.
+// diff is the patch of the edits of the base: from HEAD, and of a conflict
+// from the version the edit was made over, or it would take ours away.
 func (c *comparing) diff(ctx context.Context, r *Report) ([]byte, error) {
 	tree := c.tree
 	if r.root != nil {
@@ -298,8 +305,17 @@ func (c *comparing) diff(ctx context.Context, r *Report) ([]byte, error) {
 		return slices.Contains(conflicts, path)
 	})
 	slices.Sort(edits)
+	parts := []delta{{rev: c.head, paths: slices.Compact(edits)}}
+	for _, path := range slices.Concat(conflicts, r.Merged) {
+		rev := cmp.Or(r.over[path], c.base)
+		i := slices.IndexFunc(parts[1:], func(p delta) bool { return p.rev == rev }) + 1
+		if i == 0 {
+			i, parts = len(parts), append(parts, delta{rev: rev})
+		}
+		parts[i].paths = append(parts[i].paths, path)
+	}
 	var patch []byte
-	for _, part := range []delta{{c.head, slices.Compact(edits)}, {c.base, conflicts}} {
+	for _, part := range parts {
 		if len(part.paths) == 0 {
 			continue
 		}
@@ -343,7 +359,7 @@ func (c *comparing) report(ctx context.Context) (*Report, error) {
 	}
 	j, s := c.j, c.s
 	head, tree := c.blobs[c.head], c.blobs[c.tree]
-	r := &Report{BaseIsHead: c.base == c.head}
+	r := &Report{BaseIsHead: c.base == c.head, over: map[string]string{}}
 	var err error
 	if r.Base, err = s.Describe(ctx, c.base); err != nil {
 		return nil, err
@@ -366,20 +382,16 @@ func (c *comparing) report(ctx context.Context) (*Report, error) {
 			r.asked = r.asked || c.known[pair(tree[path], head[path], path)]
 			continue
 		}
-		if mine {
-			// Edited by us after the base; prod has another version than ours.
-			if !c.is(ctx, path, c.base) {
-				r.Conflicts = append(r.Conflicts, path)
-			}
-			continue
+		if mine && c.is(ctx, path, c.base) {
+			continue // not delivered
 		}
-		if err := c.edited(ctx, r, path); err != nil {
+		if err := c.edited(ctx, r, path, mine); err != nil {
 			return nil, err
 		}
 	}
 	for _, path := range c.ours {
 		if path != rootFile && !c.absent(path) && tree[path] != head[path] && !delivered[path] &&
-			!slices.Contains(r.Conflicts, path) && !slices.Contains(r.Narrowed, path) {
+			!slices.Contains(slices.Concat(r.Prod, r.Conflicts, r.Merged, r.Narrowed), path) {
 			r.Ours = append(r.Ours, path)
 		}
 	}
@@ -393,11 +405,15 @@ func (c *comparing) report(ctx context.Context) (*Report, error) {
 	return r, nil
 }
 
-// edited puts a file of the base we have not changed since the closest commit
-// to the edits, or to the versions git had before.
-func (c *comparing) edited(ctx context.Context, r *Report, path string) error {
-	blob := c.blobs[c.tree][path]
-	for _, b := range append(c.known.versions(blob, path), blob) {
+// edited puts a file the base has in a version HEAD has not to the edits, to
+// the conflicts, or to the versions git had before. mine: we changed it since
+// the closest commit, so the base has another version than we had there.
+func (c *comparing) edited(ctx context.Context, r *Report, path string, mine bool) error {
+	blob, versions := c.blobs[c.tree][path], []string(nil)
+	if !mine {
+		versions = append(c.known.versions(blob, path), blob)
+	}
+	for _, b := range versions {
 		old, err := project.OlderVersion(ctx, c.s, path, b)
 		if err != nil {
 			return err
@@ -407,7 +423,22 @@ func (c *comparing) edited(ctx context.Context, r *Report, path string) error {
 			return nil
 		}
 	}
-	r.Prod = append(r.Prod, path)
+	o := origin{ours: !mine}
+	if !c.j.Exact && path != rootFile {
+		var err error
+		if o, err = c.origin(ctx, path); err != nil {
+			return err
+		}
+	}
+	r.over[path] = o.rev
+	switch {
+	case o.merged:
+		r.Merged = append(r.Merged, path)
+	case o.ours && (o.seen || !mine):
+		r.Prod = append(r.Prod, path)
+	default:
+		r.Conflicts = append(r.Conflicts, path)
+	}
 	return nil
 }
 
@@ -545,8 +576,10 @@ func LastReport(root string) (*Report, error) {
 func (j *Job) apply(ctx context.Context, r *Report) error {
 	p := j.P
 	if len(r.Conflicts) > 0 {
-		return config.Refused("правки прода не перенесены, есть конфликты (%d): разберите их по %s",
-			len(r.Conflicts), j.patch())
+		return config.Refused("правки прода не перенесены, есть конфликты (%d), эти файлы правили и у нас, и на проде:\n    %s\n"+
+			"правки прода: %s\nнужны обе правки: перенесите правку прода из патча в файл руками и закоммитьте; "+
+			"если наша версия на проде уже была и там правили ее, возьмите из патча правку прода вместо нашей",
+			len(r.Conflicts), strings.Join(r.Conflicts, "\n    "), j.patch())
 	}
 	if len(r.Prod) == 0 {
 		p.Say("Переносить нечего: новых правок прода нет")
@@ -560,7 +593,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 		return config.Refused("правки прода не перенесены, есть незакоммиченные изменения, закоммитьте или уберите их:\n    %s",
 			strings.Join(dirty, "\n    "))
 	}
-	if len(r.Ours) == 0 && len(r.Old) == 0 && !r.asked {
+	if len(r.Ours)+len(r.Old)+len(r.Merged) == 0 && !r.asked {
 		p.Say("Невыпущенного у нас нет: загружаю .cf прода в %s", p.Base.Name)
 		if err := p.LoadCfg(ctx, j.CF(), true); err != nil {
 			return err
@@ -569,8 +602,8 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 			return err
 		}
 	} else {
-		p.Say("Кладу файлы прода (%d) поверх рабочего дерева; старые версии с прода (%d) не беру",
-			len(r.Prod), len(r.Old))
+		p.Say("Кладу файлы прода (%d) поверх рабочего дерева; старые версии с прода (%d) и файлы, "+
+			"правки которых уже в git (%d), не беру", len(r.Prod), len(r.Old), len(r.Merged))
 		if p.Preview {
 			for _, path := range r.Prod {
 				if slices.Contains(r.Deleted, path) {

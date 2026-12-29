@@ -59,6 +59,8 @@ func designer(args []string) error {
 		return copyFile(opt[1], of(mainOf))
 	case "/DumpDBCfg":
 		return copyFile(opt[1], of(dbOf))
+	case "/UpdateDBCfg":
+		return copyFile(of(dbOf), of(mainOf))
 	case "/LoadConfigFromFiles":
 		files, errCF := cfFiles(of(mainOf))
 		list, errList := os.ReadFile(arg("-listFile"))

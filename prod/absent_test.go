@@ -6,6 +6,7 @@ package prod
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -343,6 +344,11 @@ func TestMemoryKept(t *testing.T) {
 	}
 	if m := parseMemory(string(was)); m.String() != string(was) || !m.agent || m.head == "" || m.tree == "" {
 		t.Errorf("read back:\n%s\nis\n%s", was, m)
+	}
+	kept := newMemory()
+	kept.last["Catalogs/Товары.xml"] = "b0"
+	if got := parseMemory(kept.String()).last; !maps.Equal(got, kept.last) {
+		t.Errorf("last read back = %v", got)
 	}
 	cf, _ := json.Marshal(first)
 	file := filepath.Join(t.TempDir(), "shop.cf")

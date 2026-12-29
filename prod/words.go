@@ -327,13 +327,14 @@ type comparing struct {
 	base, head, tree string                       // the closest commit, HEAD, the tree of the snapshot
 	blobs            map[string]map[string]string // of the three and others asked for, by path
 	prodDiff, ours   []string                     // from base to the snapshot, to HEAD
-	mem              *memory                      // what of HEAD the base does not have, and why
+	was, mem         *memory                      // of the last comparison and of this one
 }
 
 // delta is what of the snapshot differs from a commit.
 type delta struct {
 	rev   string
 	paths []string
+	was   map[string]string // the blobs of the commit by the paths, "" for a file it has not
 }
 
 // is reports whether the file of the base is the one of the commit rev, maybe
@@ -354,11 +355,7 @@ func (c *comparing) pick(ctx context.Context) error {
 			if len(d.paths) != len(best.paths) || left == 0 {
 				continue
 			}
-			n, err := c.unlike(ctx, d)
-			if err != nil {
-				return err
-			}
-			if n < left {
+			if n := c.unlike(d); n < left {
 				best, left = d, n
 			}
 		}
@@ -385,19 +382,15 @@ func (c *comparing) files(ctx context.Context, rev string) (map[string]string, e
 }
 
 // unlike is how many of the files of d are not the commit's in other words.
-func (c *comparing) unlike(ctx context.Context, d delta) (int, error) {
+func (c *comparing) unlike(d delta) int {
 	n := len(d.paths)
-	asked := slices.DeleteFunc(slices.Clone(d.paths), func(path string) bool {
-		return len(c.known.versions(c.blobs[c.tree][path], path)) == 0
-	})
-	if len(asked) == 0 {
-		return n, nil
+	if len(c.known) == 0 {
+		return n
 	}
-	blobs, err := project.LsTree(ctx, c.s, d.rev, asked...)
-	for _, path := range asked {
-		if c.known[pair(c.blobs[c.tree][path], blobs[path], path)] {
+	for path, gits := range d.was {
+		if c.known[pair(c.blobs[c.tree][path], gits, path)] {
 			n--
 		}
 	}
-	return n, err
+	return n
 }

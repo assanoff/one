@@ -36,6 +36,7 @@ type memory struct {
 	cut    map[string]string // the files of objects that lost a part so, a form say: the version before
 	unsure map[string]bool   // not there, and nobody saw it there: not delivered or deleted before
 	taken  map[string]bool   // a push took it away: gone after F7, it was not deleted there
+	last   map[string]string // which of the versions git had lately the base had last (origin.go)
 }
 
 // memoryFile keeps it beside the snapshot, a line each:
@@ -47,12 +48,13 @@ type memory struct {
 //	^ <blob> <path>    cut
 //	? <path>           unsure
 //	~ <path>           taken
+//	= <blob> <path>    last
 func (j *Job) memoryFile() string { return j.dir("absent-files.txt") }
 
 func newMemory() *memory {
 	return &memory{
 		gone: map[string]string{}, cut: map[string]string{},
-		unsure: map[string]bool{}, taken: map[string]bool{},
+		unsure: map[string]bool{}, taken: map[string]bool{}, last: map[string]string{},
 	}
 }
 
@@ -73,6 +75,9 @@ func (m *memory) String() string {
 	}
 	for _, p := range slices.Sorted(maps.Keys(m.taken)) {
 		b.WriteString("~ " + p + "\n")
+	}
+	for _, p := range slices.Sorted(maps.Keys(m.last)) {
+		b.WriteString("= " + m.last[p] + " " + p + "\n")
 	}
 	return b.String()
 }
@@ -97,6 +102,8 @@ func parseMemory(text string) *memory {
 			m.unsure[rest] = true
 		case "~":
 			m.taken[rest] = true
+		case "=":
+			m.last[path] = blob
 		}
 	}
 	return m
@@ -134,7 +141,7 @@ func (j *Job) recall() (*memory, error) {
 		return nil, err
 	}
 	if made.ModTime().After(told.ModTime()) {
-		for _, p := range slices.Concat(r.Prod, r.Conflicts, r.Ours) {
+		for _, p := range slices.Concat(r.Prod, r.Conflicts, r.Merged, r.Ours) {
 			m.taken[p] = true
 		}
 	}
@@ -162,6 +169,7 @@ func (c *comparing) remember(ctx context.Context) error {
 			return err
 		}
 	}
+	c.was = was
 	seen := map[string]string{} // in the base at the last comparison
 	if was.tree != "" {
 		files, err := c.files(ctx, was.tree)
@@ -224,7 +232,7 @@ func (c *comparing) take(seen map[string]string) error {
 func (c *comparing) update(ctx context.Context, was *memory, seen map[string]string) (*memory, error) {
 	head, tree := c.blobs[c.head], c.blobs[c.tree]
 	m := newMemory()
-	m.head, m.tree, m.agent = c.head, c.tree, c.j.Src.Dump != nil
+	m.head, m.tree, m.agent, m.last = c.head, c.tree, c.j.Src.Dump != nil, was.last
 
 	// What the commits since deleted, the base lost by a delivery of them.
 	known := false // the commit of the last comparison is there to be asked
@@ -364,7 +372,7 @@ func (c *comparing) missing(ctx context.Context, r *Report) error {
 	}
 	// The object that lost a part was edited, be it a version git had once.
 	for _, path := range slices.Sorted(maps.Keys(c.mem.cut)) {
-		if tree[path] == "" || c.is(ctx, path, c.head) || slices.Contains(slices.Concat(r.Prod, r.Conflicts), path) {
+		if tree[path] == "" || c.is(ctx, path, c.head) || slices.Contains(slices.Concat(r.Prod, r.Conflicts, r.Merged), path) {
 			continue
 		}
 		r.notOld(path)
@@ -394,6 +402,19 @@ func (c *comparing) root(ctx context.Context, r *Report) error {
 	blobs := [3]string{c.blobs[c.tree][rootFile], c.blobs[c.head][rootFile], c.blobs[c.base][rootFile]}
 	if blobs[0] == blobs[1] {
 		return nil
+	}
+	had := slices.ContainsFunc(c.diffs, func(d delta) bool { return c.at(d, rootFile) == blobs[0] })
+	if !c.j.Exact && !had && blobs[0] != "" && blobs[1] == blobs[2] {
+		// The closest commit has our changes of the configuration itself:
+		// were they there when it was edited?
+		o, err := c.origin(ctx, rootFile)
+		if err != nil {
+			return err
+		}
+		if !o.ours {
+			i := slices.IndexFunc(c.diffs, func(d delta) bool { return d.rev == o.rev })
+			blobs[2], r.over[rootFile] = c.at(c.diffs[i], rootFile), o.rev
+		}
 	}
 	var texts [3][]byte
 	for i, b := range blobs {
@@ -427,7 +448,7 @@ func (c *comparing) root(ctx context.Context, r *Report) error {
 	ordered := c.j.AnyOrder && project.OnlyOrder(tree, ours)
 	r.Reordered = ordered || c.j.AnyOrder && project.OnlyOrder(tree, was)
 	asOurs := ordered || project.SameFile(rootFile, tree, ours)
-	explained := asOurs || r.Reordered || mine && c.is(ctx, rootFile, c.base)
+	explained := asOurs || r.Reordered || mine && c.same(ctx, rootFile, blobs[0], blobs[2])
 	if !explained && mine {
 		var err error
 		if explained, err = project.Mixed(tree, ours, was); err != nil {
@@ -446,7 +467,7 @@ func (c *comparing) root(ctx context.Context, r *Report) error {
 	case mine:
 		r.Conflicts, r.root = append(r.Conflicts, rootFile), project.With(tree, base, late)
 	default:
-		if err := c.edited(ctx, r, rootFile); err != nil {
+		if err := c.edited(ctx, r, rootFile, false); err != nil {
 			return err
 		}
 		if slices.Contains(r.Prod, rootFile) {

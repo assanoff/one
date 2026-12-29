@@ -372,7 +372,7 @@ func TestPushGate(t *testing.T) {
 		t.Errorf("push says:\n%s", out)
 	}
 	code, out, _ = run(t, "status")
-	if code != ExitOK || !strings.Contains(out, "на проде 1") {
+	if code != ExitOK || !strings.Contains(out, "конфликт 1") {
 		t.Errorf("status before F7 = %d\n%s", code, out)
 	}
 
@@ -383,6 +383,74 @@ func TestPushGate(t *testing.T) {
 		if code, out, errOut := run(t, "push", "shop-test"); code != ExitOK || s.main(t, "shop-test") != catalog("2") {
 			t.Errorf("push over %s = %d\n%s%s", name, code, out, errOut)
 		}
+	}
+}
+
+// TestBothEdited: a file edited here and on prod is a conflict though HEAD is
+// as close to prod by its files as the commit prod was released from: neither
+// a pull nor a push goes over either edit. Put together by hand it stops no
+// pull, a push goes over it when told to, and status names it.
+func TestBothEdited(t *testing.T) {
+	const goods, stores = "Catalogs/Товары.xml", "Catalogs/Склады.xml"
+	files := func(stores string, lines ...string) map[string]string {
+		return map[string]string{
+			"Configuration.xml": strings.Replace(rootXML, "</Catalog>", "</Catalog><Catalog>Склады</Catalog>", 1),
+			goods:               catalog("\n" + strings.Join(lines, "\n") + "\n"), "Catalogs/Склады.xml": catalog(stores),
+		}
+	}
+	s := newStand(t)
+	s.commit(t, files("1", "<a/>"))
+	s.commit(t, files("1", "<a/>", "<our/>"))
+	makeBase(t, s.home, "shop-one")
+	s.set(t, "shop-prod", files("1", "<a/>", "<their/>", "<edit/>"))
+
+	code, out, errOut := run(t, "pull")
+	if code != ExitRefused || !strings.Contains(out, "конфликт: правили и у нас, и на проде (файлов: 1)") ||
+		!strings.Contains(errOut, goods) || !strings.Contains(errOut, "prod.diff") {
+		t.Errorf("a pull over ours = %d\n%s%s", code, out, errOut)
+	}
+	code, out, errOut = run(t, "push", "--allow-prod")
+	if code != ExitRefused || !strings.Contains(errOut, "перенести в файлы проекта руками") {
+		t.Errorf("a push over theirs = %d\n%s%s", code, out, errOut)
+	}
+
+	both := files("1", "<a/>", "<our/>", "<their/>", "<edit/>")
+	s.commit(t, both)
+	code, out, errOut = run(t, "push", "--allow-prod")
+	if code != ExitRefused || !strings.Contains(errOut, "все ее строки уже есть в git") || !strings.Contains(errOut, "--overwrite") {
+		t.Errorf("a push of both = %d\n%s%s", code, out, errOut)
+	}
+	s.set(t, "shop-prod", files("2", "<a/>", "<their/>", "<edit/>"))
+	cf, _ := json.Marshal(both)
+	if err := os.WriteFile(filepath.Join(s.home, "shop-one", mainOf), cf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = run(t, "pull")
+	if code != ExitOK || !strings.Contains(out, "правки уже в git: на проде другая версия, но все ее строки в git есть (файлов: 1):\n      Catalogs/Товары (1)") {
+		t.Errorf("a pull past them = %d\n%s%s", code, out, errOut)
+	}
+	got, err := cfFiles(filepath.Join(s.home, "shop-one", mainOf))
+	if err != nil || got[goods] != both[goods] || got[stores] != catalog("2") {
+		t.Errorf("shop-one after the pull: %q, %v", got, err)
+	}
+	lines, err := git.Open(s.shop()).Lines(t.Context(), "-c", "core.quotepath=off", "status", "--short")
+	if err != nil || !slices.Equal(lines, []string{" M " + stores}) {
+		t.Errorf("git status %q, %v", lines, err)
+	}
+	if code, out, _ = run(t, "status"); code != ExitOK || !strings.Contains(out, "на проде 1, правки уже в git 1") {
+		t.Errorf("status = %d\n%s", code, out)
+	}
+	var st []struct {
+		Prod struct{ Counts map[string]int }
+	}
+	code, out, _ = run(t, "status", "--json")
+	if err := json.Unmarshal([]byte(out), &st); err != nil || code != ExitOK || len(st) != 1 || st[0].Prod.Counts["merged"] != 1 {
+		t.Errorf("status --json = %d %v\n%s", code, err, out)
+	}
+
+	s.commit(t, files("2", "<a/>", "<our/>", "<their/>", "<edit/>"))
+	if code, out, errOut = run(t, "push", "--allow-prod", "--overwrite"); code != ExitOK || !strings.Contains(s.main(t, "shop-prod"), "<our/>") {
+		t.Errorf("a push over them = %d\n%s%s", code, out, errOut)
 	}
 }
 

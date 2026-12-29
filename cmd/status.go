@@ -130,7 +130,7 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 	}
 	s.Prod = prodStatus{Checked: true, Agent: s.Prod.Agent, Report: r, Counts: map[string]int{
 		"prod": len(r.Prod), "old": len(r.Old), "conflicts": len(r.Conflicts),
-		"ours": len(r.Ours), "noise": len(r.Noise),
+		"merged": len(r.Merged), "ours": len(r.Ours), "noise": len(r.Noise),
 	}}
 	if s.Prod.Agent {
 		return s, nil // the base itself has no time to compare with
@@ -180,6 +180,7 @@ func printStatus(w io.Writer, s projectStatus) {
 			{len(deleted), "удалено на проде"},
 			{len(r.Old), "старая версия"},
 			{len(r.Conflicts), "конфликт"},
+			{len(r.Merged), "правки уже в git"},
 			{len(r.Ours), "у нас"},
 		} {
 			if kv.n > 0 {

@@ -33,6 +33,28 @@ func ConfigDiff(ctx context.Context, s *git.Repo, a, b string) ([]string, error)
 	}), nil
 }
 
+// Changed maps the configuration files that differ between two trees or
+// commits to their blobs in a, "" for a file only b has.
+func Changed(ctx context.Context, s *git.Repo, a, b string) (map[string]string, error) {
+	lines, err := s.Lines(ctx, "diff", "--no-renames", "--raw", "--no-abbrev", a, b)
+	if err != nil {
+		return nil, err
+	}
+	was := make(map[string]string, len(lines))
+	for _, l := range lines {
+		// :<mode> <mode> <blob in a> <blob in b> <status> TAB <path>
+		meta, path, ok := strings.Cut(l, "\t")
+		f := strings.Fields(meta)
+		if ok && len(f) == 5 && IsConfigPath(path) {
+			was[path] = f[2]
+			if strings.Trim(f[2], "0") == "" {
+				was[path] = ""
+			}
+		}
+	}
+	return was, nil
+}
+
 // LsTree maps the paths of a tree, or only those given, to their blobs.
 func LsTree(ctx context.Context, s *git.Repo, rev string, paths ...string) (map[string]string, error) {
 	lines, err := s.Lines(ctx, append([]string{"ls-tree", "-r", "--full-tree", rev, "--"}, paths...)...)

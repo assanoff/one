@@ -356,7 +356,7 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 	if r.Reordered {
 		say(a, c, "порядок объектов %s не как в git, это не правка", subject.In)
 	}
-	edits, unsure := slices.Concat(r.Prod, r.Conflicts), r.Unsure
+	edits, unsure := slices.Concat(r.Prod, r.Conflicts, r.Merged), r.Unsure
 	if len(merge) > 0 {
 		unsure = delivered(unsure, merge)
 		all := len(edits)
@@ -387,6 +387,11 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 			subject.In, strings.Join(lines, "\n"), r.Diff)
 		return r, nil
 	}
+	if !slices.ContainsFunc(edits, func(f string) bool { return !slices.Contains(r.Merged, f) }) {
+		return r, config.Refused("%s другая версия файлов, но все ее строки уже есть в git; база не тронута:\n%s\nпатч: %s\n"+
+			"если вашу строку там убрали нарочно, уберите ее и в git; если нет, доставьте поверх: --overwrite",
+			subject.In, strings.Join(firstN(lines, 40), "\n"), r.Diff)
+	}
 	return r, config.Refused("%s правки, которых нет в git, доставка их затерла бы; база не тронута:\n%s\nпатч: %s\n"+
 		"если они нужны: %s, коммит, one release и снова one push; если не нужны, доставьте поверх: --overwrite",
 		subject.In, strings.Join(firstN(lines, 40), "\n"), r.Diff, toGit(r, j.Files(), b.Name == cp.Prod))
@@ -415,7 +420,7 @@ func lostLines(r *prod.Report, files string) []string {
 	exists := func(f string) bool {
 		return fileflow.Exists(filepath.Join(files, filepath.FromSlash(f)))
 	}
-	type object struct{ n, gone, ours int }
+	type object struct{ n, gone, ours, merged int }
 	objects := map[string]*object{}
 	for _, f := range r.Lost {
 		name := objectOf(f)
@@ -431,6 +436,9 @@ func lostLines(r *prod.Report, files string) []string {
 		if slices.Contains(r.Conflicts, f) {
 			o.ours++
 		}
+		if slices.Contains(r.Merged, f) {
+			o.merged++
+		}
 	}
 	var lines []string
 	for _, name := range slices.Sorted(maps.Keys(objects)) {
@@ -444,6 +452,9 @@ func lostLines(r *prod.Report, files string) []string {
 		}
 		if o.ours > 0 {
 			l += ", правили и у нас"
+		}
+		if o.merged == o.n {
+			l += ", все строки уже есть в git"
 		}
 		lines = append(lines, l)
 	}
@@ -543,7 +554,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 		say(a, c, "%s = git (%s)", subject.Name, r.Base)
 		return r, nil
 	}
-	bad := slices.DeleteFunc(slices.Concat(r.Prod, r.Conflicts, r.Ours, r.OldPaths()), func(f string) bool {
+	bad := slices.DeleteFunc(slices.Concat(r.Prod, r.Conflicts, r.Merged, r.Ours, r.OldPaths()), func(f string) bool {
 		return slices.Contains(r.Narrowed, f)
 	})
 	if bad = delivered(bad, merge); len(bad) > 0 {
