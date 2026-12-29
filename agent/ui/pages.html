@@ -68,7 +68,7 @@ curl {{.Curl}} https://{{.Addr}}/v1/info</pre></details>
 </section>
 {{end}}
 <details><summary>Как команда</summary>
-{{with index .Bases 0}}<pre>one cfg compare -b {{.Name}}
+{{with index .Bases 0}}<pre>one cfg diff {{.Name}}
 one cfg dump -b {{.Name}} {{.Name}}.cf
 one cfg dump -b {{.Name}} --db {{.Name}}-db.cf
 one cfg rollback -b {{.Name}}{{.AllowProd}}
@@ -168,7 +168,7 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cfg.compare", "bas
 <details><summary>Как команда</summary>
 {{with .Base}}<pre>{{if index .Can "push"}}one push {{.Name}}{{.AllowProd}}
 one push {{.Name}}{{.AllowProd}} --cf {{.Name}}.cf --merge Catalog.Товары
-{{end}}one cfg compare -b {{.Name}} --with {{.Name}}.cf --full
+{{end}}one cfg diff {{.Name}} {{.Name}}.cf --full
 {{if index .Can "push"}}curl {{$.Curl}} -T {{.Name}}.cf https://{{$.Addr}}/v1/files/{{.Name}}-push-1.cf
 curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "push", "base": "{{.Name}}", "args": {"file": "{{.Name}}-push-1.cf"}}'
 {{end}}</pre>{{end}}</details>

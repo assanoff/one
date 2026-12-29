@@ -14,10 +14,10 @@ import (
 	"github.com/assanoff/one/platform"
 )
 
-// CompareSuffix ends the names of the .cf uploaded for cfg.compare: a key
+// compareSuffix ends the names of the .cf uploaded for cfg.compare: a key
 // with read alone may upload them, no other operation takes them, and
 // cfg.compare deletes them when it ends.
-const CompareSuffix = "-compare.cf"
+const compareSuffix = "-compare.cf"
 
 // compareArgs are cfg.compare's: the configurations, each main, db or the
 // path of a .cf, and whether to report the values too.
@@ -44,7 +44,7 @@ func parseCompare(s *Server, req OpRequest) (any, error) {
 	if c.full, err = a.boolean("full"); err != nil {
 		return nil, err
 	}
-	c.first = CompareWith(c.second)
+	c.first = compareWith(c.second)
 	if c.second == platform.MainCfg || c.second == platform.DBCfg {
 		return c, nil
 	}
@@ -57,8 +57,8 @@ func parseCompare(s *Server, req OpRequest) (any, error) {
 	return c, nil
 }
 
-// CompareWith is the first configuration of a comparison with second.
-func CompareWith(second string) string {
+// compareWith is the first configuration of a comparison with second.
+func compareWith(second string) string {
 	if second == platform.MainCfg {
 		return platform.DBCfg
 	}
@@ -153,7 +153,7 @@ const briefLines = 40
 func brief(c *platform.Comparison) string {
 	lines := strings.Split(c.Report, "\n")
 	if n := len(lines); n > briefLines {
-		lines = append(lines[:briefLines:briefLines], fmt.Sprintf("\t… и ещё строк: %d (все – one cfg compare)", n-briefLines))
+		lines = append(lines[:briefLines:briefLines], fmt.Sprintf("\t… и ещё строк: %d (все – one cfg diff)", n-briefLines))
 	}
 	return strings.Join(lines, "\n")
 }

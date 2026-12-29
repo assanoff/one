@@ -175,7 +175,7 @@ func (a *app) bases() ([]*config.Base, error) {
 			add(a.cfg.Resolve(name, ".", config.KindDev))
 		}
 	}
-	ps, _ := a.projects(nil, true, true) // no projects folder: only the bases of the settings
+	ps, _ := a.projects(nil, true, "") // no projects folder: only the bases of the settings
 	for _, cp := range ps {
 		add(a.cfg.BaseOf(cp, config.KindDev))
 		if a.cfg.HasData(cp) {

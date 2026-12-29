@@ -12,7 +12,7 @@
 | [data.md](data.md) | запросы, метаданные, код 1С, пакетный запуск клиента, MCP для ИИ-агента |
 | [extensions.md](extensions.md) | расширения, внешние обработки и отчеты |
 | [project.md](project.md) | проект и его базы, `one init`, база с данными, выбор базы |
-| [workflow.md](workflow.md) | цикл разработки: `status`, `pull`, `deploy`, `release`, `push`; отказы и действия при них |
+| [workflow.md](workflow.md) | цикл разработки: `status`, `diff`, `pull`, `deploy`, `release`, `push`; отказы и действия при них |
 | [agent.md](agent.md) | агент на сервере 1С: установка, ключи, доставка, сеансы |
 | [../examples/](../examples/) | примеры, готовые к запуску, в том числе [сборка в CI](../examples/ci/) |
 

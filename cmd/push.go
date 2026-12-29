@@ -41,7 +41,7 @@ func newPushCmd(a *app) *cobra.Command {
 одно и то же; без неё – рабочая база проекта (X-prod). На рабочую – только с
 --allow-prod, а агенту нужны права prod-act и allow-prod-writes.
 
-Сначала one сверяет базу с git, как one pull: конфигурацию базы данных, свежую, с
+Сначала one сверяет базу с git, как one diff: конфигурацию базы данных, свежую, с
 её агента. Есть на базе правки, которых нет в git, – отказ (код 5), база не
 тронута: доставка их затёрла бы. С --merge мешают только правки в доставляемых
 объектах. Старая версия из git на базе доставке не мешает: терять там нечего. Не
@@ -309,7 +309,7 @@ func (a *app) lockProject(cp *config.Project) (unlock func(), err error) {
 }
 
 // snapshotOf is where the project keeps the snapshot of the base b (""
-// prod's, which one pull and one status use) and what to call the base.
+// prod's, which one diff and one status use) and what to call the base.
 func snapshotOf(cp *config.Project, b *config.Base) (string, prod.Subject) {
 	if b.Name == cp.Prod {
 		return "", prod.Prod
@@ -318,7 +318,7 @@ func snapshotOf(cp *config.Project, b *config.Base) (string, prod.Subject) {
 }
 
 // beforePush compares the base with git before the .cf goes there, as one
-// pull does, and refuses the push when it would take away what git does not
+// diff does, and refuses the push when it would take away what git does not
 // have: edits made in the Designer and accepted there. An older version from
 // git is no loss. With merge only the objects delivered count: the others
 // stay as they are. An edit that foreign, a .cf not released from HEAD, has
@@ -395,7 +395,7 @@ func toGit(r *prod.Report, files string, isProd bool) string {
 	case len(r.Conflicts) > 0:
 		return "перенести в файлы проекта руками, по патчу: часть правили и у нас"
 	case isProd:
-		return "one pull --apply"
+		return "one pull"
 	}
 	how := "взять эти файлы из " + files + " в проект"
 	if slices.ContainsFunc(r.Deleted, func(f string) bool {
@@ -510,7 +510,7 @@ type pushed struct {
 }
 
 // pushCheck compares the main configuration of the base after a push with
-// git, as one pull does: the whole of it, or with merge only the objects
+// git, as one diff does: the whole of it, or with merge only the objects
 // delivered. The report beforePush left stays: the database works by what it
 // tells of until F7.
 func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d pushed, merge []string) (*prod.Report, error) {
@@ -593,24 +593,14 @@ func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB bo
 	return err
 }
 
-// agentCompare is one cfg compare of a base reached through its agent: a
-// .cf goes to the agent's files under a name the agent deletes after.
-func (a *app) agentCompare(c *cobra.Command, b *config.Base, with string, file, full bool) (*platform.Comparison, error) {
+// agentCompare is one cfg diff of one base reached through its agent: what
+// F7 will change there.
+func (a *app) agentCompare(c *cobra.Command, b *config.Base, full bool) (*platform.Comparison, error) {
 	cl, err := agentClient(b.Agent)
 	if err != nil {
 		return nil, err
 	}
-	req := agent.OpRequest{Op: "cfg.compare", Args: map[string]any{"with": with, "full": full}}
-	if file {
-		remote := b.Name + "-" + time.Now().Format("20060102-150405") + agent.CompareSuffix
-		req.Args["with"] = remote
-		say(a, c, "%s → агент %s: %s", with, b.Agent.Name, remote)
-		if !a.preview {
-			if _, err := cl.Upload(c.Context(), with, remote); err != nil {
-				return nil, err
-			}
-		}
-	}
+	req := agent.OpRequest{Op: "cfg.compare", Args: map[string]any{"with": platform.MainCfg, "full": full}}
 	done, err := a.agentOp(c, b, cl, req)
 	if err != nil || a.preview {
 		return nil, err
@@ -618,9 +608,6 @@ func (a *app) agentCompare(c *cobra.Command, b *config.Base, with string, file, 
 	res := &platform.Comparison{}
 	if err := done.Decode(res); err != nil {
 		return nil, err
-	}
-	if file {
-		res.Second = filepath.Base(with)
 	}
 	return res, nil
 }

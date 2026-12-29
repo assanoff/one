@@ -90,7 +90,7 @@ func designer(args []string) error {
 			})
 			return errors.Join(err, putFiles(opt[1], files))
 		}
-		return errors.Join(os.RemoveAll(opt[1]), putFiles(opt[1], files))
+		return errors.Join(clearDump(opt[1]), putFiles(opt[1], files))
 	case "/MergeCfg":
 		return merge(of(mainOf), opt[1], arg("-Settings"))
 	case "/CompareCfg":
@@ -111,6 +111,16 @@ func designer(args []string) error {
 		return os.WriteFile(arg("-ReportFile"), []byte(compared(a, b)), 0o644)
 	}
 	return fmt.Errorf("fake 1cv8: %q", opt)
+}
+
+// clearDump removes the last dump from dir, but not what a project has there
+// besides: .git, .one.
+func clearDump(dir string) error {
+	old, err := filepath.Glob(filepath.Join(dir, "[^.]*"))
+	for _, f := range old {
+		err = errors.Join(err, os.RemoveAll(f))
+	}
+	return err
 }
 
 // root is the file of the configuration itself.

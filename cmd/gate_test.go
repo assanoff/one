@@ -198,10 +198,10 @@ func conf(goods string) map[string]string {
 	return map[string]string{"Configuration.xml": rootXML, "Catalogs/Товары.xml": goods}
 }
 
-// TestPullAgent: a prod base with an agent is dumped by it with a key that
+// TestDiffAgent: a prod base with an agent is dumped by it with a key that
 // only reads, and nothing stays there; a file is taken only when --prod-dir
 // says so, and an agent that does not answer is an error.
-func TestPullAgent(t *testing.T) {
+func TestDiffAgent(t *testing.T) {
 	s := newStand(t)
 	s.commit(t, conf("<a>1</a>\n"))
 	s.set(t, "shop-prod", conf("<a>2</a>\n"))
@@ -212,10 +212,10 @@ func TestPullAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := run(t, "pull")
+	code, out, errOut := run(t, "diff")
 	if code != ExitOK || !strings.Contains(out, "на проде, нет в git (файлов: 1):\n      Catalogs/Товары (1)") ||
 		!strings.Contains(out, "непринятых правок (F7) в shop-prod нет") {
-		t.Errorf("pull = %d\n%s%s", code, out, errOut)
+		t.Errorf("diff = %d\n%s%s", code, out, errOut)
 	}
 	if left := s.left(t); len(left) > 0 {
 		t.Errorf("left on the agent: %q", left)
@@ -234,22 +234,110 @@ func TestPullAgent(t *testing.T) {
 		Unaccepted struct{ Same bool }
 	}
 	r.Unaccepted.Same = true
-	code, out, errOut = run(t, "pull", "--json", "shop")
+	code, out, errOut = run(t, "diff", "--json", "shop")
 	if err := json.Unmarshal([]byte(strings.Trim(strings.TrimSpace(out), "[]")), &r); err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
 	if code != ExitOK || len(r.Prod) != 1 || r.Unaccepted.Same {
-		t.Errorf("pull with changes nobody accepted = %d %+v", code, r)
+		t.Errorf("diff with changes nobody accepted = %d %+v", code, r)
 	}
 
 	s.srv.Close()
-	code, out, errOut = run(t, "pull")
+	code, out, errOut = run(t, "diff")
 	if code != ExitError || out != "" || !strings.Contains(errOut, "--prod-dir") {
-		t.Errorf("pull without the agent = %d\n%s%s", code, out, errOut)
+		t.Errorf("diff without the agent = %d\n%s%s", code, out, errOut)
 	}
-	code, out, errOut = run(t, "pull", "--prod-dir", dir)
+	code, out, errOut = run(t, "diff", "--prod-dir", dir)
 	if code != ExitOK || !strings.Contains(out, "прод (shop.cf, ") || !strings.Contains(out, "отличий нет") {
-		t.Errorf("pull --prod-dir = %d\n%s%s", code, out, errOut)
+		t.Errorf("diff --prod-dir = %d\n%s%s", code, out, errOut)
+	}
+}
+
+// TestPull: one diff changes nothing in the project; one pull carries the
+// edits of prod into the working tree and X-one, and commits nothing. It
+// refuses a dirty tree and a conflict, after the report; with nothing to
+// carry neither is in its way.
+func TestPull(t *testing.T) {
+	const goods = "Catalogs/Товары.xml"
+	all := func(goodsText, brands, prices string) map[string]string {
+		return map[string]string{
+			"Configuration.xml": strings.Replace(rootXML, "</Catalog>", "</Catalog><Catalog>Бренды</Catalog><Catalog>Цены</Catalog>", 1),
+			goods:               catalog(goodsText), "Catalogs/Бренды.xml": catalog(brands), "Catalogs/Цены.xml": catalog(prices),
+		}
+	}
+	s := newStand(t)
+	s.commit(t, all("1", "1", "1"))
+	makeBase(t, s.home, "shop-one")
+	one := filepath.Join(s.home, "shop-one")
+	const loaded = "до переноса"
+	if err := os.WriteFile(filepath.Join(one, mainOf), []byte(loaded), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := git.Open(s.shop())
+	changed := func() string {
+		t.Helper()
+		lines, err := r.Lines(t.Context(), "-c", "core.quotepath=off", "status", "--short")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(one, mainOf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b) != loaded {
+			lines = append(lines, "shop-one")
+		}
+		return strings.Join(lines, ", ")
+	}
+	const report = "на проде, нет в git (файлов: 1):\n      Catalogs/Товары (1)"
+
+	s.set(t, "shop-prod", all("edit", "1", "1"))
+	for _, args := range [][]string{{"diff"}, {"pull", "-n"}, {"diff", "-n"}} {
+		code, out, errOut := run(t, args...)
+		if code != ExitOK || strings.Contains(out, report) != (len(args) == 1) || changed() != "" {
+			t.Errorf("%q = %d, changed %q\n%s%s", args, code, changed(), out, errOut)
+		}
+	}
+
+	note := map[string]string{"Catalogs/Склады.xml": catalog("наше")}
+	if err := putFiles(s.shop(), note); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "pull")
+	if code != ExitRefused || !strings.Contains(out, report) || !strings.Contains(errOut, "незакоммиченные изменения") ||
+		changed() != "?? Catalogs/Склады.xml" {
+		t.Errorf("pull into a dirty tree = %d, changed %q\n%s%s", code, changed(), out, errOut)
+	}
+	if err := os.Remove(filepath.Join(s.shop(), "Catalogs", "Склады.xml")); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, out, errOut = run(t, "pull"); code != ExitOK || !strings.Contains(out, report) || changed() != " M "+goods+", shop-one" {
+		t.Errorf("pull = %d, changed %q\n%s%s", code, changed(), out, errOut)
+	}
+	if got, err := cfFiles(filepath.Join(one, mainOf)); err != nil || got[goods] != catalog("edit") {
+		t.Errorf("shop-one after a pull: %q, %v", got, err)
+	}
+	// The edit is not committed yet: carrying it again is refused, but once
+	// prod has nothing new the dirty tree is in nobody's way.
+	if code, out, errOut = run(t, "pull"); code != ExitRefused {
+		t.Errorf("the same pull again = %d\n%s%s", code, out, errOut)
+	}
+	s.set(t, "shop-prod", all("1", "1", "1"))
+	if code, out, errOut = run(t, "pull"); code != ExitOK || !strings.Contains(out, "отличий нет") || !strings.Contains(errOut, "Переносить нечего") {
+		t.Errorf("pull of nothing = %d\n%s%s", code, out, errOut)
+	}
+
+	s.commit(t, all("наше", "наше", "1"))
+	s.set(t, "shop-prod", all("их", "1", "их"))
+	code, out, errOut = run(t, "pull")
+	if code != ExitRefused || !strings.Contains(out, "конфликт: правили и у нас, и на проде (файлов: 1):\n      Catalogs/Товары (1)") ||
+		!strings.Contains(errOut, "есть конфликты (1)") || changed() != "shop-one" {
+		t.Errorf("pull with a conflict = %d, changed %q\n%s%s", code, changed(), out, errOut)
+	}
+	s.set(t, "shop-prod", all("их", "1", "1")) // and with nothing but a conflict
+	if code, out, errOut = run(t, "pull"); code != ExitRefused || !strings.Contains(errOut, "есть конфликты (1)") {
+		t.Errorf("pull of a conflict alone = %d\n%s%s", code, out, errOut)
 	}
 }
 
@@ -376,7 +464,7 @@ func TestPushMergeRole(t *testing.T) {
 
 // TestPushMergeNew: an object new to the base goes by its name in either
 // language, and the words the merge wrote it in are an edit neither to the
-// push nor to a pull after F7; an edit made there after is one, and so is
+// push nor to a diff after F7; an edit made there after is one, and so is
 // what a .cf not of HEAD has.
 func TestPushMergeNew(t *testing.T) {
 	shop := func(brands string) map[string]string {
@@ -421,8 +509,8 @@ func TestPushMergeNew(t *testing.T) {
 		if code != ExitOK || !strings.Contains(got, spelled) || strings.Contains(errOut, "Справочник.Бренды, ") {
 			t.Fatalf("push %q = %d, delivered %q\n%s%s", args, code, got, out, errOut)
 		}
-		if code, out, errOut = run(t, "pull"); code != ExitOK || !strings.Contains(out, "отличий нет (кроме записи XML") {
-			t.Errorf("pull after push %q = %d\n%s%s", args, code, out, errOut)
+		if code, out, errOut = run(t, "diff"); code != ExitOK || !strings.Contains(out, "отличий нет (кроме записи XML") {
+			t.Errorf("diff after push %q = %d\n%s%s", args, code, out, errOut)
 		}
 	}
 	if code, out, errOut := run(t, "push", "--allow-prod"); code != ExitOK || s.accept(t, "shop-prod")[brands] != catalog("1") {
@@ -430,8 +518,8 @@ func TestPushMergeNew(t *testing.T) {
 	}
 
 	s.set(t, "shop-prod", shop(catalog("правка")+spelled))
-	if code, out, _ := run(t, "pull"); code != ExitOK || !strings.Contains(out, "на проде, нет в git (файлов: 1):\n      Catalogs/Бренды (1)") {
-		t.Errorf("pull of an edited object = %d\n%s", code, out)
+	if code, out, _ := run(t, "diff"); code != ExitOK || !strings.Contains(out, "на проде, нет в git (файлов: 1):\n      Catalogs/Бренды (1)") {
+		t.Errorf("diff of an edited object = %d\n%s", code, out)
 	}
 	if code, out, errOut := run(t, "push", "--allow-prod", "--merge", "Справочник.Бренды"); code != ExitRefused {
 		t.Errorf("push over an edit = %d\n%s%s", code, out, errOut)
@@ -486,17 +574,17 @@ func TestPushMergeRest(t *testing.T) {
 		push(ExitRefused, base)
 	}
 
-	code, out, errOut := run(t, "pull")
+	code, out, errOut := run(t, "diff")
 	if code != ExitOK || !strings.Contains(out, "удалено на проде, а в git есть (файлов: 1):\n      Catalogs/Бренды (1)") {
-		t.Errorf("pull = %d\n%s%s", code, out, errOut)
+		t.Errorf("diff = %d\n%s%s", code, out, errOut)
 	}
-	if code, out, _ = run(t, "status"); code != ExitOK || !strings.Contains(out, "на проде 1, удалено на проде 1 (one pull)") {
+	if code, out, _ = run(t, "status"); code != ExitOK || !strings.Contains(out, "на проде 1, удалено на проде 1 (one diff)") {
 		t.Errorf("status = %d\n%s", code, out)
 	}
 	var r []struct{ Prod, Deleted, Unsure []string }
-	code, out, errOut = run(t, "pull", "--json")
+	code, out, errOut = run(t, "diff", "--json")
 	if err := json.Unmarshal([]byte(out), &r); err != nil || code != ExitOK || len(r) != 1 ||
 		!slices.Equal(r[0].Deleted, []string{brands}) || len(r[0].Prod) != 2 || len(r[0].Unsure) > 0 {
-		t.Errorf("pull --json = %d, %v, %+v\n%s", code, err, r, errOut)
+		t.Errorf("diff --json = %d, %v, %+v\n%s", code, err, r, errOut)
 	}
 }

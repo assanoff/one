@@ -42,6 +42,14 @@ func TestWrongCall(t *testing.T) {
 		{"base open --designer --jobs", "--designer и --jobs вместе нельзя"},
 		{"status --all shop", "--all и имена проектов (shop) вместе нельзя: нужно одно из двух\nвызов: one status [--all | <проект>...]\n"},
 		{"pull shop crm --all", "--all и имена проектов (shop, crm) вместе нельзя"},
+		{"diff shop --all", "--all и имена проектов (shop) вместе нельзя"},
+		{"diff --apply", "нет флага --apply\n"},
+		{"pull --apply shop", "--apply не нужен: one pull переносит правки прода; только сверить – one diff\n" +
+			"вызов: one pull [--all | <проект>...]\n"},
+		{"cfg compare", "нет команды one cfg compare, вместо нее one cfg diff\nсправка: one cfg -h\n"},
+		{"cfg compare -b shop-one --with main --json=false", "вместо нее one cfg diff\n"},
+		{"help cfg compare", "вместо нее one cfg diff\n"},
+		{"epf unpack x.epf -o src", "нет команды one epf unpack, вместо нее one epf export\n"},
 		{"stauts", "нет команды one stauts; есть похожая: one status\nсправка: one -h\n"},
 		{"stauts --all", "нет команды one stauts;"},
 		{"stauts -h", "нет команды one stauts;"},
@@ -58,6 +66,25 @@ func TestWrongCall(t *testing.T) {
 				t.Errorf("exit %d, stdout %q, stderr:\n%s\nwant %q", code, out, stderr, tc.want)
 			}
 		})
+	}
+}
+
+// TestRenamed: an old name is no command, and the new one it leads to is.
+func TestRenamed(t *testing.T) {
+	find := func(line string) (string, []string) {
+		c, rest, _ := NewRootCmd().Find(strings.Fields(line)[1:])
+		return c.CommandPath(), rest
+	}
+	for old, now := range renamed {
+		if path, _ := find(old); path == old {
+			t.Errorf("%s is still a command", old)
+		}
+		if path, rest := find(now); path != now || len(rest) > 0 {
+			t.Errorf("%s: no command %s", old, now)
+		}
+	}
+	if _, out, _ := run(t, "pull", "-h"); strings.Contains(out, "--apply") {
+		t.Errorf("the help of one pull shows --apply:\n%s", out)
 	}
 }
 

@@ -150,7 +150,7 @@ shop-prod-20261227-010321.dt
 ```
 
 ```
-> one cfg compare -b shop-prod
+> one cfg diff shop-prod
 ==> отличий нет: конфигурация базы данных → основная конфигурация
 
 > one cluster unlock -b shop-prod --allow-prod --jobs
@@ -162,7 +162,7 @@ shop-prod-20261227-010321.dt
 сравнивает дважды, а ответ «отличий нет» проверяет, выгрузив обе конфигурации.
 
 - **Правки, которых нет в git.** Кто-то правил рабочую базу и нажал F7 – `push` сверит базу с git, покажет
-  эти правки и остановится, база не тронута. Нужны – `one pull --apply`, коммит, `one release` и снова
+  эти правки и остановится, база не тронута. Нужны – `one pull`, коммит, `one release` и снова
   `one push`; не нужны – `--overwrite`.
 - **Непринятые правки.** Правил и не нажал F7 – `push` тоже остановится. Примите их, верните
   (`one cfg rollback`) или доставьте поверх: `--overwrite`. Что именно `--overwrite` затирает, one
@@ -218,7 +218,7 @@ one cluster session kill -b shop-prod --allow-prod --yes      # все, кром
 | Команда | Право | На рабочей базе (`role: prod`) |
 |---|---|---|
 | `query`, `metadata`, `describe`, `mcp serve` | `read` | да |
-| `cfg dump`, `cfg compare`, `init`, `pull` | `read` | да |
+| `cfg dump`, `cfg diff`, `init`, `diff`, `pull` | `read` | да |
 | `cluster session list` | `read` | да |
 | `base dump` | `act` | `prod-act` |
 | `cluster session kill`, `cluster lock`, `cluster unlock` | `act` | `prod-act` и `--allow-prod` |

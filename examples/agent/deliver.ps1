@@ -7,7 +7,7 @@
   4. one cluster session kill    сеансы завершены
   5. one base dump --keep        копия .dt остаётся на сервере
   6. человек: Конфигуратор, F7   только он меняет базу данных
-  7. one cfg compare             F7 принял всё, что доставлено
+  7. one cfg diff                F7 принял всё, что доставлено
   8. one cluster unlock          вход открыт
 
 Что бы ни случилось после шага 3 – отказ, Ctrl+C – вход открывается обратно.
@@ -32,7 +32,7 @@ function Invoke-One {
     if ($LASTEXITCODE -ne 0) { throw "one $($args[0..1] -join ' '): код $LASTEXITCODE" }
 }
 
-function Get-Pending { Invoke-One cfg compare -b $Base --json -q | ConvertFrom-Json }
+function Get-Pending { Invoke-One cfg diff $Base --json -q | ConvertFrom-Json }
 
 function Write-Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 

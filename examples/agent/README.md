@@ -52,7 +52,7 @@ sed -b -i 's/Остаток товара на сейчас/Остаток тов
 git commit -am "Комментарий к остатку"
 one deploy --update-db && one release
 one push shop-test                       # в основную конфигурацию
-one cfg compare -b shop-test             # что изменит F7
+one cfg diff shop-test                   # что изменит F7
 one cfg rollback -b shop-test            # передумали
 ```
 

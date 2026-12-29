@@ -28,7 +28,7 @@ func newCfgCmd(a *app) *cobra.Command {
 (File=...; или Srvr=...;Ref=...;) или каталог файловой базы.`,
 	}
 	c.AddCommand(newCfgExportCmd(a), newCfgCheckCmd(a), newCfgDumpCmd(a), newCfgLoadCmd(a),
-		newCfgCompareCmd(a), newCfgDiffCmd(a), newCfgMergeCmd(a), newCfgRollbackCmd(a), newCfgChangesCmd(a), newCfgRolesCmd(a))
+		newCfgDiffCmd(a), newCfgMergeCmd(a), newCfgRollbackCmd(a), newCfgChangesCmd(a), newCfgRolesCmd(a))
 	return c
 }
 
@@ -201,100 +201,6 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 	return c
 }
 
-func newCfgCompareCmd(a *app) *cobra.Command {
-	var base, with string
-	var full bool
-	c := &cobra.Command{
-		Use:   "compare",
-		Short: "Чем отличаются конфигурации базы: база данных, основная, файл .cf",
-		Long: `Отчёт Конфигуратора о сравнении (/CompareCfg): какие объекты изменены, что
-есть только с одной стороны; с --full – и значения. Ничего не меняет, сеансы
-базы не мешают. Что сравнивается, говорит --with:
-
-  main         конфигурация базы данных против основной: что изменит F7
-               в Конфигураторе (так без --with)
-  db           основная против конфигурации базы данных: что вернёт
-               one cfg rollback
-  <файл.cf>    основная против файла: что изменит его загрузка
-
-База через агента: сравнивает агент (операция cfg.compare, хватает права read),
-файл .cf уходит на агента и после сравнения там удаляется.
-
-Объекты сопоставляются по внутренним идентификаторам, как при F7: удалённый и
-созданный заново под тем же именем – другой объект, данные прежнего F7 удалит.
-Изредка платформа теряет часть отличий или все, поэтому one сравнивает дважды, а
-ответ «отличий нет» проверяет, выгрузив обе конфигурации.
-
-Код 0 и при отличиях; в --json есть признак same. Сравнить две разные базы или
-два файла .cf – one cfg diff.`,
-		Example: `  one cfg compare                          непринятые правки X-one
-  one cfg compare -b shop-prod             что изменит F7 на рабочей базе
-  one cfg compare -b shop-prod --with shop-20261219-120000-abc1234.cf --full
-  one cfg compare -b shop-one --json`,
-		Args: args(0, 0),
-		RunE: func(c *cobra.Command, _ []string) error {
-			file := with != platform.MainCfg && with != platform.DBCfg
-			if file {
-				if !strings.EqualFold(filepath.Ext(with), ".cf") {
-					return usageError{fmt.Errorf("--with %q: нужно main, db или файл .cf", with)}
-				}
-				var err error
-				if with, err = filepath.Abs(with); err != nil {
-					return err
-				}
-				if _, err := os.Stat(with); err != nil {
-					return config.NotFound("нет файла %s", with)
-				}
-			}
-			if b, err := a.resolve(base, config.KindDev); err == nil && base != "" && b.Agent != nil {
-				res, err := a.agentCompare(c, b, with, file, full)
-				return a.printComparison(c, res, err)
-			}
-			p, err := a.project(c, base, false)
-			if err != nil {
-				return err
-			}
-			res, err := p.Runner.Compare(c.Context(), p.Conn, "compare", agent.CompareWith(with), with, full)
-			return a.printComparison(c, res, err)
-		},
-	}
-	a.baseFlag(c, &base, anyConfig)
-	f := c.Flags()
-	f.StringVar(&with, "with", platform.MainCfg, "с чем сравнить: main, db или файл .cf")
-	f.BoolVar(&full, "full", false, "и значения свойств, и тексты модулей")
-	return c
-}
-
-// printComparison prints the report of a comparison; with -n there is none.
-func (a *app) printComparison(c *cobra.Command, res *platform.Comparison, err error) error {
-	switch {
-	case err != nil || a.preview:
-		return err
-	case a.json:
-		return printJSON(c, res)
-	case res.Same:
-		say(a, c, "отличий нет: %s", comparedWords(res))
-		return nil
-	}
-	say(a, c, "%s", comparedWords(res))
-	_, err = fmt.Fprintln(c.OutOrStdout(), res.Report)
-	return err
-}
-
-// comparedWords says what a comparison compared.
-func comparedWords(res *platform.Comparison) string {
-	word := func(cfg string) string {
-		switch cfg {
-		case platform.MainCfg:
-			return "основная конфигурация"
-		case platform.DBCfg:
-			return "конфигурация базы данных"
-		}
-		return "файл " + cfg
-	}
-	return word(res.First) + " → " + word(res.Second)
-}
-
 func newCfgRollbackCmd(a *app) *cobra.Command {
 	var base string
 	var allowProd bool
@@ -305,7 +211,7 @@ func newCfgRollbackCmd(a *app) *cobra.Command {
 one push, one cfg load или сделанное в Конфигураторе. Сначала показывает, что
 будет потеряно, и сохраняет основную конфигурацию в .cf, потом – /RollbackCfg.
 Данные и работа базы не меняются. Без непринятых правок ничего не делает.
-Посмотреть заранее – one cfg compare -b <база>.
+Посмотреть заранее – one cfg diff <база>.
 
 Прежняя конфигурация остаётся в .one\rollback проекта, вне проекта – в каталоге
 состояния one, а базы через агента – в файлах агента. Агенту нужно право act; на

@@ -120,10 +120,21 @@ func groups(root *cobra.Command) {
 	}
 }
 
-// unknownCommand is the error for a name c has no command of, with the
-// commands that look like it.
+// renamed are the commands that go by another name now. The old name runs
+// nothing: the error tells the new one.
+var renamed = map[string]string{
+	"one cfg compare": "one cfg diff",
+	"one epf unpack":  "one epf export",
+}
+
+// unknownCommand is the error for a name c has no command of, with the name
+// it has now or the commands that look like it.
 func unknownCommand(c *cobra.Command, name string) error {
-	msg := "нет команды " + c.CommandPath() + " " + name
+	call := c.CommandPath() + " " + name
+	msg := "нет команды " + call
+	if now := renamed[call]; now != "" {
+		return usageError{fmt.Errorf("%s, вместо нее %s", msg, now)}
+	}
 	c.SuggestionsMinimumDistance = 2 // cobra's default, set only in its own error
 	if like := c.SuggestionsFor(name); len(like) > 0 {
 		slices.Sort(like)

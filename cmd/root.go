@@ -118,7 +118,7 @@ func NewRootCmd() *cobra.Command {
 		&cobra.Group{ID: "info", Title: "Справочное:"},
 	)
 	for _, c := range []*cobra.Command{
-		newStatusCmd(a), newDeployCmd(a), newReleaseCmd(a), newInitCmd(a), newPullCmd(a), newPushCmd(a),
+		newStatusCmd(a), newDeployCmd(a), newReleaseCmd(a), newInitCmd(a), newDiffCmd(a), newPullCmd(a), newPushCmd(a),
 	} {
 		c.GroupID = "flow"
 		root.AddCommand(c)

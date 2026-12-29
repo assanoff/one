@@ -72,6 +72,7 @@ func TestExitCodes(t *testing.T) {
 		{[]string{"cfg", "dump"}, ExitUsage},
 		{[]string{"-C", t.TempDir(), "deploy"}, ExitNotFound},
 		{[]string{"init", "nosuch"}, ExitNotFound},
+		{[]string{"diff", "-C", filepath.Join(h, "conf", "shop")}, ExitRefused},
 		{[]string{"pull", "-C", filepath.Join(h, "conf", "shop")}, ExitRefused},
 	} {
 		code, _, stderr := run(t, tc.args...)
@@ -89,7 +90,7 @@ func TestNotInProject(t *testing.T) {
 	conf := filepath.Join(h, "conf", "<проект>")
 	for _, conf := range []string{conf, "git с XML-выгрузкой конфигурации"} {
 		for _, call := range []string{
-			"deploy", "release", "pull", "push", "cfg export", "cfg changes", "cfg roles",
+			"deploy", "release", "diff", "pull", "push", "cfg export", "cfg changes", "cfg roles",
 		} {
 			code, _, stderr := run(t, strings.Fields(call)...)
 			if code != ExitNotFound || !strings.Contains(stderr, "текущий каталог не в проекте") ||

@@ -429,7 +429,7 @@ func TestRollback(t *testing.T) {
 // goes after, another .cf of the agent stays.
 func TestCompare(t *testing.T) {
 	ta := newTestAgent(t)
-	mine := ta.upload(t, "shop-one-1"+CompareSuffix, "v2")
+	mine := ta.upload(t, "shop-one-1"+compareSuffix, "v2")
 	kept := ta.upload(t, "shop-one-1-before-push.cf", "v2")
 	for _, tc := range []struct {
 		args          args
@@ -440,7 +440,7 @@ func TestCompare(t *testing.T) {
 		{args{"with": "main"}, "db", "main", false},
 		{args{"with": "db", "full": true}, "main", "db", false},
 		{args{"with": "shop-one-1-before-push.cf"}, "main", "shop-one-1-before-push.cf", true},
-		{args{"with": "shop-one-1" + CompareSuffix}, "main", "shop-one-1" + CompareSuffix, true},
+		{args{"with": "shop-one-1" + compareSuffix}, "main", "shop-one-1" + compareSuffix, true},
 	} {
 		f := &fake1C{main: "v2", db: "v1"}
 		op, err := ta.runFake(t, f, "cfg.compare", tc.args)
@@ -465,7 +465,7 @@ func TestCompare(t *testing.T) {
 
 	// A key with read alone uploads for a comparison, not for a load, and
 	// such a file is loaded by nobody.
-	name := "shop-one-2" + CompareSuffix
+	name := "shop-one-2" + compareSuffix
 	if status, _, w := ta.do(t, "reader", "PUT", "/v1/files/"+name, "cf"); status != 201 {
 		t.Errorf("PUT %s by reader = %d: %s", name, status, w.Body)
 	}

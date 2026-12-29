@@ -276,7 +276,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request, u *User) error 
 func uploadOp(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".cf":
-		if strings.HasSuffix(name, CompareSuffix) {
+		if strings.HasSuffix(name, compareSuffix) {
 			return "cfg.compare"
 		}
 		return "push"
@@ -469,7 +469,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	}
 	if err != nil {
 		return fmt.Errorf("%w\nбаза данных работает по прежней конфигурации; изменилась ли основная, покажет "+
-			"one cfg compare -b %s, вернуть её: %s", err, op.Base, back)
+			"one cfg diff %s, вернуть её: %s", err, op.Base, back)
 	}
 	// From here on the new configuration is in the base, whatever fails.
 	loaded := func(err error) error {

@@ -36,7 +36,7 @@ type devStatus struct {
 }
 
 type prodStatus struct {
-	Checked bool           `json:"checked"` // one pull has run
+	Checked bool           `json:"checked"` // one diff or one pull has run
 	Stale   bool           `json:"stale"`   // the prod .cf changed since; unknown through an agent
 	Agent   bool           `json:"agent"`   // the prod base is reached through an agent
 	Report  *prod.Report   `json:"report,omitempty"`
@@ -51,8 +51,8 @@ func newStatusCmd(a *app) *cobra.Command {
 		Long: `Для каждого проекта: коммит HEAD и незакоммиченные изменения; какие файлы
 изменились после прошлой загрузки в X-one (по времени файлов: что меняли в
 базе мимо one, видит one deploy – он выгружает базу и сверяет); итог
-последней сверки с продом (one pull или one push до доставки) и не обновился ли
-с тех пор .cf прода. Если прод – через агента, вместо этого – когда была сверка:
+последней сверки с продом (one diff, one pull или one push до доставки) и не
+обновился ли с тех пор .cf прода. Если прод – через агента, вместо этого – когда была сверка:
 к агенту status не обращается. Ничего не запускает и не меняет.
 Без проектов – проект текущего каталога, вне проекта – все.`,
 		Example: `  one status                  текущий проект или все
@@ -61,7 +61,7 @@ func newStatusCmd(a *app) *cobra.Command {
 		Args:              allOrNamed(&all),
 		ValidArgsFunction: a.complete(a.projectNames),
 		RunE: func(c *cobra.Command, names []string) error {
-			ps, err := a.projects(names, all, true)
+			ps, err := a.projects(names, all, "")
 			if err != nil {
 				return err
 			}
@@ -165,7 +165,7 @@ func printStatus(w io.Writer, s projectStatus) {
 	r := s.Prod.Report
 	switch {
 	case !s.Prod.Checked:
-		_, _ = fmt.Fprintln(w, "    прод: не сверялся (one pull)")
+		_, _ = fmt.Fprintln(w, "    прод: не сверялся (one diff)")
 	case r.Same():
 		_, _ = fmt.Fprintf(w, "    прод (%s) = %s\n", r.CFDate, strings.Fields(r.Base)[0])
 	default:
@@ -185,16 +185,16 @@ func printStatus(w io.Writer, s projectStatus) {
 				parts = append(parts, fmt.Sprintf("%s %d", kv.name, kv.n))
 			}
 		}
-		_, _ = fmt.Fprintf(w, "    прод (%s): файлов – %s (one pull)\n", r.CFDate, strings.Join(parts, ", "))
+		_, _ = fmt.Fprintf(w, "    прод (%s): файлов – %s (one diff)\n", r.CFDate, strings.Join(parts, ", "))
 	}
 	switch {
 	case s.Prod.Stale:
-		_, _ = fmt.Fprintln(w, "    .cf прода новее сверки: one pull")
+		_, _ = fmt.Fprintln(w, "    .cf прода новее сверки: one diff")
 	case s.Prod.Agent && s.Prod.Checked:
 		with := ""
 		if r.Agent == "" {
 			with = " с файлом " + r.CF
 		}
-		_, _ = fmt.Fprintf(w, "    сверка%s – %s; что на проде сейчас – one pull\n", with, r.Checked.Format("02.01.2006 15:04"))
+		_, _ = fmt.Fprintf(w, "    сверка%s – %s; что на проде сейчас – one diff\n", with, r.Checked.Format("02.01.2006 15:04"))
 	}
 }

@@ -21,12 +21,12 @@ import (
 func newEpfCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "epf",
-		Short: "Внешние обработки и отчеты: собрать из файлов, разобрать в файлы",
-		Long: `Внешние обработки (.epf) и отчёты (.erf) ↔ их XML-исходники. Собирает и разбирает
+		Short: "Внешние обработки и отчеты: собрать из файлов, выгрузить в файлы",
+		Long: `Внешние обработки (.epf) и отчёты (.erf) ↔ их XML-исходники. Собирает и выгружает
 Конфигуратор (--platform, по умолчанию самый новый) в своей пустой базе
 ` + "`%LOCALAPPDATA%\\one\\epf\\<версия>`" + `: базы проекта не нужны и не трогаются.`,
 	}
-	c.AddCommand(newEpfBuildCmd(a), newEpfUnpackCmd(a))
+	c.AddCommand(newEpfBuildCmd(a), newEpfExportCmd(a))
 	return c
 }
 
@@ -88,17 +88,17 @@ func newEpfBuildCmd(a *app) *cobra.Command {
 	return c
 }
 
-func newEpfUnpackCmd(a *app) *cobra.Command {
+func newEpfExportCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
-		Use:   "unpack <файл.epf|файл.erf>",
-		Short: "Разобрать внешнюю обработку или отчёт в XML-файлы",
-		Long: `Разбирает .epf или .erf в XML-файлы иерархического формата: <Имя>.xml и папка
+		Use:   "export <файл.epf|файл.erf>",
+		Short: "Выгрузить внешнюю обработку или отчёт в XML-файлы",
+		Long: `Выгружает .epf или .erf в XML-файлы иерархического формата: <Имя>.xml и папка
 <Имя>. По умолчанию – в каталог с именем файла в текущем каталоге. Каталог
-должен быть пуст или не существовать: разбор поверх старых файлов оставил
+должен быть пуст или не существовать: выгрузка поверх старых файлов оставила
 бы удалённые из обработки модули и формы.`,
-		Example: `  one epf unpack ЗагрузкаЦен.epf
-  one epf unpack C:\Temp\Отчёт.erf -o src\Отчёт`,
+		Example: `  one epf export ЗагрузкаЦен.epf
+  one epf export C:\Temp\Отчёт.erf -o src\Отчёт`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			file, err := filepath.Abs(operands[0])
@@ -143,7 +143,7 @@ func newEpfUnpackCmd(a *app) *cobra.Command {
 	return c
 }
 
-// epfRunner is the Designer that builds and unpacks external processors,
+// epfRunner is the Designer that builds and exports external processors,
 // and the folder of its empty base.
 func (a *app) epfRunner(c *cobra.Command) (*platform.Runner, string, error) {
 	p, err := a.designer(nil)

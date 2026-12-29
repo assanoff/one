@@ -130,8 +130,7 @@ bases:
 		{[]string{"cfg", "load", "-b", "shop-test", "--update-db", "нет.cf"}, ExitRefused},  // F7 is a person's
 		{[]string{"cfg", "rollback", "-b", "shop-prod"}, ExitRefused},                       // prod without --allow-prod
 		{[]string{"cfg", "rollback"}, ExitUsage},                                            // the base is always named
-		{[]string{"cfg", "compare", "-b", "shop-prod", "--with", "old"}, ExitUsage},
-		{[]string{"cfg", "compare", "-b", "shop-prod", "--with", "нет.cf"}, ExitNotFound},
+		{[]string{"cfg", "diff", "shop-prod", "нет.cf"}, ExitNotFound},
 		{[]string{"exec", "-b", "shop-test", "нет.bsl"}, ExitNotFound},
 		{[]string{"run", "-b", "shop-prod", "--command", "x"}, ExitRefused}, // never on prod
 		{[]string{"run", "-b", "shop-test", "--execute", "нет.epf"}, ExitNotFound},
@@ -210,7 +209,7 @@ func TestLostLines(t *testing.T) {
 		t.Errorf("a conflict: %s", got)
 	}
 	r.Conflicts = nil
-	if got := toGit(r, files, true); got != "one pull --apply" {
+	if got := toGit(r, files, true); got != "one pull" {
 		t.Errorf("prod: %s", got)
 	}
 	if got := toGit(r, files, false); !strings.Contains(got, files) || strings.Contains(got, "удал") {

@@ -60,16 +60,35 @@ func diffHome(t *testing.T) string {
 	return h
 }
 
+// TestCfgDiff: with two names the one compares two configurations, with one
+// or none the two of a base, as F7 will.
 func TestCfgDiff(t *testing.T) {
 	h := diffHome(t)
 	before, after := filepath.Join(h, "old.cf"), filepath.Join(h, "new.cf")
+	const pending = "/CompareCfg -FirstConfigurationType DBConfiguration -SecondConfigurationType MainConfiguration " +
+		"-MappingRule ByObjectIDs -ReportType "
 	for _, tc := range []struct {
 		args string
 		code int
 		says []string
 	}{
-		{"", ExitUsage, []string{"нужно указать <первая> <вторая>"}},
-		{before, ExitUsage, nil},
+		{"-n", ExitOK, []string{filepath.Join(h, "shop-one"), pending + "Brief"}},
+		{"-n --full", ExitOK, []string{pending + "Full"}},
+		{"copy -n --objects", ExitOK, []string{filepath.Join(h, "copy"), pending}},
+		{"-b copy -n", ExitOK, []string{filepath.Join(h, "copy"), pending}},
+		{"-b copy copy -n", ExitOK, []string{pending}},
+		{"live -n", ExitOK, []string{filepath.Join(h, "live"), pending}}, // prod is only read
+		{"gone", ExitNotFound, []string{"нет файловой базы"}},
+		{before, ExitUsage, []string{"файл .cf", "one cfg diff shop-one vendor.cf"}},
+		{"none.cf", ExitUsage, []string{"one cfg diff shop-one vendor.cf"}},
+		{"vendor", ExitUsage, []string{"one cfg diff shop-one vendor.cf"}},
+		{"-b vendor", ExitUsage, []string{"one cfg diff shop-one vendor.cf"}},
+		{"--db", ExitUsage, []string{"--db нужен только для двух"}},
+		{"copy --by-name", ExitUsage, []string{"--by-name нужен только для двух"}},
+		{"-b copy " + after, ExitUsage, []string{"база названа дважды", "one cfg diff copy " + after}},
+		{"-b copy live vendor", ExitUsage, []string{"-b copy лишний"}},
+		{"live copy vendor", ExitUsage, []string{"лишний аргумент vendor"}},
+		{"copy --with main", ExitUsage, []string{"нет флага --with"}},
 		{before + " " + after + " --db", ExitUsage, []string{"--db – для баз"}},
 		{before + " " + after + " --full --objects", ExitUsage, nil},
 		{before + " none.cf", ExitNotFound, []string{"нет файла"}},
@@ -119,6 +138,49 @@ func TestCfgDiffAgent(t *testing.T) {
 		if left := s.left(t); len(left) > 0 {
 			t.Errorf("left on the agent: %q", left)
 		}
+	}
+}
+
+// TestCfgDiffOne: what F7 will change on one base, by its agent with a key
+// that only reads and here, in the same words and the same JSON.
+func TestCfgDiffOne(t *testing.T) {
+	s := newStand(t)
+	files := conf("<a>1</a>\n")
+	files["Catalogs/Бренды.xml"] = "<a>1</a>\n"
+	s.set(t, "shop-test", files)
+	files["Catalogs/Бренды.xml"] = "<a>2</a>\n"
+	accepted, _ := json.Marshal(files)
+	there := filepath.Join(s.home, "srv", "shop-test")
+	if err := putFiles(there, map[string]string{mainOf: string(accepted)}); err != nil {
+		t.Fatal(err)
+	}
+	s.set(t, "shop-prod", files)
+	s.key(t, "reader", "read")
+	for _, base := range []string{"shop-test", there} {
+		code, out, errOut := run(t, "cfg", "diff", base)
+		if code != ExitOK || !strings.Contains(out, "***Справочник.Бренды") ||
+			!strings.Contains(errOut, "конфигурация базы данных → основная конфигурация: отличается объектов – 1") {
+			t.Errorf("%s: exit %d\n%s%s", base, code, out, errOut)
+		}
+		if code, out, errOut = run(t, "cfg", "diff", "-b", base, "--objects"); code != ExitOK || out != "Catalog.Бренды\n" {
+			t.Errorf("%s --objects: exit %d\n%s%s", base, code, out, errOut)
+		}
+		var d cfgDiff
+		code, out, errOut = run(t, "cfg", "diff", base, "--json")
+		if err := json.Unmarshal([]byte(out), &d); err != nil {
+			t.Fatalf("%v\n%s%s", err, out, errOut)
+		}
+		if code != ExitOK || d.First != "db" || d.Second != "main" || d.Same || d.Report == "" ||
+			!slices.Equal(d.Objects, []string{"Catalog.Бренды"}) {
+			t.Errorf("%s --json: exit %d, %+v\n%s", base, code, d, errOut)
+		}
+	}
+	code, out, errOut := run(t, "cfg", "diff", "shop-prod")
+	if code != ExitOK || out != "" || !strings.Contains(errOut, "отличий нет: конфигурация базы данных → основная конфигурация") {
+		t.Errorf("nothing pending: exit %d\n%s%s", code, out, errOut)
+	}
+	if left := s.left(t); len(left) > 0 {
+		t.Errorf("left on the agent: %q", left)
 	}
 }
 

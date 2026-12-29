@@ -49,8 +49,8 @@ type Report struct {
 	Narrowed []string `json:"narrowed,omitempty"`
 
 	// Unaccepted is what of prod is in no part above: the changes in its main
-	// configuration that wait for F7. one pull asks the agent; nil: not asked
-	// or not answered.
+	// configuration that wait for F7. one diff and one pull ask the agent;
+	// nil: not asked or not answered.
 	Unaccepted *platform.Comparison `json:"unaccepted,omitempty"`
 
 	// Deleted are the files of Prod and Conflicts that were deleted there.
@@ -106,6 +106,9 @@ func Pull(ctx context.Context, j *Job, apply bool) (*Report, error) {
 	}
 	if p.Preview && !reused {
 		p.Say("Отчёта в предпросмотре нет: его даёт выгрузка .cf, она не выполнялась")
+		if apply {
+			p.Say("Затем правки прода переносятся в рабочее дерево и %s, без коммита; какие, скажет one diff", p.Base.Name)
+		}
 		return nil, nil
 	}
 	r, err := j.compare(ctx)
@@ -514,7 +517,7 @@ func (j *Job) saveReport(r *Report) error {
 }
 
 // LastReport is the report of the last comparison of the project in root with
-// prod: of one pull, or of one push before it delivered.
+// prod: of one diff, one pull or one push before it delivered.
 func LastReport(root string) (*Report, error) {
 	file := filepath.Join(stateDir(root), "report.json")
 	data, err := os.ReadFile(file)
@@ -541,20 +544,20 @@ func LastReport(root string) (*Report, error) {
 // tree and deployed.
 func (j *Job) apply(ctx context.Context, r *Report) error {
 	p := j.P
+	if len(r.Conflicts) > 0 {
+		return config.Refused("правки прода не перенесены, есть конфликты (%d) – разберите их по %s",
+			len(r.Conflicts), j.patch())
+	}
 	if len(r.Prod) == 0 {
 		p.Say("Переносить нечего: новых правок прода нет")
 		return nil
-	}
-	if len(r.Conflicts) > 0 {
-		return config.Refused("--apply: есть конфликты (%d) – разберите их по %s",
-			len(r.Conflicts), j.patch())
 	}
 	dirty, err := p.Dirty(ctx, ".", ":(exclude)ConfigDumpInfo.xml")
 	if err != nil {
 		return err
 	}
 	if len(dirty) > 0 {
-		return config.Refused("--apply: есть незакоммиченные изменения – закоммитьте или уберите их:\n    %s",
+		return config.Refused("правки прода не перенесены, есть незакоммиченные изменения – закоммитьте или уберите их:\n    %s",
 			strings.Join(dirty, "\n    "))
 	}
 	if len(r.Ours) == 0 && len(r.Old) == 0 && !r.asked {

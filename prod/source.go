@@ -137,7 +137,7 @@ type Subject struct {
 	Of   string // прода
 }
 
-// Prod is the subject of one pull.
+// Prod is the subject of one diff and one pull.
 var Prod = Subject{Name: "прод", In: "на проде", Of: "прода"}
 
 // Release is the subject of the check of one release.

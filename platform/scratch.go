@@ -15,7 +15,7 @@ import (
 )
 
 // Scratch is an empty file base one keeps for itself in dir\base: the
-// Designer builds and unpacks external data processors and reports in one.
+// Designer builds and exports external data processors and reports in one.
 // It is made the first time. Until unlock, other runs wait: two Designers
 // do not open one base.
 func Scratch(ctx context.Context, r *Runner, dir string) (conn Conn, unlock func(), err error) {
@@ -50,10 +50,10 @@ func (r *Runner) BuildExternal(ctx context.Context, conn Conn, root, out string)
 	return err
 }
 
-// DumpExternal unpacks an external data processor or report into its XML
+// DumpExternal exports an external data processor or report into its XML
 // source in dir, in the hierarchical format the Designer writes.
 func (r *Runner) DumpExternal(ctx context.Context, conn Conn, file, dir string) error {
-	_, err := r.Designer(ctx, conn, "unpack-epf",
+	_, err := r.Designer(ctx, conn, "export-epf",
 		"/DumpExternalDataProcessorOrReportToFiles", dir, file, "-Format", "Hierarchical")
 	return err
 }
