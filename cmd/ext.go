@@ -70,7 +70,7 @@ func newExtListCmd(a *app) *cobra.Command {
 			return w.Flush()
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, readHere)
 	return c
 }
 
@@ -142,6 +142,7 @@ UUID собственных объектов расширения остаютс
 	}
 	f := c.Flags()
 	f.StringVar(&forWhat, "for", "", "конфигурация: каталог её XML-выгрузки или база")
+	_ = c.RegisterFlagCompletionFunc("for", a.completeBase(there))
 	f.StringVarP(&o.Out, "output", "o", "", "каталог готового расширения (заменяется)")
 	f.StringSliceVar(&o.Users, "users", nil, "кому можно вызывать HTTP-сервис: пользователи через запятую")
 	f.StringSliceVar(&o.Roles, "roles", nil, "кому можно вызывать HTTP-сервис: роли через запятую")
@@ -274,7 +275,7 @@ func newExtLoadCmd(a *app) *cobra.Command {
 			return ext.Apply(c.Context(), p.Runner, p.Conn, name)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, here)
 	c.Flags().StringVar(&name, "name", "", "имя расширения (по умолчанию из выгрузки)")
 	c.Flags().BoolVar(&updateDB, "update-db", false, "сразу обновить базу данных")
 	return c
@@ -301,7 +302,7 @@ func newExtApplyCmd(a *app) *cobra.Command {
 			return ext.Apply(c.Context(), p.Runner, p.Conn, name)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, here)
 	c.Flags().StringVar(&name, "name", "", "имя расширения")
 	required(c, "name")
 	return c
@@ -332,7 +333,7 @@ func newExtExportCmd(a *app) *cobra.Command {
 			return a.printPath(c, "dir", dir)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, there)
 	c.Flags().StringVar(&name, "name", "", "имя расширения (по умолчанию все)")
 	return c
 }
@@ -362,7 +363,7 @@ func newExtRmCmd(a *app) *cobra.Command {
 			return ext.Remove(c.Context(), p.Runner, p.Conn, name)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, here)
 	c.Flags().StringVar(&name, "name", "", "имя расширения")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "удалить без вопроса")
 	required(c, "name")

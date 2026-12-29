@@ -108,7 +108,7 @@ func newQueryCmd(a *app) *cobra.Command {
 			return printRows(c.OutOrStdout(), res, format == "tsv")
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, readable)
 	f := c.Flags()
 	f.StringArrayVarP(&params, "param", "p", nil, "параметр запроса: Имя=строка или Имя:=JSON")
 	f.IntVar(&limit, "limit", 1000, "строк не больше (0 – без предела)")
@@ -211,7 +211,7 @@ func newMetadataCmd(a *app) *cobra.Command {
 			return tw.Flush()
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, readable)
 	c.Flags().StringVar(&contains, "contains", "", "только объекты, в имени или синониме которых есть эта строка")
 	return c
 }
@@ -248,7 +248,7 @@ Catalog.Номенклатура.
 			return printObject(c.OutOrStdout(), obj)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, readable)
 	return c
 }
 

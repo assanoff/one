@@ -94,7 +94,7 @@ func newRunCmd(a *app) *cobra.Command {
 				}
 				o.execute = file
 			}
-			b, err := a.cfg.Resolve(base, ".", config.KindData)
+			b, err := a.resolve(base, config.KindData)
 			if err != nil {
 				return err
 			}
@@ -118,7 +118,7 @@ func newRunCmd(a *app) *cobra.Command {
 			return a.printRun(c, platform.Messages(res), err)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, notProd)
 	f := c.Flags()
 	f.StringVar(&o.command, "command", "", "строка параметра запуска (/C)")
 	f.StringVar(&o.execute, "execute", "", "внешняя обработка или отчёт (/Execute)")

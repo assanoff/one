@@ -61,6 +61,7 @@ func newCfgDiffCmd(a *app) *cobra.Command {
 		RunE: func(c *cobra.Command, sides []string) error {
 			return a.cfgDiff(c, sides, db, full, names, byName)
 		},
+		ValidArgsFunction: operands(a.completeConfig, a.completeConfig),
 	}
 	f := c.Flags()
 	f.BoolVar(&db, "db", false, "от баз – конфигурация базы данных, а не основная")
@@ -74,7 +75,7 @@ func newCfgDiffCmd(a *app) *cobra.Command {
 func (a *app) cfgDiff(c *cobra.Command, sides []string, db, full, names, byName bool) error {
 	bases := make([]*config.Base, len(sides))
 	for i, name := range sides {
-		b, err := a.cfg.Resolve(name, ".", config.KindDev)
+		b, err := a.resolve(name, config.KindDev)
 		if err != nil {
 			return err
 		}

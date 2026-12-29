@@ -39,13 +39,14 @@ const usageTemplate = `Использование:{{if and .Runnable (not .HasAv
 // completionHelp is the help and the examples of one completion <shell>.
 var completionHelp = map[string][2]string{
 	"bash": {
-		`Печатает скрипт автодополнения для bash. Нужен пакет bash-completion. В новых
-окнах автодополнение заработает, если положить скрипт в каталог, который
-этот пакет читает.`,
-		`  # в этом окне
+		`Печатает скрипт автодополнения для bash. В Git Bash больше ничего не нужно, в
+Linux и macOS – ещё и пакет bash-completion. Чтобы дополнение работало всегда,
+добавьте строку из первого примера в ~/.bashrc или положите скрипт в каталог,
+который этот пакет читает.`,
+		`  # в этом окне; для всех окон – та же строка в ~/.bashrc
   source <(one completion bash)
 
-  # всегда: Linux, затем macOS
+  # или файлом: Linux, затем macOS
   one completion bash > /etc/bash_completion.d/one
   one completion bash > $(brew --prefix)/etc/bash_completion.d/one`,
 	},

@@ -9,8 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
+	"maps"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/go-ole/go-ole/oleutil"
 
 	"github.com/assanoff/one/com"
+	"github.com/assanoff/one/trace"
 )
 
 // closeWait is how long Close waits for a call still running in 1C: COM
@@ -37,7 +39,8 @@ type Options struct {
 	// give the session and its license back; the next call opens it again.
 	// 0 keeps it open until Close.
 	IdleClose time.Duration
-	// Logger hears the connection open and close; nil hears nothing.
+	// Logger hears the connection open and close, and of the level of
+	// --debug every call; nil hears nothing.
 	Logger *slog.Logger
 }
 
@@ -116,12 +119,24 @@ func (c *Conn) Close() error {
 // Open reports whether there is a 1C session of the connection now.
 func (c *Conn) Open() bool { return c.open.Load() }
 
+// call is what a call asks of 1C, for the lines of --debug: the kind of it
+// and what it is about.
+type call struct {
+	what  string
+	attrs []any
+}
+
+// names are the names of the parameters of a call: their values are data.
+func names(params map[string]any) string {
+	return strings.Join(slices.Sorted(maps.Keys(params)), ",")
+}
+
 // do runs f on the COM thread with a live connection, connecting first if
 // there is none. A cancelled ctx stops the wait, not a call already running:
 // COM offers no way to interrupt one.
-func (c *Conn) do(ctx context.Context, f func(*session) error) error {
+func (c *Conn) do(ctx context.Context, of call, f func(*session) error) error {
 	done := make(chan error, 1)
-	job := func() { done <- c.run(f) }
+	job := func() { done <- c.run(of, f) }
 	select {
 	case c.jobs <- job:
 	case <-ctx.Done():
@@ -137,7 +152,7 @@ func (c *Conn) do(ctx context.Context, f func(*session) error) error {
 	}
 }
 
-func (c *Conn) run(f func(*session) error) (err error) {
+func (c *Conn) run(of call, f func(*session) error) (err error) {
 	// go-ole panics on argument types it cannot marshal; one bad call must
 	// not take a server down with it.
 	defer func() {
@@ -153,7 +168,9 @@ func (c *Conn) run(f func(*session) error) (err error) {
 			return err
 		}
 	}
+	start := time.Now()
 	err = f(&session{conn: c.conn})
+	c.log.Log(context.Background(), trace.Level, "COM: "+of.what, append(of.attrs, trace.Took(start, err)...)...)
 	if err != nil && !c.alive() {
 		// The infobase went away (a restart, an exclusive lock): drop the
 		// connection so the next call opens a new one.
@@ -163,13 +180,15 @@ func (c *Conn) run(f func(*session) error) (err error) {
 }
 
 func (c *Conn) connect() error {
-	base := maskPassword(c.opts.Connection)
+	base := trace.Hide(c.opts.Connection)
 	c.log.Debug("подключение", "база", base)
 	connector, err := com.Connector()
 	if err != nil {
 		return err
 	}
+	start := time.Now()
 	v, err := com.Call(connector, "Connect", c.opts.Connection)
+	c.log.Log(context.Background(), trace.Level, "COM: Connect", append([]any{"база", base}, trace.Took(start, err)...)...)
 	if err != nil {
 		connector.Release()
 		return fmt.Errorf("подключение к %s: %w", base, err)
@@ -234,12 +253,4 @@ func ConnString(file, server, ref, user, password string) (string, error) {
 
 func kv(key, value string) string {
 	return key + `="` + strings.ReplaceAll(value, `"`, `""`) + `"`
-}
-
-var pwdRe = regexp.MustCompile(`(?i)(Pwd\s*=\s*)("(?:[^"]|"")*"|[^;]*)`)
-
-// maskPassword hides the password in a connection string before it is
-// printed or logged.
-func maskPassword(s string) string {
-	return pwdRe.ReplaceAllString(s, `${1}"***"`)
 }

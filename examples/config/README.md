@@ -2,21 +2,21 @@
 
 | Файл | Где лежит | Что в нём |
 |---|---|---|
-| `config.yaml` | `~/.config/one/config.yaml`, иначе `--config` или `$ONE_CONFIG` | каталоги, базы, проекты, агенты |
+| `config.yaml` | `~/.config/one/config.yaml`, иначе `--config`, `$ONE_CONFIG` или `$XDG_CONFIG_HOME` | каталоги, базы, проекты, агенты |
 | `.env` | корень проекта, в git не попадает | вход в базу проекта `X-one` |
 | `.mcp.json` | корень каталога, где работает ИИ-клиент | какие базы ему доступны, пример – [mcp](../mcp/) |
 | `agent.yaml` | сервер 1С, `C:\ProgramData\one\agent.yaml` | адрес агента, кому он отвечает, его базы |
 | `users.yaml` | там же | пользователи агента; меняет только `one agent user` |
 
 Здесь лежит [config.yaml](config.yaml) со всеми рабочими ключами, `agent.yaml` – в примере
-[agent](../agent/). Это справочники: в свой файл берите только то, что нужно. Опечатку в имени ключа
-`config.yaml` one не заметит, поэтому сверяйтесь с `config view`; в `agent.yaml` она – ошибка.
+[agent](../agent/). Это справочники: в свой файл берите только то, что нужно. Опечатка в имени ключа –
+ошибка в обоих файлах.
 
 Проверить (из этого каталога):
 
 ```sh
 one --config config.yaml config view            # что прочитано
-one --config config.yaml base list              # базы и откуда они взяты
+one --config config.yaml ls                     # базы и откуда они взяты
 ```
 
 Все ключи, в том числе `.env` проекта, описаны в [docs/settings.md](../../docs/settings.md), остальные

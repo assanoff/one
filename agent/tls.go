@@ -110,6 +110,16 @@ func CertFingerprint(certFile string) (string, error) {
 	return Fingerprint(der), nil
 }
 
+// CertExpires is the time the agent's certificate is good until; an error
+// when it, or the key that goes with it, is not to be used.
+func CertExpires(certFile, keyFile string) (time.Time, error) {
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return cert.Leaf.NotAfter, nil
+}
+
 // certDER is the certificate of a PEM file.
 func certDER(certFile string) ([]byte, error) {
 	data, err := os.ReadFile(certFile)

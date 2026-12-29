@@ -26,6 +26,7 @@ import (
 	"github.com/assanoff/one/data"
 	"github.com/assanoff/one/ib"
 	"github.com/assanoff/one/platform"
+	"github.com/assanoff/one/trace"
 )
 
 // dataBase is the base a data command works on: the one -b names, else the
@@ -39,7 +40,7 @@ func (a *app) dataBase(c *cobra.Command, name string, change bool) (*config.Base
 
 // dataBaseOf is dataBase with the project's base of kind when -b is empty.
 func (a *app) dataBaseOf(c *cobra.Command, name string, kind config.Kind, change bool) (*config.Base, error) {
-	b, err := a.cfg.Resolve(name, ".", kind)
+	b, err := a.resolve(name, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -66,9 +67,8 @@ func (a *app) dataCheck(b *config.Base, change bool) error {
 	case b.Role == config.RoleProd:
 		return config.Refused("%s – рабочая база (role: prod): one к ней напрямую не ходит – "+
 			"читайте через агента (agent: в настройках базы)", b.Name)
-	case change && b.Server != "" && b.Role == "":
-		return config.Refused("%s – серверная база, а её роль не указана (может быть рабочей): "+
-			"опишите её в %s с role: data, dev или scratch", b.Name, a.cfg.File)
+	case change && b.Unstated() != nil:
+		return b.Unstated()
 	}
 	if b.File != "" && !ib.IsBase(b.File) {
 		return a.cfg.NoBase(b)
@@ -91,16 +91,19 @@ func open(b *config.Base, idle time.Duration, log *slog.Logger) (*data.Conn, err
 
 // logger is where the connection and the MCP server say what they do: on
 // standard error, unless -q. A one-shot command says it only with -v; -v
-// adds the details.
+// adds the details. --debug has all of it and every call, -q or not.
 func (a *app) logger(c *cobra.Command, always bool) *slog.Logger {
-	if !always && !a.verbose {
+	switch {
+	case a.debug:
+		return a.log
+	case !always && !a.verbose:
 		return nil
 	}
 	level := slog.LevelInfo
 	if a.verbose {
 		level = slog.LevelDebug
 	}
-	return slog.New(slog.NewTextHandler(a.progress(c), &slog.HandlerOptions{Level: level}))
+	return slog.New(trace.NewHandler(a.progress(c), level))
 }
 
 // reader reads a base: by its COM connection here, or through its agent on

@@ -7,7 +7,6 @@ package cmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/trace"
 )
 
 func newAgentCmd(a *app) *cobra.Command {
@@ -41,15 +41,16 @@ func newAgentCmd(a *app) *cobra.Command {
 клиент 1С (one exec, call, run), показывает и меняет кластер. Доступ – по
 HTTPS с ключом; ключи выдаются только на сервере.
 
-Команды init, serve, install, uninstall, status и user – для сервера; trust –
-для вашей машины.`,
+Команды init, serve, install, uninstall, status, doctor и user – для сервера;
+trust – для вашей машины. Какие базы отдаёт агент, видно с вашей машины:
+one ls --agent <имя>.`,
 		Example: `  one agent init                          настройки и сертификат в C:\ProgramData\one
   one agent user add alice --scope read --bases '*'
   one agent serve                         запустить в этом окне
   one agent trust srv1 https://1c.example.com:3230   на своей машине`,
 	}
 	c.AddCommand(newAgentInitCmd(a), newAgentServeCmd(a), newAgentInstallCmd(a), newAgentUninstallCmd(a),
-		newAgentStatusCmd(a), newAgentUserCmd(a), newAgentTrustCmd(a))
+		newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentUserCmd(a), newAgentTrustCmd(a))
 	return c
 }
 
@@ -145,7 +146,10 @@ Ctrl+C останавливает агента. Идёт операция – о
 
 Служба пишет туда же, в agent.log, а запуск, остановку и ошибки – ещё и в
 журнал Windows (Приложение, источник one-agent): его видно, даже если agent.log
-не открылся.`,
+не открылся.
+
+--debug пишет в agent.log и в окно каждый запрос, вызов COM и запуск 1cv8 с
+длительностью; службе – системная переменная ONE_DEBUG=1 и перезапуск службы.`,
 		Example: `  one agent serve
   one agent serve --agent-dir D:\one-agent --listen 127.0.0.1:3230`,
 		Args: args(0, 0),
@@ -168,7 +172,7 @@ Ctrl+C останавливает агента. Идёт операция – о
 					return err // the journal of Windows has it
 				}
 				defer f.Close() //nolint:errcheck // a log
-				err = serve(ctx, slog.New(slog.NewTextHandler(f, nil)), ready)
+				err = serve(ctx, slog.New(trace.NewHandler(f, a.logLevel())), ready)
 				if err != nil {
 					_, _ = fmt.Fprintf(f, "one agent: %v\n", err)
 				}
@@ -204,8 +208,11 @@ func (a *app) serveWindow(c *cobra.Command, dir, listen string) error {
 		level = slog.LevelDebug
 	}
 	w := &window{out: a.progress(c)}
-	srv := agent.New(cfg, version(), slog.New(slog.NewMultiHandler(
-		slog.NewTextHandler(f, nil), slog.NewTextHandler(w, &slog.HandlerOptions{Level: level}))))
+	inWindow := trace.NewHandler(w, level)
+	if a.debug {
+		inWindow = a.log.Handler()
+	}
+	srv := agent.New(cfg, version(), slog.New(slog.NewMultiHandler(trace.NewHandler(f, a.logLevel()), inWindow)))
 	srv.Ready = func(addr string) { w.ready(cfg, addr) }
 	srv.Heard = w.heard
 	srv.Stopping = w.stopping
@@ -217,6 +224,14 @@ func (a *app) serveWindow(c *cobra.Command, dir, listen string) error {
 	}
 	say(a, c, "агент остановлен")
 	return nil
+}
+
+// logLevel is the level of agent.log: with --debug every call is there.
+func (a *app) logLevel() slog.Level {
+	if a.debug {
+		return trace.Level
+	}
+	return slog.LevelInfo
 }
 
 // window is the terminal one agent serve runs in; lines come from many
@@ -404,6 +419,8 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Слушает ли агент, отпечаток сертификата, базы, место под файлы, последние операции",
+		Long: `status говорит, что с агентом сейчас; что настроено не так и как исправить –
+one agent doctor. Работает на сервере, по каталогу агента.`,
 		Example: `  one agent status
   one agent status --agent-dir D:\one-agent --json`,
 		Args: args(0, 0),
@@ -452,36 +469,35 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 // probe asks the agent's /healthz on this machine, trusting only its own
 // certificate: what it says, and whether it runs.
 func probe(ctx context.Context, listen, fingerprint string) (string, bool) {
+	addr, err := localAddr(listen)
+	if err != nil {
+		return err.Error(), false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	h, err := agent.Healthz(ctx, "https://"+addr, agent.PinnedTLS(fingerprint))
+	switch {
+	case err != nil:
+		return "не отвечает: " + err.Error(), false
+	case h.Status == http.StatusOK:
+		return "отвечает, версия " + h.Version, true
+	case h.Status == http.StatusForbidden:
+		return "слушает, но " + addr + " не в allow-from", true
+	}
+	return fmt.Sprintf("отвечает %d", h.Status), true
+}
+
+// localAddr is where on this machine one finds the agent that listens on
+// listen.
+func localAddr(listen string) (string, error) {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
-		return "listen " + listen + ": " + err.Error(), false
+		return "", fmt.Errorf("listen %s: %w", listen, err)
 	}
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+net.JoinHostPort(host, port)+"/healthz", nil)
-	if err != nil {
-		return err.Error(), false
-	}
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: agent.PinnedTLS(fingerprint)}}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "не отвечает: " + err.Error(), false
-	}
-	defer resp.Body.Close() //nolint:errcheck // read only
-	var h struct {
-		Version string `json:"version"`
-	}
-	switch resp.StatusCode {
-	case http.StatusOK:
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&h)
-		return "отвечает, версия " + h.Version, true
-	case http.StatusForbidden:
-		return "слушает, но " + host + " не в allow-from", true
-	}
-	return "отвечает " + resp.Status, true
+	return net.JoinHostPort(host, port), nil
 }
 
 func printAgentStatus(w io.Writer, st agentStatus) error {

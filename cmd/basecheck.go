@@ -68,7 +68,7 @@ X-one.
 			return a.baseCheck(c, base, o)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, here)
 	f := c.Flags()
 	f.BoolVar(&o.repair, "repair", false, "исправить, сначала сделав копию")
 	f.StringVar(&o.badRefs, "bad-refs", "", "битые ссылки при --repair: clear – очистить, create – создать пустые объекты")
@@ -93,7 +93,7 @@ X-one.
 // checked is the base to check: one that is here and is nobody's working
 // base.
 func (a *app) checked(name string) (*config.Base, error) {
-	b, err := a.cfg.Resolve(name, ".", config.KindData)
+	b, err := a.resolve(name, config.KindData)
 	if err != nil {
 		return nil, err
 	}
@@ -107,9 +107,8 @@ func (a *app) checked(name string) (*config.Base, error) {
 	case b.Role == config.RoleProd:
 		return nil, config.Refused("%s – рабочая база (role: prod): проверка занимает её целиком, поэтому её делает "+
 			"человек в Конфигураторе, когда в базе никого нет. Можно проверить копию", b.Name)
-	case b.Server != "" && b.Role == "":
-		return nil, config.Refused("%s – серверная база, а её роль не указана (может быть рабочей): "+
-			"опишите её в %s с role: data, dev или scratch", b.Name, a.cfg.File)
+	case b.Unstated() != nil:
+		return nil, b.Unstated()
 	case b.File != "" && !ib.IsBase(b.File):
 		return nil, a.cfg.NoBase(b)
 	}

@@ -33,12 +33,12 @@ func (a *app) fileBase(name string, kind config.Kind) (*config.Base, error) {
 		// with its role and user.
 		for n, spec := range a.cfg.Bases {
 			if spec.File != "" && strings.EqualFold(filepath.Clean(spec.File), abs) {
-				return a.cfg.Resolve(n, ".", kind)
+				return a.resolve(n, kind)
 			}
 		}
 		return &config.Base{Name: filepath.Base(abs), File: abs, Source: "каталог"}, nil
 	}
-	b, err := a.cfg.Resolve(name, ".", kind)
+	b, err := a.resolve(name, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +120,7 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 			return a.printPath(c, "base", b.File)
 		},
 	}
+	c.ValidArgsFunction = operands(a.completeBase(absent))
 	c.Flags().StringVar(&from, "from", "", "создать из файла .cf или .dt")
 	return c
 }
@@ -171,6 +172,7 @@ COM-соединение) не копирует, и пока идёт копия
 			return a.printPath(c, "base", to.File)
 		},
 	}
+	c.ValidArgsFunction = operands(a.completeBase(fileThere), anyFile)
 	return c
 }
 
@@ -217,6 +219,7 @@ dev (X-one) или scratch – копии данных и рабочие не у
 			return nil
 		},
 	}
+	c.ValidArgsFunction = operands(a.completeBase(removable))
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "удалить без вопроса")
 	return c
 }
@@ -243,7 +246,7 @@ func newBaseDumpCmd(a *app) *cobra.Command {
   one base dump -b shop -n`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			b, err := a.cfg.Resolve(base, ".", config.KindData)
+			b, err := a.resolve(base, config.KindData)
 			viaAgent := err == nil && b.Agent != nil
 			if !viaAgent {
 				if b, err = a.existing(base, config.KindData); err != nil {
@@ -270,7 +273,7 @@ func newBaseDumpCmd(a *app) *cobra.Command {
 			return a.printPath(c, "dt", file)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, dumpable)
 	c.Flags().StringVarP(&out, "output", "o", "", "файл .dt (по умолчанию <база>-<дата>-<время>.dt)")
 	c.Flags().BoolVar(&keep, "keep", false, "база через агента: оставить .dt на сервере, не скачивать")
 	exclusive(c, "output", "keep")
@@ -334,7 +337,7 @@ X-one: правки в ней, которых ещё нет в файлах, п�
 			return err
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, restorable)
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "заменить существующую базу без вопроса")
 	return c
 }
@@ -386,7 +389,7 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, fileHere)
 	f := c.Flags()
 	f.BoolVar(&designer, "designer", false, "Конфигуратор")
 	f.BoolVar(&thin, "thin", false, "тонкий клиент")

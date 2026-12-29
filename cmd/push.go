@@ -68,7 +68,7 @@ func newPushCmd(a *app) *cobra.Command {
   one push -b shop-test                          то же, что one push shop-test
   one push -n --allow-prod                       план, ничего не меняя`,
 		Args:              args(0, 1),
-		ValidArgsFunction: a.complete(a.agentBaseNames),
+		ValidArgsFunction: operands(a.completeBase(viaAgent)),
 		RunE: func(c *cobra.Command, names []string) error {
 			if len(names) == 1 {
 				if base != "" && !strings.EqualFold(base, names[0]) {
@@ -185,7 +185,7 @@ func newPushCmd(a *app) *cobra.Command {
 		},
 	}
 	f := c.Flags()
-	f.StringVarP(&base, "base", "b", "", "база вместо X-prod проекта, то же, что аргумент")
+	a.baseFlagAs(c, &base, viaAgent, "база вместо X-prod проекта, то же, что аргумент")
 	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
 	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары); иначе – загрузка целиком")
 	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы: не попавшие в git и не принятые (F7)")
@@ -205,18 +205,6 @@ func (a *app) sayPending(c *cobra.Command, b *config.Base, pending *platform.Com
 		flag = " --allow-prod"
 	}
 	say(a, c, "осталось принять: Конфигуратор, F7. Передумали – one cfg rollback -b %s%s", b.Name, flag)
-}
-
-// agentBaseNames are the bases reached through an agent.
-func (a *app) agentBaseNames() []string {
-	var names []string
-	for name, b := range a.cfg.Bases {
-		if b.Agent != "" {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	return names
 }
 
 // releaseOf is the .cf one release made of the commit: the newest
@@ -288,7 +276,8 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 		}
 		say(a, c, "до доставки: свежая конфигурация базы данных %s сверяется с git; правки, которых нет в git, – %s",
 			b.Name, what)
-		return nil, nil
+		_, err := a.agentCF(c, b, cl, platform.DBCfg, "")
+		return nil, err
 	}
 	snap, subject := snapshotOf(cp, b)
 	j, err := a.job(c, cp, a.dumpSource(c, b, cl))

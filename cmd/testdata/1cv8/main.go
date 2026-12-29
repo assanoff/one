@@ -45,6 +45,10 @@ func designer(args []string) error {
 		dir := strings.TrimPrefix(args[1], "File=")
 		return errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(filepath.Join(dir, mainOf), []byte("{}"), 0o644))
 	}
+	// A line of noise, which one shows only with -v.
+	if err := os.WriteFile(arg("/Out"), []byte("\ufeffНовый объект: Справочник.Шум\n"), 0o644); err != nil {
+		return err
+	}
 	of := func(name string) string { return filepath.Join(arg("/F"), name) }
 	opt := args[slices.Index(args, "/Out")+2:]
 	switch opt[0] {

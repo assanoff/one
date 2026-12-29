@@ -108,7 +108,7 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 		}
 	}
 
-	dev, err := a.cfg.BaseOf(cp, config.KindDev)
+	dev, err := a.baseOf(cp, config.KindDev)
 	if err != nil {
 		return s, err
 	}

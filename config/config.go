@@ -12,7 +12,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -68,7 +70,8 @@ type ProjectSpec struct {
 	CheckModes []string `mapstructure:"check-modes"`
 }
 
-// Fill puts the defaults that depend on other keys in and checks the bases.
+// Fill puts the defaults that depend on other keys in and checks the agents
+// and the bases: the error has all that is wrong with them.
 func (c *Config) Fill() error {
 	if c.Conf == "" && c.Home != "" {
 		c.Conf = filepath.Join(c.Home, "conf")
@@ -76,20 +79,18 @@ func (c *Config) Fill() error {
 	if c.Timeout == 0 {
 		c.Timeout = 2 * time.Hour
 	}
-	for name, a := range c.Agents {
-		if err := a.check(); err != nil {
-			return fmt.Errorf("агент %s: %w", name, err)
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(c.Agents)) {
+		if err := c.Agents[name].Check(); err != nil {
+			errs = append(errs, fmt.Errorf("агент %s: %w", name, err))
 		}
 	}
-	for name, b := range c.Bases {
-		if b == nil {
-			return fmt.Errorf("база %s: пустое описание", name)
-		}
-		if err := b.check(); err != nil {
-			return fmt.Errorf("база %s: %w", name, err)
+	for _, name := range slices.Sorted(maps.Keys(c.Bases)) {
+		if err := c.Bases[name].Check(); err != nil {
+			errs = append(errs, fmt.Errorf("база %s: %w", name, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // folders are the folder settings: what each is for, and the flags that
@@ -131,7 +132,8 @@ func (c *Config) Need(key string, ways ...string) (string, error) {
 	return "", &kindError{ErrUnset, fmt.Errorf("не задан %s (%s): задайте %s", key, f.what, how)}
 }
 
-func (a *AgentSpec) check() error {
+// Check says what is wrong with the description of an agent, nil if nothing.
+func (a *AgentSpec) Check() error {
 	switch {
 	case a == nil:
 		return errors.New("пустое описание")
@@ -145,8 +147,11 @@ func (a *AgentSpec) check() error {
 	return nil
 }
 
-func (b *BaseSpec) check() error {
+// Check says what is wrong with the description of a base, nil if nothing.
+func (b *BaseSpec) Check() error {
 	switch {
+	case b == nil:
+		return errors.New("пустое описание")
 	case b.Agent != "" && b.File != "":
 		return errors.New("agent и file вместе: через агента – базы на его сервере")
 	case b.File != "" && (b.Server != "" || b.Ref != ""):

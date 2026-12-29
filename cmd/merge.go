@@ -62,10 +62,11 @@ Catalog.Товары или Справочник.Товары; список да
 			}
 			return a.cfgMerge(c, operands[0], base, o)
 		},
+		ValidArgsFunction: operands(a.completeConfig),
 	}
 	f := c.Flags()
 	f.StringSliceVar(&take, "take", nil, "какие объекты взять, через запятую или повторением: Catalog.Товары")
-	f.StringVarP(&base, "base", "b", "", "база вместо X-one проекта, без файлов проекта")
+	a.baseFlagAs(c, &base, here, "база вместо X-one проекта, без файлов проекта")
 	f.BoolVar(&o.Clear, "clear-unresolved", false, "очистить ссылки на объекты, которых в базе нет: "+
 		"реквизит такого типа станет строкой, права на них и строки состава пропадут")
 	f.BoolVar(&o.UpdateDB, "update-db", false, "сразу обновить конфигурацию базы данных")
@@ -101,7 +102,7 @@ func objectNames(c *cobra.Command, list []string) ([]string, error) {
 }
 
 func (a *app) cfgMerge(c *cobra.Command, source, base string, o project.TakeOptions) error {
-	from, err := a.cfg.Resolve(source, ".", config.KindDev)
+	from, err := a.resolve(source, config.KindDev)
 	if err != nil {
 		return err
 	}
@@ -152,12 +153,12 @@ func (a *app) mergeInto(c *cobra.Command, base string) (*project.Project, error)
 	}
 	var own, b *config.Base
 	if cp != nil {
-		if own, err = a.cfg.BaseOf(cp, config.KindDev); err != nil && base == "" {
+		if own, err = a.baseOf(cp, config.KindDev); err != nil && base == "" {
 			return nil, err
 		}
 	}
 	if b = own; base != "" {
-		if b, err = a.cfg.Resolve(base, ".", config.KindDev); err != nil {
+		if b, err = a.resolve(base, config.KindDev); err != nil {
 			return nil, err
 		}
 	}
@@ -198,7 +199,7 @@ func (a *app) projectOf(b *config.Base) *config.Project {
 		if p == nil {
 			continue
 		}
-		if own, err := a.cfg.BaseOf(p, config.KindDev); err == nil && sameBase(own, b) {
+		if own, err := a.baseOf(p, config.KindDev); err == nil && sameBase(own, b) {
 			return p
 		}
 	}

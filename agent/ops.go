@@ -38,6 +38,7 @@ type OpRequest struct {
 	Base    string         `json:"base"`
 	Args    map[string]any `json:"args,omitempty"`
 	Preview bool           `json:"preview,omitempty"`
+	Verbose bool           `json:"verbose,omitempty"` // the whole log of the Designer, noise included
 }
 
 // Op is an operation: a long run of the platform on a base, followed by its
@@ -56,9 +57,10 @@ type Op struct {
 	Code     string     `json:"error_code,omitempty"` // of the error, as an answer of the API has: NOT_FOUND, REFUSED…
 	Result   any        `json:"result,omitempty"`     // what the operation found or did: sessions, the lock
 
-	args   any // the arguments, parsed by the kind
-	log    *opLog
-	cancel context.CancelFunc
+	args    any // the arguments, parsed by the kind
+	verbose bool
+	log     *opLog
+	cancel  context.CancelFunc
 }
 
 // opKind is what an operation needs: the right (act takes prod-act on
@@ -278,7 +280,7 @@ func (s *Server) start(u *User, req OpRequest) (*Op, error) {
 	op := &Op{
 		ID: newOpID(), Op: req.Op, Base: req.Base, User: u.Name, Preview: req.Preview,
 		State: StateQueued, Started: time.Now().Truncate(time.Second), Files: []string{},
-		args: parsed, log: newOpLog(), cancel: cancel,
+		args: parsed, verbose: req.Verbose, log: newOpLog(), cancel: cancel,
 	}
 	if err := s.ops.add(op); err != nil {
 		cancel()
@@ -342,7 +344,7 @@ func (s *Server) runOp(ctx context.Context, op *Op, kind opKind) error {
 		return err
 	}
 	r := s.runner(p.Designer(), 2*time.Hour, op.log)
-	r.Preview = op.Preview
+	r.Preview, r.Verbose = op.Preview, op.verbose
 	for _, dir := range []string{r.LogDir, r.TempDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err

@@ -5,6 +5,8 @@
 package cmd
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -21,6 +23,7 @@ import (
 	"github.com/assanoff/one/ib"
 	"github.com/assanoff/one/platform"
 	"github.com/assanoff/one/project"
+	"github.com/assanoff/one/trace"
 )
 
 // progress is where the steps of the work go: stderr, nothing with -q.
@@ -79,6 +82,29 @@ func (a *app) runnerConn(c *cobra.Command, b *config.Base, logDir string) (*plat
 	return r, cn, nil
 }
 
+// resolve is the base a command works on, as config.Resolve finds it; --debug
+// tells which one and by what.
+func (a *app) resolve(name string, kind config.Kind) (*config.Base, error) {
+	b, err := a.cfg.Resolve(name, ".", kind)
+	return a.took(b), err
+}
+
+// baseOf is resolve for a base of a project.
+func (a *app) baseOf(p *config.Project, kind config.Kind) (*config.Base, error) {
+	b, err := a.cfg.BaseOf(p, kind)
+	return a.took(b), err
+}
+
+// took tells --debug of the base a command takes, once.
+func (a *app) took(b *config.Base) *config.Base {
+	if b != nil && !a.taken[b.Name+b.Source] {
+		a.taken[b.Name+b.Source] = true
+		a.log.Log(context.Background(), trace.Level, "база "+b.Name, "соединение", b.Connection(),
+			"роль", cmp.Or(string(b.Role), "не указана"), "откуда", b.Source)
+	}
+	return b
+}
+
 // conn is how the platform reaches the base; the password is read here.
 func conn(b *config.Base) (platform.Conn, error) {
 	pw, err := b.Password.Value()
@@ -102,11 +128,11 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 	var b *config.Base
 	switch {
 	case baseName != "":
-		b, err = a.cfg.Resolve(baseName, ".", config.KindDev)
+		b, err = a.resolve(baseName, config.KindDev)
 	case cp != nil:
-		b, err = a.cfg.BaseOf(cp, config.KindDev)
+		b, err = a.baseOf(cp, config.KindDev)
 	default:
-		b, err = a.cfg.Resolve("", ".", config.KindDev)
+		b, err = a.resolve("", config.KindDev)
 	}
 	if err != nil {
 		return nil, err

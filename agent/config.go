@@ -13,10 +13,12 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,30 +147,66 @@ func ServeArgs(dir string) []string {
 
 // LoadConfig reads agent.yaml from dir and fills in the defaults.
 func LoadConfig(dir string) (*Config, error) {
+	c, wrong := ReadConfig(dir)
+	switch {
+	case c == nil:
+		return nil, errors.Join(wrong...)
+	case len(wrong) > 0:
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, ConfigFile), errors.Join(wrong...))
+	}
+	return c, nil
+}
+
+// ReadConfig is LoadConfig for the one who asks what is wrong: it tells all
+// of it, and gives what it could read, nil when that is nothing.
+func ReadConfig(dir string) (*Config, []error) {
 	path := filepath.Join(dir, ConfigFile)
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return nil, config.NotFound("нет %s: one agent init --agent-dir %s", path, dir)
+		return nil, []error{config.NotFound("нет %s: one agent init --agent-dir %s", path, dir)}
 	}
 	if err != nil {
-		return nil, err
+		return nil, []error{err}
 	}
-	c := &Config{}
+	c := &Config{Dir: dir}
+	var wrong []error
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil {
-		if key := oldKey(data); key != "" {
-			return nil, fmt.Errorf("%s: ключа cluster.%s больше нет: сеансы и запрет входа агент берёт через "+
-				"COM-коннектор, ras и rac.exe не нужны. Вместо cluster.ras и cluster.rac – cluster.agent, "+
-				"адрес агента сервера 1С (ragent), по умолчанию %s", path, key, cluster.DefaultAgent)
+		types, ok := errors.AsType[*yaml.TypeError](err)
+		if !ok {
+			return nil, []error{fmt.Errorf("%s: %w", path, err)}
 		}
-		return nil, fmt.Errorf("%s: %w", path, err)
+		old := oldKey(data)
+		if old != "" {
+			wrong = append(wrong, fmt.Errorf("ключа cluster.%s больше нет: сеансы и запрет входа агент берёт через "+
+				"COM-коннектор, ras и rac.exe не нужны. Вместо cluster.ras и cluster.rac – cluster.agent, "+
+				"адрес агента сервера 1С (ragent), по умолчанию %s", old, cluster.DefaultAgent))
+		}
+		for _, line := range types.Errors {
+			if old == "" || !strings.Contains(line, "in type agent.Cluster") {
+				wrong = append(wrong, errors.New(plainYAML(line)))
+			}
+		}
 	}
-	c.Dir = dir
-	if err := c.fill(); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	return c, append(wrong, c.fill()...)
+}
+
+var (
+	unknownField = regexp.MustCompile(`^line (\d+): field (\S+) not found in type \S+$`)
+	wrongValue   = regexp.MustCompile(`(?s)^line (\d+): cannot unmarshal .* into (\S+)$`)
+)
+
+// plainYAML is an error of the YAML reader for people. The value is left
+// out: a password may stand where it should not.
+func plainYAML(line string) string {
+	if m := unknownField.FindStringSubmatch(line); m != nil {
+		return "строка " + m[1] + ": неизвестный ключ " + m[2]
 	}
-	return c, nil
+	if m := wrongValue.FindStringSubmatch(line); m != nil {
+		return "строка " + m[1] + ": значение не того вида, нужно " + m[2]
+	}
+	return line
 }
 
 // oldKey is the key of the cluster in data that the agent read when it went
@@ -186,17 +224,22 @@ func oldKey(data []byte) string {
 	return ""
 }
 
-func (c *Config) fill() error {
+// fill puts the defaults in and returns all that is wrong.
+func (c *Config) fill() (wrong []error) {
+	bad := func(format string, args ...any) {
+		wrong = append(wrong, fmt.Errorf(format, args...))
+	}
 	c.Listen = cmp.Or(c.Listen, DefaultListen)
 	if len(c.AllowFrom) == 0 {
-		return errors.New("allow-from пуст: перечислите сети, с которых можно к агенту (VPN, офис)")
+		bad("allow-from пуст: перечислите сети, с которых можно к агенту (VPN, офис)")
 	}
 	for _, a := range c.AllowFrom {
 		p, err := netip.ParsePrefix(a)
 		if err != nil {
 			addr, aerr := netip.ParseAddr(a)
 			if aerr != nil {
-				return fmt.Errorf("allow-from %q: ни сеть, ни адрес", a)
+				bad("allow-from %q: ни сеть, ни адрес", a)
+				continue
 			}
 			p = netip.PrefixFrom(addr, addr.BitLen())
 		}
@@ -204,10 +247,10 @@ func (c *Config) fill() error {
 	}
 	c.Cluster.Agent = cmp.Or(c.Cluster.Agent, cluster.DefaultAgent)
 	if _, _, err := net.SplitHostPort(c.Cluster.Agent); err != nil {
-		return fmt.Errorf("cluster.agent %q: нужен адрес host:port, например %s", c.Cluster.Agent, cluster.DefaultAgent)
+		bad("cluster.agent %q: нужен адрес host:port, например %s", c.Cluster.Agent, cluster.DefaultAgent)
 	}
 	if p := c.Cluster.Password; p != "" && !config.IsSecretRef(p) {
-		return errors.New("cluster.password: только ссылка file:ПУТЬ или env:ИМЯ")
+		bad("cluster.password: только ссылка file:ПУТЬ или env:ИМЯ")
 	}
 	l := &c.Limits
 	l.Connections = cmp.Or(l.Connections, 1)
@@ -218,19 +261,20 @@ func (c *Config) fill() error {
 	if l.Connections != 1 {
 		// yagni: one connection a base is the design; more would mean more
 		// licenses held, and nothing needs them yet.
-		return errors.New("limits.connections: пока поддерживается только 1")
+		bad("limits.connections: пока поддерживается только 1")
 	}
-	for name, b := range c.Bases {
+	for _, name := range slices.Sorted(maps.Keys(c.Bases)) {
+		b := c.Bases[name]
 		if b == nil {
-			return fmt.Errorf("база %s: пустое описание", name)
+			bad("база %s: пустое описание", name)
+			continue
 		}
 		if err := b.fill(name); err != nil {
-			return err
+			wrong = append(wrong, err)
 		}
 		c.order = append(c.order, name)
 	}
-	slices.Sort(c.order)
-	return nil
+	return wrong
 }
 
 // fill checks the base described as name and fills what it leaves out.

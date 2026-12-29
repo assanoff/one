@@ -42,7 +42,11 @@ func (c *Conn) Exec(ctx context.Context, epf, code string, params map[string]any
 		return nil, err
 	}
 	out := &ExecResult{Messages: []string{}}
-	err := c.do(ctx, func(s *session) error {
+	of := call{"Выполнить", []any{
+		"строк", strings.Count(strings.TrimRight(code, "\r\n"), "\n") + 1,
+		"параметры", names(params), "откат", rollback,
+	}}
+	err := c.do(ctx, of, func(s *session) error {
 		return s.exec(out, epf, code, params, rollback)
 	})
 	return out, err
@@ -210,7 +214,7 @@ func (c *Conn) Call(ctx context.Context, path string, args []any) (*ExecResult, 
 		return nil, fmt.Errorf("%q: нужно Модуль.Функция или Справочники.Имя.Функция", path)
 	}
 	out := &ExecResult{Messages: []string{}}
-	err := c.do(ctx, func(s *session) error {
+	err := c.do(ctx, call{"вызов", []any{"функция", path, "аргументов", len(args)}}, func(s *session) error {
 		return s.call(out, parts, args)
 	})
 	return out, err

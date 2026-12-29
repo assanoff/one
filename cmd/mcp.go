@@ -83,7 +83,7 @@ info, query, metadata, describe – те же, что у агента (/mcp/<б�
 			return srv.Run(c.Context(), mcpserver.Stdio(c.InOrStdin(), c.OutOrStdout()))
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, readable)
 	f := c.Flags()
 	f.BoolVar(&write, "write", false, "инструмент write: изменять, создавать, проводить объекты (не на проде)")
 	f.IntVar(&limit, "limit", mcpserver.DefaultLimit, "строк в ответе query, если запрос не просит другого")

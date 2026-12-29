@@ -32,11 +32,6 @@ func newCfgCmd(a *app) *cobra.Command {
 	return c
 }
 
-func baseFlag(c *cobra.Command, p *string) {
-	c.Flags().StringVarP(p, "base", "b", "", "база: имя, File=...; Srvr=...;Ref=...; каталог или "+
-		"<база>@<каталог> (копия с учётной записью базы)")
-}
-
 func newCfgExportCmd(a *app) *cobra.Command {
 	var base string
 	var o project.ExportOptions
@@ -65,7 +60,7 @@ func newCfgExportCmd(a *app) *cobra.Command {
 			return p.Export(c.Context(), o)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, there)
 	c.Flags().BoolVar(&o.Full, "full", false, "полная выгрузка")
 	c.Flags().BoolVar(&o.Overwrite, "overwrite", false, "выгружать поверх незакоммиченных изменений")
 	return c
@@ -97,7 +92,7 @@ func newCfgCheckCmd(a *app) *cobra.Command {
 			return p.CheckModules(c.Context(), project.CheckOptions{Extended: extended, Baseline: baseline})
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, there)
 	c.Flags().StringSliceVar(&modes, "modes", nil, "режимы проверки через запятую (ThinClient, Server, ...)")
 	c.Flags().BoolVar(&extended, "extended", false, "расширенная проверка (-ExtendedModulesCheck)")
 	c.Flags().BoolVar(&baseline, "baseline", false, "ошибки этой проверки – известные: записать их в базовый список")
@@ -127,7 +122,7 @@ release: он выпускает .cf только из коммита и све�
 			if err != nil {
 				return err
 			}
-			if b, err := a.cfg.Resolve(base, ".", config.KindDev); err == nil && base != "" && b.Agent != nil {
+			if b, err := a.resolve(base, config.KindDev); err == nil && base != "" && b.Agent != nil {
 				if err := a.agentDump(c, b, file, db); err != nil {
 					return err
 				}
@@ -147,7 +142,7 @@ release: он выпускает .cf только из коммита и све�
 			return err
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, anyConfig)
 	c.Flags().BoolVar(&db, "db", false, "конфигурация базы данных, а не основная")
 	return c
 }
@@ -161,7 +156,7 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 		Long: `/LoadCfg, с --update-db – и /UpdateDBCfg в том же запуске. Загрузка .cf не
 расширяет права ролей (в отличие от загрузки XML в 8.3.27). После неё база
 проекта не совпадает с файлами: выгрузите их (one cfg export --full).
-Рабочие базы (role: prod) не меняет.
+Рабочие базы (role: prod) и серверные базы без роли не меняет.
 
 База через агента (agent: в настройках): .cf уходит на агента, и тот
 загружает его на сервере (операция cfg.load, ключу нужно право act). Сеансы
@@ -174,7 +169,7 @@ func newCfgLoadCmd(a *app) *cobra.Command {
   one cfg load -b shop -n art.cf       что будет сделано`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
-			if b, err := a.cfg.Resolve(base, ".", config.KindDev); err == nil && base != "" && b.Agent != nil {
+			if b, err := a.resolve(base, config.KindDev); err == nil && base != "" && b.Agent != nil {
 				return a.agentLoad(c, b, operands[0], updateDB)
 			}
 			p, err := a.project(c, base, false)
@@ -201,7 +196,7 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, notProd)
 	c.Flags().BoolVar(&updateDB, "update-db", false, "сразу обновить конфигурацию базы данных (не для базы через агента)")
 	return c
 }
@@ -251,7 +246,7 @@ func newCfgCompareCmd(a *app) *cobra.Command {
 					return config.NotFound("нет файла %s", with)
 				}
 			}
-			if b, err := a.cfg.Resolve(base, ".", config.KindDev); err == nil && base != "" && b.Agent != nil {
+			if b, err := a.resolve(base, config.KindDev); err == nil && base != "" && b.Agent != nil {
 				res, err := a.agentCompare(c, b, with, file, full)
 				return a.printComparison(c, res, err)
 			}
@@ -263,7 +258,7 @@ func newCfgCompareCmd(a *app) *cobra.Command {
 			return a.printComparison(c, res, err)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, anyConfig)
 	f := c.Flags()
 	f.StringVar(&with, "with", platform.MainCfg, "с чем сравнить: main, db или файл .cf")
 	f.BoolVar(&full, "full", false, "и значения свойств, и тексты модулей")
@@ -326,7 +321,7 @@ one push, one cfg load или сделанное в Конфигураторе. 
 			}
 			var res agent.RollbackResult
 			where := ""
-			if b, err := a.cfg.Resolve(base, ".", config.KindDev); err == nil && b.Agent != nil {
+			if b, err := a.resolve(base, config.KindDev); err == nil && b.Agent != nil {
 				if where, err = a.agentRollback(c, b, allowProd, &res); err != nil {
 					return err
 				}
@@ -345,7 +340,7 @@ one push, one cfg load или сделанное в Конфигураторе. 
 			return nil
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, changeable)
 	allowProdFlag(c, &allowProd)
 	return c
 }
@@ -412,7 +407,7 @@ export во временный каталог. Ничего не меняет. �
 			return nil
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, there)
 	return c
 }
 
@@ -466,6 +461,6 @@ func newCfgRolesCmd(a *app) *cobra.Command {
 			return p.VerifyRoles(c.Context())
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, there)
 	return c
 }

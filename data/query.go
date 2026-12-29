@@ -33,7 +33,8 @@ type QueryResult struct {
 // row.
 func (c *Conn) Query(ctx context.Context, in QueryRequest) (*QueryResult, error) {
 	var out *QueryResult
-	err := c.do(ctx, func(s *session) (err error) {
+	of := call{"запрос", []any{"текст", in.Text, "параметры", names(in.Params), "предел", in.Limit}}
+	err := c.do(ctx, of, func(s *session) (err error) {
 		out, err = s.query(in)
 		return err
 	})

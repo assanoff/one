@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/trace"
 )
 
 // DefaultAgent is where the server's agent listens unless told otherwise.
@@ -171,13 +172,14 @@ func New(o Options) *Client {
 	return &Client{o: o, turn: make(chan struct{}, 1)}
 }
 
-// visit runs f in the cluster's administration, opened for it and closed
-// after, on a thread of its own. COM cannot stop a call that runs: past
-// callTimeout the caller gets its answer, and the visit goes on to its end,
-// the next ones waiting for it.
-func visit[T any](ctx context.Context, c *Client, f func(Admin) (T, error)) (T, error) {
+// visit asks the cluster for what: it runs f in the cluster's administration,
+// opened for it and closed after, on a thread of its own. COM cannot stop a
+// call that runs: past callTimeout the caller gets its answer, and the visit
+// goes on to its end, the next ones waiting for it.
+func visit[T any](ctx context.Context, c *Client, what string, f func(Admin) (T, error)) (_ T, err error) {
 	var zero T
 	start := time.Now()
+	defer func() { trace.Call(ctx, start, err, "COM: кластер", "что", what, "агент", c.o.Agent) }()
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	late := func() error {
@@ -228,7 +230,7 @@ func visit[T any](ctx context.Context, c *Client, f func(Admin) (T, error)) (T, 
 
 // Infobases are the names of the cluster's bases by the same in lower case.
 func (c *Client) Infobases(ctx context.Context) (map[string]string, error) {
-	names, err := visit(ctx, c, Admin.Infobases)
+	names, err := visit(ctx, c, "базы", Admin.Infobases)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +255,7 @@ func (c *Client) Infobase(ctx context.Context, name string) (string, error) {
 
 // Sessions are the sessions of the infobase ib; of the cluster when ib is "".
 func (c *Client) Sessions(ctx context.Context, ib string) ([]Session, error) {
-	return visit(ctx, c, func(a Admin) ([]Session, error) {
+	return visit(ctx, c, "сеансы "+ib, func(a Admin) ([]Session, error) {
 		return a.Sessions(ib)
 	})
 }
@@ -261,19 +263,19 @@ func (c *Client) Sessions(ctx context.Context, ib string) ([]Session, error) {
 // Connections are the connections to the infobase ib; to the cluster when
 // ib is "".
 func (c *Client) Connections(ctx context.Context, ib string) ([]Connection, error) {
-	return visit(ctx, c, func(a Admin) ([]Connection, error) {
+	return visit(ctx, c, "соединения "+ib, func(a Admin) ([]Connection, error) {
 		return a.Connections(ib)
 	})
 }
 
 // Processes are the working processes of the cluster.
 func (c *Client) Processes(ctx context.Context) ([]Process, error) {
-	return visit(ctx, c, Admin.Processes)
+	return visit(ctx, c, "рабочие процессы", Admin.Processes)
 }
 
 // Info is the infobase's settings, the lock among them.
 func (c *Client) Info(ctx context.Context, ib string, a Auth) (*Infobase, error) {
-	return visit(ctx, c, func(d Admin) (*Infobase, error) {
+	return visit(ctx, c, "свойства "+ib, func(d Admin) (*Infobase, error) {
 		return d.Info(ib, a)
 	})
 }
@@ -300,7 +302,7 @@ func (c *Client) Unlock(ctx context.Context, ib string, a Auth, jobs bool) error
 }
 
 func (c *Client) change(ctx context.Context, ib string, a Auth, set func(*Infobase)) error {
-	_, err := visit(ctx, c, func(d Admin) (struct{}, error) {
+	_, err := visit(ctx, c, "запрет входа "+ib, func(d Admin) (struct{}, error) {
 		return struct{}{}, d.Change(ib, a, set)
 	})
 	return err
@@ -358,7 +360,7 @@ func (c *Client) Terminate(ctx context.Context, ib string, pick func(Session) bo
 			Session
 			err error
 		}
-		ss, err := visit(ctx, c, func(a Admin) ([]tried, error) {
+		ss, err := visit(ctx, c, "завершение сеансов "+ib, func(a Admin) ([]tried, error) {
 			all, err := a.Sessions(ib)
 			var ss []tried
 			for _, s := range all {

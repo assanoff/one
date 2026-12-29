@@ -87,7 +87,17 @@ func (b *Base) Writable(allowProd bool) error {
 	case b.Role == RoleProd && !allowProd:
 		return Refused("%s – рабочая база (role: prod), а команда её изменит", b.Name)
 	}
-	return nil
+	return b.Unstated()
+}
+
+// Unstated is the refusal to change a server base whose role nobody stated,
+// as it may be prod; nil for others.
+func (b *Base) Unstated() error {
+	if b.Server == "" || b.Role != "" {
+		return nil
+	}
+	return Refused("%s – серверная база, а её роль не указана (может быть рабочей): "+
+		"опишите её в файле настроек с role: data, dev или scratch", b.Name)
 }
 
 // Secret is a password by reference: env:NAME, file:PATH, or a value read
@@ -410,6 +420,9 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 // is not described yet fails here, not at loading: one agent trust must
 // still run to describe it.
 func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
+	if s == nil {
+		return nil, fmt.Errorf("база %s: пустое описание", name)
+	}
 	b := &Base{
 		Name: name, File: s.File, Server: s.Server, Ref: s.Ref, User: s.User,
 		Password: SecretRef(s.Password), Role: s.Role, Platform: s.Platform,
@@ -423,8 +436,8 @@ func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
 		b.CF = cf
 	}
 	if s.Agent != "" {
-		a, ok := c.Agents[s.Agent]
-		if !ok {
+		a := c.Agents[s.Agent]
+		if a == nil {
 			return nil, NotFound("база %s: агент %s не описан в agents – one agent trust %s https://сервер:3230",
 				name, s.Agent, s.Agent)
 		}

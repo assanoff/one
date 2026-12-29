@@ -7,6 +7,8 @@ package config
 import (
 	"bufio"
 	"cmp"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +25,9 @@ type Project struct {
 	Prod       string
 	CF         string // the prod .cf: a path or a name in prod-dir; "" = <Name>.cf in prod-dir
 	CheckModes []string
+
+	// EnvErr says why the project's .env is there but not read.
+	EnvErr error
 
 	dataSet bool              // the configuration names Data: it is not optional
 	env     map[string]string // the project's .env, read once
@@ -76,7 +81,7 @@ func conventional(name, dir string) *Project {
 // loadEnv reads the project's .env; its ONE_CHECK_MODES count when the
 // configuration gives no modes.
 func (p *Project) loadEnv() {
-	p.env = readEnv(filepath.Join(p.Dir, ".env"))
+	p.env, p.EnvErr = readEnv(filepath.Join(p.Dir, ".env"))
 	if len(p.CheckModes) == 0 {
 		p.CheckModes = strings.Fields(p.env["ONE_CHECK_MODES"])
 	}
@@ -128,7 +133,7 @@ func (c *Config) FindProject(dir string) (*Project, error) {
 // its dir, or named after the folder.
 func (c *Config) projectAt(d string) *Project {
 	for name, s := range c.Projects {
-		if s.Dir != "" && samePath(s.Dir, d) {
+		if s != nil && s.Dir != "" && samePath(s.Dir, d) {
 			return c.Project(name)
 		}
 	}
@@ -167,10 +172,13 @@ func (c *Config) applyEnv(p *Project, b *Base) {
 }
 
 // readEnv reads KEY=VALUE lines; nothing in the file is executed.
-func readEnv(path string) map[string]string {
+func readEnv(path string) (map[string]string, error) {
 	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer f.Close() //nolint:errcheck // read only
 	env := map[string]string{}
@@ -190,7 +198,7 @@ func readEnv(path string) map[string]string {
 		}
 		env[strings.TrimSpace(k)] = v
 	}
-	return env
+	return env, sc.Err()
 }
 
 func exists(p string) bool {

@@ -72,7 +72,7 @@ func newDeployCmd(a *app) *cobra.Command {
 		},
 	}
 	f := c.Flags()
-	f.StringVarP(&base, "base", "b", "", "база вместо X-one проекта")
+	a.baseFlagAs(c, &base, here, "база вместо X-one проекта")
 	f.BoolVar(&o.Full, "full", false, "полная загрузка из XML: может расширить права ролей")
 	f.BoolVar(&o.Merge, "merge", false, "через служебную базу, даже если хватило бы частичной загрузки")
 	f.BoolVar(&o.Overwrite, "overwrite", false, "загружать поверх правок, сделанных в самой базе")
@@ -148,7 +148,7 @@ cfg export и коммит, не нужны – one deploy --overwrite. Код 1
 		},
 	}
 	f := c.Flags()
-	f.StringVarP(&base, "base", "b", "", "база вместо X-one проекта")
+	a.baseFlagAs(c, &base, here, "база вместо X-one проекта")
 	f.BoolVar(&o.NoCheck, "no-check", false, "не проверять модули при загрузке")
 	return c
 }

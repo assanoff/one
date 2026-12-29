@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/assanoff/one/trace"
 )
 
 // Conn is how the Designer reaches a base.
@@ -27,8 +29,7 @@ type Conn struct {
 	UC       string // the permission code that lets in past a lock of sessions
 }
 
-// args are the connection options of 1cv8; the password, if any, is the
-// last value, so that Render can hide it.
+// args are the connection options of 1cv8.
 func (c Conn) args() []string {
 	var a []string
 	if c.File != "" {
@@ -60,7 +61,7 @@ type Runner struct {
 	Out     io.Writer     // progress and logs; nil = discard
 
 	// LogFileHint names the log file in the line about the noise hidden,
-	// instead of -v: the runs of an agent have no flags.
+	// besides -v: the page of an agent has no flags.
 	LogFileHint bool
 
 	// NoLog prints no log, a failed run's either: the caller prints what
@@ -109,7 +110,7 @@ func (r *Runner) batch(ctx context.Context, mode string, conn Conn, step string,
 	}
 	args := append([]string{mode}, conn.args()...)
 	args = append(args, "/DisableStartupDialogs", "/DisableStartupMessages")
-	return r.run(ctx, step, args, opts, conn.Password)
+	return r.run(ctx, step, args, opts)
 }
 
 func (r *Runner) check(mode string, conn Conn, opts []string) error {
@@ -165,7 +166,7 @@ func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Res
 	if err := r.check("CREATEINFOBASE", Conn{File: dir}, opts); err != nil {
 		return nil, err
 	}
-	return r.run(ctx, "create", []string{"CREATEINFOBASE", "File=" + dir}, opts, "")
+	return r.run(ctx, "create", []string{"CREATEINFOBASE", "File=" + dir}, opts)
 }
 
 // Launch starts 1C for a person on conn and does not wait for it: the
@@ -184,7 +185,7 @@ func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int,
 		return 0, err
 	}
 	args := append(append([]string{mode}, conn.args()...), opts...)
-	if r.show(exe, args, conn.Password) {
+	if r.show(exe, args) {
 		return 0, nil
 	}
 	cmd := exec.Command(exe, args...)
@@ -195,7 +196,7 @@ func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int,
 	return pid, cmd.Process.Release()
 }
 
-func (r *Runner) run(ctx context.Context, step string, head, opts []string, secret string) (*Result, error) {
+func (r *Runner) run(ctx context.Context, step string, head, opts []string) (*Result, error) {
 	if r.Exe == "" {
 		return nil, errors.New("не задан 1cv8.exe")
 	}
@@ -204,8 +205,11 @@ func (r *Runner) run(ctx context.Context, step string, head, opts []string, secr
 		return nil, err
 	}
 	args := append(append(head, "/Out", log), opts...)
-	if r.show(r.Exe, args, secret) {
+	if r.show(r.Exe, args) {
 		return &Result{LogFile: log}, nil
+	}
+	if r.Quiet { // the line with the command was not printed
+		trace.Log(ctx, "1cv8 запускается", "команда", render(r.Exe, args))
 	}
 	if r.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -216,7 +220,9 @@ func (r *Runner) run(ctx context.Context, step string, head, opts []string, secr
 	if run == nil {
 		run = execProgram
 	}
+	start := time.Now()
 	runErr := run(ctx, r.Exe, args)
+	trace.Call(ctx, start, runErr, "1cv8", "шаг", step, "лог", log, "команда", render(r.Exe, args))
 	res := &Result{LogFile: log}
 	if data, err := os.ReadFile(log); err == nil {
 		res.Log = DecodeLog(data)
@@ -252,7 +258,7 @@ func (r *Runner) PrintLog(res *Result) {
 	if res.Hidden > 0 {
 		hint := "все – с -v"
 		if r.LogFileHint {
-			hint = "весь лог – " + res.LogFile
+			hint += " или в " + res.LogFile
 		}
 		_, _ = fmt.Fprintf(r.Out, "    (скрыто строк лога: %d, %s)\n", res.Hidden, hint)
 	}
@@ -273,8 +279,8 @@ func (r *Runner) logFile(step string) (string, error) {
 
 // show says the command line, the password hidden, and with Preview that
 // it did not run; it reports Preview.
-func (r *Runner) show(exe string, args []string, secret string) bool {
-	r.say("%s", render(exe, args, secret))
+func (r *Runner) show(exe string, args []string) bool {
+	r.say("%s", render(exe, args))
 	if r.Preview {
 		r.say("    (--preview: не запускалось)")
 	}
@@ -289,16 +295,10 @@ func (r *Runner) say(format string, args ...any) {
 
 // render is a command line as a person would type it, with the password
 // and the permission code replaced by ***.
-func render(exe string, args []string, secret string) string {
+func render(exe string, args []string) string {
 	parts := make([]string, 0, 1+len(args))
 	parts = append(parts, quote(exe))
-	for i, a := range args {
-		if secret != "" && a == secret && i > 0 && args[i-1] == "/P" {
-			a = "***"
-		}
-		if strings.HasPrefix(a, "/UC") {
-			a = "/UC***"
-		}
+	for _, a := range trace.HideArgs(args) {
 		parts = append(parts, quote(a))
 	}
 	return strings.Join(parts, " ")

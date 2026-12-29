@@ -26,7 +26,7 @@ type Extension struct {
 // gives them.
 func (c *Conn) Extensions(ctx context.Context) ([]Extension, error) {
 	out := []Extension{}
-	err := c.do(ctx, func(s *session) error {
+	err := c.do(ctx, call{what: "РасширенияКонфигурации.Получить"}, func(s *session) error {
 		var own owned
 		defer own.release()
 		mgr, err := getObj(s.conn, "ConfigurationExtensions")

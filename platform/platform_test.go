@@ -56,7 +56,7 @@ func TestCompareVersions(t *testing.T) {
 
 func TestRenderHidesPassword(t *testing.T) {
 	args := Conn{File: `C:\b`, User: "admin", Password: "s3cret"}.args()
-	got := render(`C:\Program Files\1cv8\1cv8.exe`, args, "s3cret")
+	got := render(`C:\Program Files\1cv8\1cv8.exe`, args)
 	if strings.Contains(got, "s3cret") || !strings.Contains(got, "/P ***") {
 		t.Errorf("render = %s", got)
 	}
@@ -79,7 +79,7 @@ func TestConnUC(t *testing.T) {
 	if want := []string{"/S", `srv\shop`, "/UCc0de 1", "/N", "admin"}; !slices.Equal(args, want) {
 		t.Errorf("args = %q, want %q", args, want)
 	}
-	if got := render("1cv8.exe", args, ""); got != `1cv8.exe /S srv\shop /UC*** /N admin` {
+	if got := render("1cv8.exe", args); got != `1cv8.exe /S srv\shop /UC*** /N admin` {
 		t.Errorf("render = %s", got)
 	}
 }
@@ -131,7 +131,7 @@ func TestRunner(t *testing.T) {
 	r.LogFileHint = true
 	out.Reset()
 	if res, _ = r.Designer(t.Context(), Conn{File: `C:\b`}, "load"); !strings.Contains(out.String(),
-		"весь лог – "+res.LogFile) {
+		"все – с -v или в "+res.LogFile) {
 		t.Errorf("an agent's run points at -v:\n%s", out.String())
 	}
 	r.LogFileHint = false

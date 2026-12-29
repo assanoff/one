@@ -29,6 +29,7 @@ import (
 	"github.com/spf13/fileflow"
 
 	"github.com/assanoff/one/cluster"
+	"github.com/assanoff/one/trace"
 )
 
 // Server is a running agent.
@@ -102,7 +103,7 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", s.cfg.Listen, err)
 	}
-	opsCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	opsCtx, cancel := context.WithCancel(trace.With(context.WithoutCancel(ctx), s.log))
 	defer cancel()
 	s.ctx = opsCtx
 	srv := &http.Server{
@@ -176,7 +177,7 @@ func (s *Server) routes() []route {
 		{"GET", "/v1/cluster/connections", ScopeRead, "соединения: ?base=", s.clusterConnections},
 		{"GET", "/v1/cluster/processes", ScopeRead, "рабочие процессы", s.clusterProcesses},
 		{"GET", "/v1/cluster/lock", ScopeRead, "запрет входа в базу: ?base=", s.clusterLock},
-		{"POST", "/v1/ops", "", "запустить операцию: {op, base, args, preview}", s.startOp},
+		{"POST", "/v1/ops", "", "запустить операцию: {op, base, args, preview, verbose}", s.startOp},
 		{"GET", "/v1/ops", ScopeRead, "операции: ?state=running&base=", s.listOps},
 		{"GET", "/v1/ops/{id}", ScopeRead, "статус операции", s.getOp},
 		{"GET", "/v1/ops/{id}/log", ScopeRead, "лог операции потоком, пока идёт", s.opLog},
@@ -288,7 +289,7 @@ func (s *Server) endpoint(rt route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		c := &call{base: r.PathValue("base")}
-		r = r.WithContext(context.WithValue(r.Context(), callKey{}, c))
+		r = r.WithContext(context.WithValue(trace.With(r.Context(), s.log), callKey{}, c))
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		var u *User
 		err := func() error {
@@ -327,6 +328,8 @@ func (s *Server) endpoint(rt route) http.Handler {
 		}
 		rec.Error = cmp.Or(rec.Error, c.err)
 		rec.Status, rec.MS = sw.status, time.Since(start).Milliseconds()
+		trace.Call(r.Context(), start, err, "запрос", "метод", r.Method, "адрес", r.URL.RequestURI(),
+			"от", rec.IP, "пользователь", rec.User, "код", rec.Status)
 		s.metrics.count(sw.status)
 		if polled[rt.path] && rec.Status < http.StatusBadRequest {
 			return // every few seconds: not worth a line each

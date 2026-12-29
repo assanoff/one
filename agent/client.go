@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,12 +18,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
 	"github.com/assanoff/one/mcpserver"
+	"github.com/assanoff/one/trace"
 )
 
 // Client is one on your machine talking to an agent: its certificate
@@ -36,12 +39,54 @@ type Client struct {
 func NewClient(name, url, fingerprint, key string) *Client {
 	return &Client{
 		name: name, url: url, key: key,
-		http: &http.Client{Transport: &http.Transport{
+		http: &http.Client{Transport: trace.Transport(&http.Transport{
 			TLSClientConfig:       PinnedTLS(fingerprint),
 			ResponseHeaderTimeout: 3 * time.Minute,  // a query waits its turn, then runs
 			ExpectContinueTimeout: 10 * time.Second, // an upload waits for the agent's yes
-		}},
+		})},
 	}
+}
+
+// Health is what an agent says of itself without a key.
+type Health struct {
+	Status      int    // of the answer: 200; 403 – the caller is not in allow-from
+	Version     string // "" unless 200
+	Fingerprint string // of the certificate it showed
+}
+
+// Healthz asks the agent at url whether it lives. With tls nil any
+// certificate will do: whether it is the right one is for the caller to
+// tell, by the fingerprint.
+func Healthz(ctx context.Context, url string, conf *tls.Config) (*Health, error) {
+	if conf == nil {
+		conf = &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: true, //nolint:gosec // the caller compares the fingerprint
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/healthz", nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Transport: trace.Transport(&http.Transport{TLSClientConfig: conf})}
+	defer client.CloseIdleConnections()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close() //nolint:errcheck // read only
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		return nil, errors.New("агент не показал сертификат")
+	}
+	h := &Health{Status: resp.StatusCode, Fingerprint: Fingerprint(resp.TLS.PeerCertificates[0].Raw)}
+	if h.Status == http.StatusOK {
+		var said struct {
+			Version string `json:"version"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&said)
+		h.Version = said.Version
+	}
+	return h, nil
 }
 
 // request sends a request and checks the answer: an error of the agent
@@ -136,6 +181,12 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 func (c *Client) Info(ctx context.Context) (*Info, error) {
 	var out Info
 	return &out, c.call(ctx, http.MethodGet, "/v1/info", nil, &out)
+}
+
+// Bases are the bases of the agent the key may reach.
+func (c *Client) Bases(ctx context.Context) ([]BaseInfo, error) {
+	var out []BaseInfo
+	return out, c.call(ctx, http.MethodGet, "/v1/bases", nil, &out)
 }
 
 // Base is one base of the agent, read as a local one is: what query,
@@ -238,10 +289,16 @@ func (c *Client) LockState(ctx context.Context, base string) (*cluster.Infobase,
 	return &out, c.call(ctx, http.MethodGet, "/v1/cluster/lock?base="+url.QueryEscape(base), nil, &out)
 }
 
-// Start starts an operation.
+// Start starts an operation. An agent older than -v refuses the field it
+// does not know: the error says so.
 func (c *Client) Start(ctx context.Context, req OpRequest) (*Op, error) {
 	var out Op
-	return &out, c.call(ctx, http.MethodPost, "/v1/ops", req, &out)
+	err := c.call(ctx, http.MethodPost, "/v1/ops", req, &out)
+	if req.Verbose && err != nil && strings.Contains(err.Error(), `unknown field "verbose"`) {
+		return nil, config.Refused("агент %s ещё не умеет -v: one на сервере старше, чем здесь – "+
+			"обновите его там или повторите без -v", c.name)
+	}
+	return &out, err
 }
 
 // Op is an operation's state.

@@ -25,7 +25,7 @@ import (
 
 // job ties a prod .cf to its project and the project's base.
 func (a *app) job(c *cobra.Command, cp *config.Project, src prod.Source) (*prod.Job, error) {
-	dev, err := a.cfg.BaseOf(cp, config.KindDev)
+	dev, err := a.baseOf(cp, config.KindDev)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (a *app) source(c *cobra.Command, cp *config.Project) (prod.Source, error) 
 	if c.Flags().Changed("prod-dir") || !a.viaAgent(cp) {
 		return a.fileSource(cp)
 	}
-	b, err := a.cfg.BaseOf(cp, config.KindProd)
+	b, err := a.baseOf(cp, config.KindProd)
 	if err != nil {
 		return prod.Source{}, orFile(err)
 	}
@@ -352,7 +352,7 @@ func (a *app) pullOne(c *cobra.Command, cp *config.Project, apply bool) (*prod.R
 // does without it: a comparison that failed is said, and only Ctrl-C is an
 // error.
 func (a *app) unaccepted(c *cobra.Command, cp *config.Project) (*platform.Comparison, error) {
-	b, err := a.cfg.BaseOf(cp, config.KindProd)
+	b, err := a.baseOf(cp, config.KindProd)
 	if err != nil {
 		return nil, err
 	}
@@ -448,16 +448,6 @@ func objectOf(file string) string {
 		o += "/" + parts[1]
 	}
 	return strings.TrimSuffix(o, ".xml")
-}
-
-// complete offers the words list gives, once the settings are read.
-func (a *app) complete(list func() []string) cobra.CompletionFunc {
-	return func(c *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-		if err := a.setup(c); err != nil {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
-		return list(), cobra.ShellCompDirectiveNoFileComp
-	}
 }
 
 // prodNames are the names of the prod .cf files.

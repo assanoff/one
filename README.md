@@ -24,10 +24,11 @@ git (XML) ──deploy──▶ shop-one ──release──▶ shop-<дата>-
 
 ```sh
 go install github.com/assanoff/one@latest
-one version
+one doctor                  # всё ли готово к работе
 ```
 
-Нужны Windows, Go 1.27, git и платформа 1С с Конфигуратором.
+Нужны Windows, Go 1.27, git и платформа 1С с Конфигуратором. Имена баз и команд дополняет Tab:
+[как включить](docs/settings.md#дополнение-по-tab).
 
 ## Быстрый старт
 

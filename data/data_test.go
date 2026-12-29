@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/trace"
 )
 
 // What can be tested without an infobase is tested here: the conversions
@@ -156,7 +157,8 @@ func TestConnString(t *testing.T) {
 	}
 }
 
-func TestMaskPassword(t *testing.T) {
+// TestHideConnection: what connect and Info show of a connection string.
+func TestHideConnection(t *testing.T) {
 	for _, tt := range []struct {
 		name, in, want string
 	}{
@@ -165,8 +167,8 @@ func TestMaskPassword(t *testing.T) {
 		{"none", `File="x";`, `File="x";`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := maskPassword(tt.in); got != tt.want {
-				t.Errorf("maskPassword(%s) = %s, want %s", tt.in, got, tt.want)
+			if got := trace.Hide(tt.in); got != tt.want {
+				t.Errorf("Hide(%s) = %s, want %s", tt.in, got, tt.want)
 			}
 		})
 	}

@@ -15,14 +15,16 @@
 | `users.yaml` | там же | пользователи агента | только `one agent user` |
 
 Все ключи – в [settings.md](settings.md), образцы файлов – в [examples/config](../examples/config/).
-Другой `config.yaml` задают `--config` или `$ONE_CONFIG`.
+Другой `config.yaml` задают `--config` или `$ONE_CONFIG`, другой каталог вместо `.config` –
+`$XDG_CONFIG_HOME`.
 
 ## Спросить у самого one
 
 | Вопрос | Команда |
 |---|---|
 | где файл настроек и какие в нём каталоги | `one config view` |
-| какие есть базы, где они, откуда берётся пароль | `one base list` |
+| всё ли готово: файлы, каталоги, платформа, базы, агенты | `one doctor` |
+| какие есть базы и где они; откуда пароль – с `--json` | `one ls` |
 | в каком состоянии проект | `one status` |
 | какая платформа будет запущена | `one platform list` (отмечена `*`) |
 | какой COM-коннектор зарегистрирован | `one platform com` |

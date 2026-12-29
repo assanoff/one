@@ -8,16 +8,23 @@
 package cmd
 
 import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/fileflow"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/trace"
 )
 
 // Version is stamped at build time: -ldflags "-X github.com/assanoff/one/cmd.Version=v0.1.0".
@@ -32,18 +39,28 @@ type app struct {
 	v   *viper.Viper
 	cfg *config.Config
 
+	from   string // what says where the settings file is
+	unread error  // the file could not be read, all of it or a part
+	wrong  error  // keys and descriptions in it that are wrong
+
+	unknown []config.UnknownKey // the keys of wrong
+
+	log   *slog.Logger    // of --debug
+	taken map[string]bool // the bases it has told of
+
 	dir        string // -C
 	configFile string // --config
 	platform   string
 	preview    bool
 	quiet      bool
 	verbose    bool
+	debug      bool
 	json       bool
 }
 
 // NewRootCmd builds the whole tree, fresh on every call.
 func NewRootCmd() *cobra.Command {
-	a := &app{v: viper.New()}
+	a := &app{v: viper.New(), log: slog.New(slog.DiscardHandler), taken: map[string]bool{}}
 	root := &cobra.Command{
 		Use:   "one",
 		Short: "Конфигурации и базы 1С: git, Конфигуратор, прод",
@@ -72,12 +89,13 @@ func NewRootCmd() *cobra.Command {
 
 	f := root.PersistentFlags()
 	f.StringVarP(&a.dir, "dir", "C", "", "работать так, будто one запущен в этом каталоге")
-	f.StringVar(&a.configFile, "config", "", "файл настроек (по умолчанию $ONE_CONFIG или ~/.config/one/config.yaml)")
+	f.StringVar(&a.configFile, "config", "", "файл настроек (по умолчанию $ONE_CONFIG, $XDG_CONFIG_HOME/one/config.yaml или ~/.config/one/config.yaml)")
 	f.StringVar(&a.platform, "platform", "", "версия платформы или путь к 1cv8.exe (по умолчанию самая новая)")
 	f.Duration("timeout", 0, "предел одного запуска платформы (по умолчанию 2h)")
-	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя")
+	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя; то же – --dry-run")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "только ошибки")
-	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации")
+	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации; что вызывает сам one – --debug")
+	f.BoolVar(&a.debug, "debug", false, "что вызывает one: git, 1cv8, COM, агент – и сколько это заняло; в stderr ($ONE_DEBUG)")
 	f.BoolVar(&a.json, "json", false, "данные в stdout – JSON, ошибки в stderr – JSON")
 	// --dry-run is the common name of --preview: it is taken too.
 	root.SetGlobalNormalizationFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
@@ -111,14 +129,14 @@ func NewRootCmd() *cobra.Command {
 		c.GroupID = "data"
 		root.AddCommand(c)
 	}
-	for _, c := range []*cobra.Command{newBaseCmd(a), newExtCmd(a), newEpfCmd(a)} {
+	for _, c := range []*cobra.Command{newBaseCmd(a), newBasesCmd(a, "ls", "one ls", "list"), newExtCmd(a), newEpfCmd(a)} {
 		c.GroupID = "ib"
 		root.AddCommand(c)
 	}
 	ag := newAgentCmd(a)
 	ag.GroupID = "srv"
 	root.AddCommand(ag, newClusterCmd(a))
-	for _, c := range []*cobra.Command{newPlatformCmd(a), newConfigCmd(a), newVersionCmd()} {
+	for _, c := range []*cobra.Command{newPlatformCmd(a), newConfigCmd(a), newDoctorCmd(a), newVersionCmd()} {
 		c.GroupID = "info"
 		root.AddCommand(c)
 	}
@@ -128,14 +146,53 @@ func NewRootCmd() *cobra.Command {
 	return root
 }
 
-// setup runs before every command: -C, then the configuration with its
-// precedence flags > ONE_* > file > defaults.
+// setup runs before every command: --debug, -C, then the settings. What is
+// wrong with them is the error of a command that works by them; those that
+// only show or check them go on (anySettings).
 func (a *app) setup(c *cobra.Command) error {
+	a.startDebug(c)
 	if a.dir != "" {
 		if err := os.Chdir(a.dir); err != nil {
 			return usageError{err}
 		}
 	}
+	if err := a.load(c); err != nil {
+		return err
+	}
+	trace.Log(c.Context(), "настройки", "файл", a.cfg.File, "откуда", a.from, "есть", fileflow.Exists(a.cfg.File))
+	if anySettings(c) {
+		return nil
+	}
+	return cmp.Or(a.unread, a.wrong)
+}
+
+// anySettings reports whether c works whatever is wrong with the settings.
+func anySettings(c *cobra.Command) bool {
+	_, path, _ := strings.Cut(c.CommandPath(), " ")
+	switch path {
+	case "config view", "doctor", "agent doctor", "version", "help",
+		cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+		return true
+	}
+	return strings.HasPrefix(path, "completion")
+}
+
+// startDebug puts the log of --debug into the context of the command:
+// standard error, -q or not.
+func (a *app) startDebug(c *cobra.Command) {
+	if v := os.Getenv("ONE_DEBUG"); v != "" && v != "0" && v != "false" && !c.Flags().Changed("debug") {
+		a.debug = true
+	}
+	if a.debug {
+		c.SetContext(trace.With(c.Context(), slog.New(trace.NewLines(c.ErrOrStderr()))))
+	}
+	a.log = trace.From(c.Context())
+}
+
+// load reads the settings with their precedence, flags > ONE_* > file >
+// defaults. A file it cannot read is left in a.unread, a key one does not
+// know and a wrong description in a.wrong: what could be read is in a.cfg.
+func (a *app) load(c *cobra.Command) error {
 	v := a.v
 	v.SetEnvPrefix("ONE")
 	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
@@ -157,42 +214,47 @@ func (a *app) setup(c *cobra.Command) error {
 		}
 	}
 
-	file := a.configFile
-	if file == "" {
-		file = configPath()
+	file, from := configPath()
+	if a.configFile != "" {
+		file, from = a.configFile, "--config"
 	}
-	v.SetConfigFile(file)
+	a.cfg, a.from, a.unread, a.wrong = &config.Config{File: file}, from, nil, nil
+	data, err := os.ReadFile(file)
+	if err != nil && (!os.IsNotExist(err) || a.configFile != "") {
+		a.unread = err
+	}
 	v.SetConfigType("yaml")
-	if err := v.ReadInConfig(); err != nil {
-		if _, statErr := os.Stat(file); statErr == nil || a.configFile != "" {
-			return err
-		}
+	if err := v.ReadConfig(bytes.NewReader(data)); err != nil {
+		a.unread = fmt.Errorf("%s: %w", file, err)
 	}
-	cfg := &config.Config{}
-	if err := v.Unmarshal(cfg); err != nil {
-		return err
+	if err := v.Unmarshal(a.cfg); err != nil {
+		a.unread = cmp.Or(a.unread, fmt.Errorf("%s: %w", file, err))
 	}
-	cfg.File = file
-	if err := cfg.Fill(); err != nil {
-		return err
+	var wrong []error
+	a.unknown = config.UnknownKeys(data)
+	for _, k := range a.unknown {
+		wrong = append(wrong, usageError{fmt.Errorf("%s: %w", file, k)})
 	}
-	a.cfg = cfg
+	if err := a.cfg.Fill(); err != nil {
+		wrong = append(wrong, err)
+	}
+	a.wrong = errors.Join(wrong...)
 	return nil
 }
 
-// configPath is where the configuration file is: $ONE_CONFIG, else
-// $XDG_CONFIG_HOME/one/config.yaml, else ~/.config/one/config.yaml.
-func configPath() string {
+// configPath is where the configuration file is – $ONE_CONFIG, else
+// $XDG_CONFIG_HOME/one/config.yaml, else ~/.config/one/config.yaml – and
+// what says so.
+func configPath() (file, from string) {
 	if p := os.Getenv("ONE_CONFIG"); p != "" {
-		return p
+		return p, "$ONE_CONFIG"
 	}
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(home, ".config")
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return filepath.Join(dir, "one", "config.yaml"), "$XDG_CONFIG_HOME"
 	}
-	return filepath.Join(dir, "one", "config.yaml")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", "нет домашнего каталога"
+	}
+	return filepath.Join(home, ".config", "one", "config.yaml"), "по умолчанию"
 }

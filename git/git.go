@@ -17,6 +17,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/assanoff/one/trace"
 )
 
 // Repo is a working tree with its .git.
@@ -82,7 +85,10 @@ func (r *Repo) run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.Env = append(os.Environ(), r.Env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	start := time.Now()
+	err := cmd.Run()
+	trace.Call(ctx, start, err, "git "+strings.Join(args, " "), "каталог", r.Dir)
+	if err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			return stdout.Bytes(), &exitError{
 				args: args, code: exit.ExitCode(), stderr: strings.TrimSpace(stderr.String()),
@@ -105,6 +111,12 @@ func (e *exitError) Error() string {
 		msg += ": " + e.stderr
 	}
 	return msg
+}
+
+// Version is the version of the git command, as it says it.
+func Version(ctx context.Context) (string, error) {
+	out, err := Open(".").Run(ctx, "--version")
+	return strings.TrimPrefix(strings.TrimSpace(out), "git version "), err
 }
 
 // Init makes dir a new repository.

@@ -52,7 +52,11 @@ var creators = []struct{ kind, method string }{
 // without setting off an integration.
 func (c *Conn) Write(ctx context.Context, in WriteRequest) (*WriteResult, error) {
 	var out *WriteResult
-	err := c.do(ctx, func(s *session) (err error) {
+	what := in.Create
+	if in.Ref != nil {
+		what = in.Ref.Type + " " + in.Ref.ID
+	}
+	err := c.do(ctx, call{"запись", []any{"объект", what}}, func(s *session) (err error) {
 		out, err = s.write(in)
 		return err
 	})

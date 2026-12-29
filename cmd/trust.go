@@ -7,11 +7,8 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -80,10 +77,11 @@ one agents.<имя>: url, fingerprint и key – ссылку на ключ, н�
 				return err
 			}
 			say(a, c, "agents.%s записан в %s", name, a.cfg.File)
-			checkKey(a, c, u, got, key)
+			checkKey(a, c, name, u, got, key)
 			return nil
 		},
 	}
+	c.ValidArgsFunction = operands(a.completeAgent)
 	f := c.Flags()
 	f.StringVar(&fingerprint, "fingerprint", "", "отпечаток из one agent status: сверить без вопроса")
 	f.StringVar(&key, "key", "", "ссылка на ключ (по умолчанию env:ONE_AGENT_KEY_<ИМЯ>)")
@@ -116,40 +114,21 @@ func agentURL(raw string) (*url.URL, error) {
 func peek(ctx context.Context, u *url.URL) (fingerprint, version string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	tr := &http.Transport{TLSClientConfig: &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, //nolint:gosec // only to show the fingerprint for the person to compare
-	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String()+"/healthz", nil)
-	if err != nil {
-		return "", "", err
-	}
-	resp, err := (&http.Client{Transport: tr}).Do(req)
-	if err != nil {
+	h, err := agent.Healthz(ctx, u.String(), nil)
+	switch {
+	case err != nil:
 		return "", "", fmt.Errorf("агент %s не отвечает: %w", u, err)
-	}
-	defer resp.Body.Close() //nolint:errcheck // read only
-	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
-		return "", "", errors.New("агент не показал сертификат")
-	}
-	fingerprint = agent.Fingerprint(resp.TLS.PeerCertificates[0].Raw)
-	var h struct {
-		Version string `json:"version"`
-	}
-	switch resp.StatusCode {
-	case http.StatusOK:
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&h)
-	case http.StatusForbidden:
+	case h.Status == http.StatusForbidden:
 		return "", "", config.Refused("агент отвечает, но ваш адрес не в его allow-from: " +
 			"добавьте сеть в agent.yaml на сервере")
-	default:
-		return "", "", fmt.Errorf("агент %s: /healthz ответил %s", u, resp.Status)
+	case h.Status != http.StatusOK:
+		return "", "", fmt.Errorf("агент %s: /healthz ответил %d", u, h.Status)
 	}
-	return fingerprint, h.Version, nil
+	return h.Fingerprint, h.Version, nil
 }
 
 // checkKey tries the key, if it is there: whose it is and what it may.
-func checkKey(a *app, c *cobra.Command, u *url.URL, fingerprint, ref string) {
+func checkKey(a *app, c *cobra.Command, name string, u *url.URL, fingerprint, ref string) {
 	key, err := config.SecretRef(ref).Value()
 	if err != nil || key == "" {
 		say(a, c, "ключа пока нет: положите выданный на сервере ключ в %s", strings.TrimPrefix(ref, "env:"))
@@ -157,25 +136,16 @@ func checkKey(a *app, c *cobra.Command, u *url.URL, fingerprint, ref string) {
 	}
 	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String()+"/v1/info", nil)
-	if err != nil {
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: agent.PinnedTLS(fingerprint)}}
-	resp, err := client.Do(req)
-	if err != nil {
+	info, err := agent.NewClient(name, u.String(), fingerprint, key).Info(ctx)
+	switch {
+	case errors.Is(err, config.ErrRefused):
+		say(a, c, "ключ из %s агент не принял: %v", ref, err)
+	case err != nil || info.Me == nil:
 		say(a, c, "ключ не проверен: %v", err)
-		return
+	default:
+		say(a, c, "ключ работает: %s, права %s, базы %s", info.Me.Name, strings.Join(info.Me.Scopes, ","),
+			strings.Join(info.Bases, ", "))
 	}
-	defer resp.Body.Close() //nolint:errcheck // read only
-	var info agent.Info
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&info) != nil || info.Me == nil {
-		say(a, c, "ключ из %s агент не принял: %s", ref, resp.Status)
-		return
-	}
-	say(a, c, "ключ работает: %s, права %s, базы %s", info.Me.Name, strings.Join(info.Me.Scopes, ","),
-		strings.Join(info.Bases, ", "))
 }
 
 // setAgent writes agents.<name> into the configuration file, keeping the
@@ -254,14 +224,13 @@ func (a *app) agentDump(c *cobra.Command, b *config.Base, file string, db bool) 
 	if err != nil {
 		return err
 	}
-	if a.preview {
-		say(a, c, "агент %s: cfg.dump базы %s, файл → %s", b.Agent.Name, b.Name, file)
-		return nil
-	}
 	which := platform.MainCfg
 	if db {
 		which = platform.DBCfg
 	}
 	_, err = a.agentCF(c, b, cl, which, file)
+	if a.preview && err == nil {
+		say(a, c, "файл с агента → %s", file)
+	}
 	return err
 }

@@ -95,7 +95,7 @@ one. Рабочие базы (role: prod) и серверные базы без 
 			return err
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, notProd)
 	c.Flags().StringArrayVarP(&params, "param", "p", nil, "параметр кода (Параметры.Имя): Имя=строка или Имя:=JSON")
 	c.Flags().BoolVar(&rollback, "rollback", false, "в транзакции с откатом: данные базы не изменятся")
 	return c
@@ -155,7 +155,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 			return err
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, notProd)
 	return c
 }
 
@@ -164,7 +164,7 @@ false, null, ссылка или дата {"type": "…", "id": "…"}, спис
 // as an operation, and a prod base is refused here already, as the agent
 // refuses it. A base here has no client.
 func (a *app) codeBase(c *cobra.Command, name string) (*config.Base, *agent.Client, error) {
-	b, err := a.cfg.Resolve(name, ".", config.KindData)
+	b, err := a.resolve(name, config.KindData)
 	if err != nil {
 		return nil, nil, err
 	}

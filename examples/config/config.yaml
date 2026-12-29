@@ -25,7 +25,7 @@ bases:
     ref: shop_test                       # имя базы в кластере
     user: admin
     password: file:C:\1C\secrets\shop-test.txt
-    role: data                           # без роли one не выполняет в серверной базе код
+    role: data                           # серверную базу без роли one не меняет
     platform: 8.3.27                     # своя версия платформы
     project: shop                        # к какому проекту относится
 

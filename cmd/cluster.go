@@ -43,7 +43,7 @@ prod-act; allow-prod-writes агента их не касается). -n пок�
 // and the actions on a server base are the agent's. Without -b: the
 // project's prod base.
 func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) {
-	b, err := a.cfg.Resolve(name, ".", config.KindProd)
+	b, err := a.resolve(name, config.KindProd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,7 +84,7 @@ func allowProdFlag(c *cobra.Command, p *bool) {
 // the operation comes with it, as it was last seen.
 func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
 	ctx := c.Context()
-	req.Base, req.Preview = b.Name, a.preview
+	req.Base, req.Preview, req.Verbose = b.Name, a.preview, a.verbose
 	op, err := cl.Start(ctx, req)
 	if err != nil {
 		return nil, err
@@ -240,7 +240,7 @@ func newClusterSessionListCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, viaAgent)
 	c.Flags().StringVar(&app, "app", "", "только эти приложения: 1CV8C, WebClient, Designer, BackgroundJob, …")
 	c.Flags().BoolVar(&blocking, "blocking", false, "только сеансы, которые ждут блокировку или держат её")
 	return c
@@ -352,7 +352,7 @@ session list. На рабочей базе – только с --allow-prod.`,
 			return err
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, viaAgent)
 	c.Flags().StringVar(&app, "app", "", "сеансы этих приложений: 1CV8C, Designer, BackgroundJob, …")
 	c.Flags().StringVar(&message, "message", "", "что увидят пользователи")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "не спрашивать, завершая все сеансы")
@@ -390,7 +390,7 @@ one cluster unlock. Время – 2026-12-19T22:00. На рабочей баз�
 			return a.lockResult(c, b, cl, req)
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, viaAgent)
 	f := c.Flags()
 	f.StringVar(&message, "message", "", "что увидят те, кто входит")
 	f.StringVar(&code, "code", "", "код разрешения: с ним войти можно")
@@ -418,7 +418,7 @@ func newClusterUnlockCmd(a *app) *cobra.Command {
 			return a.lockResult(c, b, cl, agent.OpRequest{Op: "cluster.unlock", Args: map[string]any{"jobs": jobs}})
 		},
 	}
-	baseFlag(c, &base)
+	a.baseFlag(c, &base, viaAgent)
 	c.Flags().BoolVar(&jobs, "jobs", false, "и регламентные задания")
 	allowProdFlag(c, &allowProd)
 	return c

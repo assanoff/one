@@ -15,6 +15,7 @@ import (
 
 	"github.com/assanoff/one/com"
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/trace"
 )
 
 // kinds are the collections of Metadata that Metadata lists: the platform's
@@ -109,7 +110,7 @@ func (c *Conn) Metadata(ctx context.Context, kind, contains string) ([]MetaItem,
 		return nil, err
 	}
 	var out []MetaItem
-	err = c.do(ctx, func(s *session) (err error) {
+	err = c.do(ctx, call{"метаданные", []any{"вид", k, "содержит", contains}}, func(s *session) (err error) {
 		out, err = s.metadataList(k, contains)
 		return err
 	})
@@ -200,7 +201,7 @@ type MetaObject struct {
 // an enum, its values.
 func (c *Conn) Describe(ctx context.Context, fullName string) (*MetaObject, error) {
 	var out *MetaObject
-	err := c.do(ctx, func(s *session) (err error) {
+	err := c.do(ctx, call{"описание", []any{"объект", fullName}}, func(s *session) (err error) {
 		out, err = s.describe(fullName)
 		return err
 	})
@@ -404,7 +405,7 @@ type Info struct {
 // its version and compatibility mode, the platform and the 1C user.
 func (c *Conn) Info(ctx context.Context) (*Info, error) {
 	var out *Info
-	err := c.do(ctx, func(s *session) (err error) {
+	err := c.do(ctx, call{what: "сведения о базе"}, func(s *session) (err error) {
 		out, err = s.info()
 		return err
 	})
@@ -439,7 +440,7 @@ func (s *session) info() (*Info, error) {
 		si.Release()
 	}
 	cs, err := callStr(s.conn, "InfoBaseConnectionString")
-	out.Infobase = maskPassword(cs) // 1C leaves the password out; in case it does not
+	out.Infobase = trace.Hide(cs) // 1C leaves the password out; in case it does not
 	errs = append(errs, err)
 	out.User, err = callStr(s.conn, "UserName")
 	errs = append(errs, err)
