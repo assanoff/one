@@ -178,35 +178,30 @@ func TestFirstN(t *testing.T) {
 	}
 }
 
-// TestNamed: the Designer names an object in Russian, so what a push
-// delivered is found in its report by the name.
-func TestNamed(t *testing.T) {
-	objects := []string{"Catalog.Товары", "Role.Кладовщик", "CommonModule.Обмен"}
-	got := named(objects, []string{"Справочник.Товары", "ОбщийМодуль.ОбменДанными"})
-	if !slices.Equal(got, []string{"Catalog.Товары"}) || len(objects) != 3 {
-		t.Errorf("named = %q", got)
-	}
-}
-
 // TestLostLines: a line for an object, with what a person needs to decide;
 // what goes into the project by itself and what by hand.
 func TestLostLines(t *testing.T) {
 	files := t.TempDir()
-	for _, f := range []string{"Configuration.xml", "Товары.xml", "Склады.xml"} {
-		if err := os.WriteFile(filepath.Join(files, f), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := putFiles(files, map[string]string{
+		"Configuration.xml": "", "Товары.xml": "", "Склады.xml": "", "Catalogs/Товары.xml": "",
+	}); err != nil {
+		t.Fatal(err)
 	}
 	r := &prod.Report{
-		Conflicts: []string{"Склады.xml"},
-		Lost:      []string{"Товары.xml", "Товары/Ext/ObjectModule.bsl", "Цены.xml", "Склады.xml", "Configuration.xml"},
+		Conflicts: []string{"Склады.xml", "Цены.xml"},
+		Lost: []string{
+			"Товары.xml", "Товары/Ext/ObjectModule.bsl", "Цены.xml", "Склады.xml", "Configuration.xml",
+			"Catalogs/Товары/Forms/Список.xml", "Catalogs/Нет.xml", "Catalogs/Нет/Ext/ObjectModule.bsl",
+		},
 	}
 	want := []string{
+		"  Catalogs/Нет (2) – удалён на базе",
+		"  Catalogs/Товары (1) – на базе удалено файлов: 1",
 		"  Configuration (1)",
 		"  Склады (1) – правили и у нас",
 		"  Товары (1)",
-		"  Товары/Ext (1) – на базе нет: удалён там или ещё не доставлен, git не знает",
-		"  Цены (1) – на базе нет: удалён там или ещё не доставлен, git не знает",
+		"  Товары/Ext (1) – удалён на базе",
+		"  Цены (1) – удалён на базе – правили и у нас",
 	}
 	if got := lostLines(r, files); !slices.Equal(got, want) {
 		t.Errorf("lostLines =\n%s", strings.Join(got, "\n"))
@@ -218,8 +213,12 @@ func TestLostLines(t *testing.T) {
 	if got := toGit(r, files, true); got != "one pull --apply" {
 		t.Errorf("prod: %s", got)
 	}
-	if got := toGit(r, files, false); !strings.Contains(got, files) {
+	if got := toGit(r, files, false); !strings.Contains(got, files) || strings.Contains(got, "удал") {
 		t.Errorf("another base: %s", got)
+	}
+	r.Deleted = []string{"Цены.xml"}
+	if got := toGit(r, files, false); !strings.Contains(got, "удалить") {
+		t.Errorf("another base, with a deletion: %s", got)
 	}
 }
 

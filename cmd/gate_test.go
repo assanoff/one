@@ -25,7 +25,7 @@ import (
 const (
 	mainOf  = "1Cv8.1CD"
 	dbOf    = "db"
-	spelled = "<StandardAttributes/>\n"
+	spelled = "<StandardAttributes>как было</StandardAttributes>\n"
 )
 
 func cfFiles(cf string) (map[string]string, error) {
@@ -188,6 +188,11 @@ func (s *stand) left(t *testing.T) []string {
 const rootXML = "<MetaDataObject><Configuration><Properties><Name>Магазин</Name></Properties>" +
 	"<ChildObjects><Catalog>Товары</Catalog></ChildObjects></Configuration></MetaDataObject>\n"
 
+// catalog is the file of a catalog with this inside.
+func catalog(text string) string {
+	return "<MetaDataObject><Catalog>" + text + "</Catalog></MetaDataObject>\n"
+}
+
 // conf is the configuration with this catalog Товары.
 func conf(goods string) map[string]string {
 	return map[string]string{"Configuration.xml": rootXML, "Catalogs/Товары.xml": goods}
@@ -253,17 +258,17 @@ func TestPullAgent(t *testing.T) {
 // or by an object written in other words.
 func TestPushGate(t *testing.T) {
 	s := newStand(t)
-	s.commit(t, conf("<a>1</a>\n"))
-	s.commit(t, conf("<a>2</a>\n"))
+	s.commit(t, conf(catalog("1")))
+	s.commit(t, conf(catalog("2")))
 	for _, base := range []string{"shop-prod", "shop-test"} {
-		s.set(t, base, conf("<a>edit</a>\n"))
+		s.set(t, base, conf(catalog("edit")))
 		code, out, errOut := run(t, "push", base, "--allow-prod", "--json")
 		var res struct{ Before struct{ Lost []string } }
 		if err := json.Unmarshal([]byte(out), &res); err != nil {
 			t.Fatalf("%v\n%s%s", err, out, errOut)
 		}
 		if code != ExitRefused || !slices.Equal(res.Before.Lost, []string{"Catalogs/Товары.xml"}) ||
-			!strings.Contains(errOut, "Catalogs/Товары (1)") || s.main(t, base) != "<a>edit</a>\n" {
+			!strings.Contains(errOut, "Catalogs/Товары (1)") || s.main(t, base) != catalog("edit") {
 			t.Errorf("push to %s = %d, main %q\n%s%s", base, code, s.main(t, base), out, errOut)
 		}
 		if left := s.left(t); len(left) > 0 {
@@ -272,7 +277,7 @@ func TestPushGate(t *testing.T) {
 	}
 
 	code, out, errOut := run(t, "push", "--allow-prod", "--overwrite", "-q")
-	if code != ExitOK || !strings.Contains(errOut, "Catalogs/Товары (1)") || s.main(t, "shop-prod") != "<a>2</a>\n" {
+	if code != ExitOK || !strings.Contains(errOut, "Catalogs/Товары (1)") || s.main(t, "shop-prod") != catalog("2") {
 		t.Errorf("push --overwrite = %d, main %q\n%s%s", code, s.main(t, "shop-prod"), out, errOut)
 	}
 	if !strings.Contains(out, "основная конфигурация shop-prod (") || !strings.Contains(out, "отличий нет") {
@@ -284,10 +289,10 @@ func TestPushGate(t *testing.T) {
 	}
 
 	for name, goods := range map[string]string{
-		"an older version": "<a>1</a>\n", "other words": "<a>2</a>\n" + spelled,
+		"an older version": catalog("1"), "other words": catalog("2") + spelled,
 	} {
 		s.set(t, "shop-test", conf(goods))
-		if code, out, errOut := run(t, "push", "shop-test"); code != ExitOK || s.main(t, "shop-test") != "<a>2</a>\n" {
+		if code, out, errOut := run(t, "push", "shop-test"); code != ExitOK || s.main(t, "shop-test") != catalog("2") {
 			t.Errorf("push over %s = %d\n%s%s", name, code, out, errOut)
 		}
 	}
@@ -316,7 +321,7 @@ func TestPushMergeRole(t *testing.T) {
 		for _, c := range catalogs {
 			list.WriteString("<Catalog>" + c + "</Catalog>")
 			rights.WriteString("<object>\n<name>Catalog." + c + "</name>\n<right>View</right>\n</object>\n")
-			files["Catalogs/"+c+".xml"] = "<a>1</a>\n"
+			files["Catalogs/"+c+".xml"] = catalog("1")
 		}
 		files["Catalogs/Товары.xml"] = goods
 		files[role] = "<Rights>\n" + rights.String() + "</Rights>\n"
@@ -324,7 +329,7 @@ func TestPushMergeRole(t *testing.T) {
 		return files
 	}
 	s := newStand(t)
-	v1, v2 := shop("<a>1</a>\n", "Склады", "Товары"), shop("<a>2</a>\n", "Бренды", "Товары", "Склады")
+	v1, v2 := shop(catalog("1"), "Склады", "Товары"), shop(catalog("2"), "Бренды", "Товары", "Склады")
 	s.commit(t, v1)
 	s.commit(t, v2)
 	s.set(t, "shop-test", v1)
@@ -359,12 +364,139 @@ func TestPushMergeRole(t *testing.T) {
 		t.Errorf("objects after the role = %d\n%s%s", code, out, errOut)
 	}
 	want := strings.Replace(v1["Configuration.xml"], "</ChildObjects>", "<Catalog>Бренды</Catalog></ChildObjects>", 1)
-	if got := s.accept(t, "shop-test"); got["Configuration.xml"] != want || got["Catalogs/Товары.xml"] != "<a>2</a>\n" {
+	if got := s.accept(t, "shop-test"); got["Configuration.xml"] != want || got["Catalogs/Товары.xml"] != catalog("2") {
 		t.Errorf("the objects delivered %q", got)
 	}
 
 	code, out, errOut = run(t, "push", "shop-test")
 	if got := s.accept(t, "shop-test"); code != ExitOK || !maps.Equal(got, v2) || !strings.Contains(errOut, "порядок объектов") {
 		t.Errorf("a full push after = %d, the base %q\n%s%s", code, got, out, errOut)
+	}
+}
+
+// TestPushMergeNew: an object new to the base goes by its name in either
+// language, and the words the merge wrote it in are an edit neither to the
+// push nor to a pull after F7; an edit made there after is one, and so is
+// what a .cf not of HEAD has.
+func TestPushMergeNew(t *testing.T) {
+	shop := func(brands string) map[string]string {
+		return map[string]string{
+			"Configuration.xml":   strings.Replace(rootXML, "</Catalog>", "</Catalog><Catalog>Бренды</Catalog>", 1),
+			"Catalogs/Товары.xml": catalog("1"), "Catalogs/Бренды.xml": brands,
+		}
+	}
+	const brands = "Catalogs/Бренды.xml"
+	s := newStand(t)
+	s.commit(t, conf(catalog("1")))
+	s.commit(t, shop(catalog("1")))
+	releases, _ := filepath.Glob(filepath.Join(s.home, "art", "*.cf"))
+	head := slices.MaxFunc(releases, func(a, b string) int {
+		one, _ := os.Stat(a)
+		two, _ := os.Stat(b)
+		return int(one.Size() - two.Size())
+	})
+	release, err := os.ReadFile(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := json.Marshal(shop(catalog("2")))
+	if err := putFiles(s.home, map[string]string{"copy.cf": string(release), "other.cf": string(other)}); err != nil {
+		t.Fatal(err)
+	}
+
+	push := func(args ...string) (int, string, string) {
+		// Another base each time: of one the brands vanished from it is an edit.
+		if err := os.RemoveAll(filepath.Join(s.shop(), ".one", "prod")); err != nil {
+			t.Fatal(err)
+		}
+		s.set(t, "shop-prod", conf(catalog("1")))
+		return run(t, append([]string{"push", "--allow-prod"}, args...)...)
+	}
+	for _, args := range [][]string{
+		{"--merge", "Справочник.Бренды, Catalog.Бренды"},
+		{"--merge", "Catalog.Бренды", "--cf", filepath.Join(s.home, "copy.cf")},
+	} {
+		code, out, errOut := push(args...)
+		got := s.accept(t, "shop-prod")[brands]
+		if code != ExitOK || !strings.Contains(got, spelled) || strings.Contains(errOut, "Справочник.Бренды, ") {
+			t.Fatalf("push %q = %d, delivered %q\n%s%s", args, code, got, out, errOut)
+		}
+		if code, out, errOut = run(t, "pull"); code != ExitOK || !strings.Contains(out, "отличий нет (кроме записи XML") {
+			t.Errorf("pull after push %q = %d\n%s%s", args, code, out, errOut)
+		}
+	}
+	if code, out, errOut := run(t, "push", "--allow-prod"); code != ExitOK || s.accept(t, "shop-prod")[brands] != catalog("1") {
+		t.Errorf("a full push after = %d\n%s%s", code, out, errOut)
+	}
+
+	s.set(t, "shop-prod", shop(catalog("правка")+spelled))
+	if code, out, _ := run(t, "pull"); code != ExitOK || !strings.Contains(out, "на проде, нет в git (файлов: 1):\n      Catalogs/Бренды (1)") {
+		t.Errorf("pull of an edited object = %d\n%s", code, out)
+	}
+	if code, out, errOut := run(t, "push", "--allow-prod", "--merge", "Справочник.Бренды"); code != ExitRefused {
+		t.Errorf("push over an edit = %d\n%s%s", code, out, errOut)
+	}
+
+	code, out, errOut := push("--merge", "Catalog.Бренды", "--cf", filepath.Join(s.home, "other.cf"))
+	if code != ExitError || !strings.Contains(errOut, "отличаются от git:\n  "+brands) {
+		t.Errorf("push of another .cf = %d\n%s%s", code, out, errOut)
+	}
+	if code, _, errOut := push("--merge", ""); code != ExitUsage || !strings.Contains(errOut, "--merge") {
+		t.Errorf("--merge of nothing = %d\n%s", code, errOut)
+	}
+}
+
+// TestPushMergeRest: what a push of some of the new objects left out goes
+// with the next one, and is no edit of the base until somebody deletes it
+// there.
+func TestPushMergeRest(t *testing.T) {
+	const brands, checks = "Catalogs/Бренды.xml", "Catalogs/Проверки.xml"
+	first := conf(catalog("1"))
+	all := maps.Clone(first)
+	all["Configuration.xml"] = strings.Replace(rootXML, "</Catalog>", "</Catalog><Catalog>Бренды</Catalog><Catalog>Проверки</Catalog>", 1)
+	all[brands], all[checks] = catalog("б"), catalog("п")
+	s := newStand(t)
+	s.commit(t, first)
+	s.commit(t, all)
+	push := func(want int, base string, args ...string) string {
+		t.Helper()
+		code, out, errOut := run(t, append([]string{"push", base, "--allow-prod"}, args...)...)
+		if code != want {
+			t.Errorf("push %s %q = %d\n%s%s", base, args, code, out, errOut)
+		}
+		return errOut
+	}
+	for _, base := range []string{"shop-prod", "shop-test"} {
+		s.set(t, base, first)
+		if errOut := push(ExitOK, base, "--merge", "Catalog.Бренды"); !strings.Contains(errOut, "one не знает; доставка их принесёт: Catalogs/Бренды\n") {
+			t.Errorf("the first push says:\n%s", errOut)
+		}
+		s.accept(t, base)
+		push(ExitOK, base, "--merge", "Catalog.Проверки")
+		there := s.accept(t, base)
+		push(ExitOK, base, "--merge", "Catalog.Товары") // sees them there
+
+		delete(there, brands)
+		there["Configuration.xml"] = strings.Replace(there["Configuration.xml"], "<Catalog>Бренды</Catalog>", "", 1)
+		s.set(t, base, there)
+		push(ExitOK, base, "--merge", "Catalog.Проверки")
+		if errOut := push(ExitRefused, base, "--merge", "Catalog.Бренды"); !strings.Contains(errOut, "Catalogs/Бренды (1) – удалён на базе") {
+			t.Errorf("a push of the deleted object says:\n%s", errOut)
+		}
+		push(ExitRefused, base)
+	}
+
+	code, out, errOut := run(t, "pull")
+	if code != ExitOK || !strings.Contains(out, "удалено на проде, а в git есть (файлов: 1):\n      Catalogs/Бренды (1)") {
+		t.Errorf("pull = %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ = run(t, "status"); code != ExitOK || !strings.Contains(out, "на проде 1, удалено на проде 1 (one pull)") {
+		t.Errorf("status = %d\n%s", code, out)
+	}
+	var r []struct{ Prod, Deleted, Unsure []string }
+	code, out, errOut = run(t, "pull", "--json")
+	if err := json.Unmarshal([]byte(out), &r); err != nil || code != ExitOK || len(r) != 1 ||
+		!slices.Equal(r[0].Deleted, []string{brands}) || len(r[0].Prod) != 2 || len(r[0].Unsure) > 0 {
+		t.Errorf("pull --json = %d, %v, %+v\n%s", code, err, r, errOut)
 	}
 }

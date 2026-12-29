@@ -259,10 +259,21 @@ func noObjects(root string) (bool, error) {
 
 // objectOf is the metadata object of a plan's one, Catalogs/Товары.
 func (p *Project) objectOf(key string) (mdObject, error) {
+	return objectAt(p.Root, key)
+}
+
+// ObjectAt is the full name, Catalog.Товары, of the object a dump in root has
+// as Catalogs/Товары.
+func ObjectAt(root, key string) (string, error) {
+	o, err := objectAt(root, key)
+	return o.Kind + "." + o.Name, err
+}
+
+func objectAt(root, key string) (mdObject, error) {
 	var doc struct {
 		Object struct{ XMLName xml.Name } `xml:",any"`
 	}
-	file := filepath.Join(p.Root, filepath.FromSlash(key)+".xml")
+	file := filepath.Join(root, filepath.FromSlash(key)+".xml")
 	if err := readXML(file, &doc); err != nil {
 		return mdObject{}, err
 	}

@@ -87,3 +87,50 @@ func TestHad(t *testing.T) {
 		}
 	}
 }
+
+// TestMixed: the Configuration.xml of a base that some of the objects of a
+// commit came to is made of the two versions of git; anything else in it is
+// an edit.
+func TestMixed(t *testing.T) {
+	was := []byte(rootConf("1.0.1", "Catalog.Склады", "Catalog.Товары"))
+	now := []byte(rootConf("1.0.2", "Catalog.Бренды", "Catalog.Клиенты", "Catalog.Товары"))
+	for _, tc := range []struct {
+		name, text string
+		mixed      bool
+	}{
+		{"some of the new", rootConf("1.0.1", "Catalog.Склады", "Catalog.Товары", "Catalog.Клиенты"), true},
+		{"the new version of the configuration", rootConf("1.0.2", "Catalog.Склады", "Catalog.Товары"), true},
+		{"a version of its own", rootConf("1.0.3", "Catalog.Склады", "Catalog.Товары"), false},
+		{"an object of its own", rootConf("1.0.1", "Catalog.Склады", "Catalog.Товары", "Catalog.Чужой"), false},
+		{"without what both have", rootConf("1.0.1", "Catalog.Склады", "Catalog.Клиенты"), false},
+		{"without a property", strings.Replace(rootConf("1.0.1", "Catalog.Склады", "Catalog.Товары"), "<Name>Магазин</Name>\n", "", 1), false},
+		{"something outside of the parts", strings.Replace(rootConf("1.0.1", "Catalog.Товары"), "<Configuration>\n", "<Configuration>\n<x/>\n", 1), false},
+	} {
+		if got, err := Mixed([]byte(tc.text), was, now); err != nil || got != tc.mixed {
+			t.Errorf("%s: %v, %v", tc.name, got, err)
+		}
+	}
+}
+
+func TestSameButSpelledOut(t *testing.T) {
+	const std = "<StandardAttributes>\n<xr:StandardAttribute name=\"Code\"/>\n</StandardAttributes>\n"
+	doc := func(inside string) []byte {
+		return []byte("<MetaDataObject>\r\n<Catalog>\n" + inside + "<Name>Товары</Name>\n</Catalog>\n</MetaDataObject>\n")
+	}
+	if SpellsOut(doc("")) || !SpellsOut(doc(std)) {
+		t.Error("SpellsOut")
+	}
+	for _, tc := range []struct {
+		name, a, b string
+		same       bool
+	}{
+		{"new", std, "", true},
+		{"both have them", std, strings.Replace(std, "Code", "Description", 1), true},
+		{"another property", std + "<Comment>x</Comment>\n", "", false},
+		{"tabular sections", "<StandardTabularSections>" + std + "</StandardTabularSections>", "", false},
+	} {
+		if got := SameButSpelledOut(doc(tc.a), doc(tc.b)); got != tc.same {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}

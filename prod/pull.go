@@ -34,10 +34,10 @@ type Report struct {
 	BaseIsHead bool      `json:"base_is_head"` // nothing of ours waits for a release
 
 	Prod      []string `json:"prod"`      // edits of prod that git does not have
-	Old       []Old    `json:"old"`       // prod has an older version from git: our edit is lost there
+	Old       []Old    `json:"old"`       // prod has an older version from git: our edit is lost there or has not come yet
 	Conflicts []string `json:"conflicts"` // edited both here and on prod
 	Ours      []string `json:"ours"`      // ours, not on prod yet
-	Noise     []string `json:"noise"`     // only the order of lines and indentation
+	Noise     []string `json:"noise"`     // the same in other words
 	Diff      string   `json:"diff,omitempty"`
 
 	// Reordered: the configuration lists its objects in another order than
@@ -52,6 +52,17 @@ type Report struct {
 	// configuration that wait for F7. one pull asks the agent; nil: not asked
 	// or not answered.
 	Unaccepted *platform.Comparison `json:"unaccepted,omitempty"`
+
+	// Deleted are the files of Prod and Conflicts that were deleted there.
+	Deleted []string `json:"deleted,omitempty"`
+
+	// Unsure are the files of Ours the base does not have, and whether it had
+	// them once is not known: they are not delivered yet or deleted there
+	// before one looked.
+	Unsure []string `json:"unsure,omitempty"`
+
+	asked bool   // some of Noise the Designer called the same
+	root  []byte // Configuration.xml with the edits of Prod in it, when it is not the base's own
 
 	// Lost are the files of Prod and Conflicts a push would take away for
 	// good; one push tells.
@@ -81,6 +92,13 @@ func Pull(ctx context.Context, j *Job, apply bool) (*Report, error) {
 	p.Say("%s: сверка %s с git (%s)", p.Name, j.subject().Of, j.Src.where())
 	if err := p.Check(); err != nil {
 		return nil, err
+	}
+	if !j.Exact { // before a new snapshot takes the place of the last one
+		was, err := j.recall()
+		if err != nil {
+			return nil, err
+		}
+		j.was = was
 	}
 	st, reused, err := j.snapshot(ctx)
 	if err != nil {
@@ -158,14 +176,9 @@ func (j *Job) snapshot(ctx context.Context) (stamp, bool, error) {
 		p.Say("Конфигурация %s та же, что в прошлой сверке: сверяю по ней", j.subject().Of)
 		return st, true, j.writeStamp(st)
 	}
-	base := j.dir("base")
-	if _, err := j.createBase(ctx, base); err != nil {
+	conn := j.scratch()
+	if err := j.loadBase(ctx, conn, cf, st.SHA1); err != nil {
 		return stamp{}, false, err
-	}
-	conn := p.Conn
-	conn.File, conn.Server, conn.Ref, conn.User, conn.Password = base, "", "", "", ""
-	if _, err := p.Runner.Designer(ctx, conn, "prod-load", "/LoadCfg", cf); err != nil {
-		return stamp{}, false, fmt.Errorf("конфигурация %s не загружена в %s: %w", j.subject().Of, base, err)
 	}
 	dump, _ := project.DumpToFiles(j.Files())
 	if _, err := p.Runner.Designer(ctx, conn, "prod-dump", dump...); err != nil {
@@ -191,111 +204,208 @@ func (j *Job) snapshot(ctx context.Context) (stamp, bool, error) {
 }
 
 // compare classifies how the snapshot differs from the commits. The base is
-// the commit of the last 40 closest to prod: the last one released.
+// the commit of the last 40 closest to prod: the last one released. What
+// differs by its files but may be the same is asked about (words.go).
 func (j *Job) compare(ctx context.Context) (*Report, error) {
-	s := j.snap()
 	data, err := os.ReadFile(j.dir("tree"))
 	if err != nil {
 		return nil, err
 	}
-	tree := strings.TrimSpace(string(data))
-	head, err := s.Run(ctx, "rev-parse", "HEAD")
+	c := &comparing{
+		j: j, s: j.snap(), tree: strings.TrimSpace(string(data)),
+		tried: map[string]bool{}, blobs: map[string]map[string]string{},
+	}
+	if c.known, err = j.readAnswers(); err != nil {
+		return nil, err
+	}
+	if _, err = c.files(ctx, c.tree); err != nil {
+		return nil, err
+	}
+	head, err := c.s.Run(ctx, "rev-parse", "HEAD")
 	if err != nil {
 		return nil, err
 	}
-	head = strings.TrimSpace(head)
-	revs, err := s.Lines(ctx, "rev-list", "-n", "40", "HEAD")
+	c.head = strings.TrimSpace(head)
+	revs, err := c.s.Lines(ctx, "rev-list", "-n", "40", "HEAD")
 	if err != nil {
 		return nil, err
 	}
-	var base string
-	var prodDiff []string
 	for _, rev := range revs {
-		d, err := project.ConfigDiff(ctx, s, rev, tree)
+		d, err := project.ConfigDiff(ctx, c.s, rev, c.tree)
 		if err != nil {
 			return nil, err
 		}
-		if base == "" || len(d) < len(prodDiff) {
-			base, prodDiff = rev, d
-		}
+		c.diffs = append(c.diffs, delta{rev, d})
 		if len(d) == 0 {
 			break
 		}
 	}
-	ours, err := project.ConfigDiff(ctx, s, base, head)
+	if _, err = c.files(ctx, c.head); err != nil {
+		return nil, err
+	}
+	if err := c.remember(ctx); err != nil {
+		return nil, err
+	}
+	r, err := c.report(ctx)
 	if err != nil {
 		return nil, err
 	}
-	blobs := map[string]map[string]string{}
-	for _, rev := range []string{base, head, tree} {
-		if blobs[rev], err = project.LsTree(ctx, s, rev); err != nil {
-			return nil, err
-		}
-	}
-	r := &Report{BaseIsHead: base == head}
-	if r.Base, err = s.Describe(ctx, base); err != nil {
-		return nil, err
-	}
-	if r.Narrowed, err = j.narrowed(ctx, s, blobs[head], blobs[tree]); err != nil {
-		return nil, err
-	}
-	delivered := false // our Configuration.xml is there, in another order
-	if j.AnyOrder {
-		if delivered, err = project.Reordered(ctx, s, blobs[head][rootFile], blobs[tree][rootFile]); err != nil {
-			return nil, err
-		}
-		was, err := project.Reordered(ctx, s, blobs[base][rootFile], blobs[tree][rootFile])
+	for !j.Exact {
+		ask, err := c.unasked(ctx, slices.Concat(r.Prod, r.Conflicts))
 		if err != nil {
 			return nil, err
 		}
-		r.Reordered = delivered || was
-	}
-	for _, path := range prodDiff {
-		if path == rootFile && r.Reordered || slices.Contains(r.Narrowed, path) {
-			continue
+		if len(ask) == 0 {
+			break
 		}
-		if !slices.Contains(ours, path) {
-			if project.Noise(ctx, s, path, blobs[base][path], blobs[tree][path]) {
-				r.Noise = append(r.Noise, path)
-				continue
-			}
-			old, err := project.OlderVersion(ctx, s, path, blobs[tree][path])
-			if err != nil {
-				return nil, err
-			}
-			if old != "" {
-				r.Old = append(r.Old, Old{Path: path, Commit: old})
-			} else {
-				r.Prod = append(r.Prod, path)
-			}
-			continue
+		if err := c.ask(ctx, ask); err != nil {
+			return nil, err
 		}
-		// Edited by us after the base; prod has another version than ours.
-		if blobs[tree][path] != blobs[head][path] {
-			r.Conflicts = append(r.Conflicts, path)
+		if r, err = c.report(ctx); err != nil {
+			return nil, err
 		}
 	}
-	for _, path := range ours {
-		if blobs[tree][path] != blobs[head][path] && !slices.Contains(r.Conflicts, path) &&
-			!slices.Contains(r.Narrowed, path) && (path != rootFile || !delivered) {
-			r.Ours = append(r.Ours, path)
-		}
-	}
-	r.Ours = append(r.Ours, r.Narrowed...)
-	if len(r.Prod)+len(r.Conflicts)+len(r.Old) > 0 {
-		paths := slices.Concat(r.Prod, r.Conflicts, r.OldPaths())
-		diff, err := s.Bytes(ctx, append([]string{"diff", "--no-renames", base, tree, "--"}, paths...)...)
+	if len(r.Prod)+len(r.Conflicts)+len(r.Old) > 0 && !j.P.Preview {
+		diff, err := c.diff(ctx, r)
 		if err != nil {
 			return nil, err
 		}
-		if !j.P.Preview {
-			r.Diff = j.patch()
-			if err := fileflow.ReplaceBytes(r.Diff, diff, 0o644); err != nil {
-				return nil, err
-			}
+		r.Diff = j.patch()
+		if err := fileflow.ReplaceBytes(r.Diff, diff, 0o644); err != nil {
+			return nil, err
 		}
 	}
 	return r, nil
+}
+
+// diff is the patch of the edits of the base: from HEAD, and of what we
+// changed too from the closest commit.
+func (c *comparing) diff(ctx context.Context, r *Report) ([]byte, error) {
+	tree := c.tree
+	if r.root != nil {
+		var err error
+		if tree, err = c.withRoot(ctx, r.root); err != nil {
+			return nil, err
+		}
+	}
+	conflicts := slices.DeleteFunc(slices.Clone(r.Conflicts), func(path string) bool {
+		return slices.Contains(r.Deleted, path)
+	})
+	edits := slices.DeleteFunc(slices.Concat(r.Prod, r.OldPaths(), r.Deleted), func(path string) bool {
+		return slices.Contains(conflicts, path)
+	})
+	slices.Sort(edits)
+	var patch []byte
+	for _, part := range []delta{{c.head, slices.Compact(edits)}, {c.base, conflicts}} {
+		if len(part.paths) == 0 {
+			continue
+		}
+		diff, err := c.s.Bytes(ctx, append([]string{"diff", "--no-renames", part.rev, tree, "--"}, part.paths...)...)
+		if err != nil {
+			return nil, err
+		}
+		patch = append(patch, diff...)
+	}
+	return patch, nil
+}
+
+// withRoot is the tree of the snapshot with this Configuration.xml.
+func (c *comparing) withRoot(ctx context.Context, text []byte) (string, error) {
+	j := c.j
+	file, index := j.dir("root.xml"), j.dir("root.index")
+	defer os.Remove(file)  //nolint:errcheck // a scratch file
+	defer os.Remove(index) //nolint:errcheck // a scratch file
+	if err := os.WriteFile(file, text, 0o644); err != nil {
+		return "", err
+	}
+	s := j.P.Repo().Snapshot(j.dir("files"), index, j.dir("objects"))
+	blob, err := s.Run(ctx, "hash-object", "-w", "--no-filters", file)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.Run(ctx, "read-tree", c.tree); err != nil {
+		return "", err
+	}
+	if _, err := s.Run(ctx, "update-index", "--cacheinfo", "100644,"+strings.TrimSpace(blob)+","+rootFile); err != nil {
+		return "", err
+	}
+	tree, err := s.Run(ctx, "write-tree")
+	return strings.TrimSpace(tree), err
+}
+
+// report sorts what differs, by the answers there are.
+func (c *comparing) report(ctx context.Context) (*Report, error) {
+	if err := c.pick(ctx); err != nil {
+		return nil, err
+	}
+	j, s := c.j, c.s
+	head, tree := c.blobs[c.head], c.blobs[c.tree]
+	r := &Report{BaseIsHead: c.base == c.head}
+	var err error
+	if r.Base, err = s.Describe(ctx, c.base); err != nil {
+		return nil, err
+	}
+	if r.Narrowed, err = j.narrowed(ctx, s, head, tree); err != nil {
+		return nil, err
+	}
+	delivered := map[string]bool{} // what of ours is there, in other words
+	for _, path := range c.prodDiff {
+		if path == rootFile || c.absent(path) || slices.Contains(r.Narrowed, path) {
+			continue
+		}
+		mine := slices.Contains(c.ours, path)
+		if mine && tree[path] == head[path] {
+			continue // delivered
+		}
+		if c.is(ctx, path, c.head) {
+			delivered[path] = true
+			r.Noise = append(r.Noise, path)
+			r.asked = r.asked || c.known[pair(tree[path], head[path], path)]
+			continue
+		}
+		if mine {
+			// Edited by us after the base; prod has another version than ours.
+			if !c.is(ctx, path, c.base) {
+				r.Conflicts = append(r.Conflicts, path)
+			}
+			continue
+		}
+		if err := c.edited(ctx, r, path); err != nil {
+			return nil, err
+		}
+	}
+	for _, path := range c.ours {
+		if path != rootFile && !c.absent(path) && tree[path] != head[path] && !delivered[path] &&
+			!slices.Contains(r.Conflicts, path) && !slices.Contains(r.Narrowed, path) {
+			r.Ours = append(r.Ours, path)
+		}
+	}
+	if err := c.missing(ctx, r); err != nil {
+		return nil, err
+	}
+	if err := c.root(ctx, r); err != nil {
+		return nil, err
+	}
+	r.Ours = append(r.Ours, r.Narrowed...)
+	return r, nil
+}
+
+// edited puts a file of the base we have not changed since the closest commit
+// to the edits, or to the versions git had before.
+func (c *comparing) edited(ctx context.Context, r *Report, path string) error {
+	blob := c.blobs[c.tree][path]
+	for _, b := range append(c.known.versions(blob, path), blob) {
+		old, err := project.OlderVersion(ctx, c.s, path, b)
+		if err != nil {
+			return err
+		}
+		if old != "" {
+			r.Old = append(r.Old, Old{Path: path, Commit: old})
+			return nil
+		}
+	}
+	r.Prod = append(r.Prod, path)
+	return nil
 }
 
 // narrowed are the files of the roles that differ from HEAD because one push
@@ -345,16 +455,18 @@ func (j *Job) narrowed(ctx context.Context, s *git.Repo, head, tree map[string]s
 // Unknown are those of the paths, files the base differs in from git, whose
 // version there git never had: what a .cf loaded over it would take away for
 // good. An older version from git is no loss, whatever was changed here
-// since, nor is one written in other words. A file the base does not have is
-// unknown: it was deleted there, or never delivered, and git cannot tell.
+// since, nor is one written in other words. Of the files the base does not
+// have only those deleted there are asked about, and git cannot bring that
+// back.
 func (j *Job) Unknown(ctx context.Context, paths []string) ([]string, error) {
 	data, err := os.ReadFile(j.dir("tree"))
 	if err != nil {
 		return nil, err
 	}
 	s := j.snap()
-	blobs, err := project.LsTree(ctx, s, strings.TrimSpace(string(data)))
-	if err != nil {
+	blobs, errB := project.LsTree(ctx, s, strings.TrimSpace(string(data)))
+	known, errK := j.readAnswers()
+	if err := errors.Join(errB, errK); err != nil {
 		return nil, err
 	}
 	var unknown []string
@@ -363,11 +475,23 @@ func (j *Job) Unknown(ctx context.Context, paths []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !had {
+		if !had && len(known.versions(blobs[path], path)) == 0 {
 			unknown = append(unknown, path)
 		}
 	}
 	return unknown, nil
+}
+
+// Edited are the edits of Prod but the files deleted there, and those.
+func (r *Report) Edited() (edited, deleted []string) {
+	for _, path := range r.Prod {
+		if slices.Contains(r.Deleted, path) {
+			deleted = append(deleted, path)
+		} else {
+			edited = append(edited, path)
+		}
+	}
+	return edited, deleted
 }
 
 // OldPaths are the paths of r.Old.
@@ -411,7 +535,8 @@ func LastReport(root string) (*Report, error) {
 
 // apply carries prod's edits into the working tree and X-one, without a
 // commit. With nothing of ours unreleased and nothing lost, the prod .cf is
-// loaded into X-one and dumped into the project: an exact copy of prod.
+// loaded into X-one and dumped into the project: an exact copy of prod. Not
+// when it has objects in the words of a merge: they would come as changes.
 // Otherwise the prod files (but the old versions) are put over the working
 // tree and deployed.
 func (j *Job) apply(ctx context.Context, r *Report) error {
@@ -432,7 +557,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 		return config.Refused("--apply: есть незакоммиченные изменения – закоммитьте или уберите их:\n    %s",
 			strings.Join(dirty, "\n    "))
 	}
-	if len(r.Ours) == 0 && len(r.Old) == 0 {
+	if len(r.Ours) == 0 && len(r.Old) == 0 && !r.asked {
 		p.Say("Невыпущенного у нас нет: загружаю .cf прода в %s", p.Base.Name)
 		if err := p.LoadCfg(ctx, j.CF(), true); err != nil {
 			return err
@@ -445,27 +570,16 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 			len(r.Prod), len(r.Old))
 		if p.Preview {
 			for _, path := range r.Prod {
+				if slices.Contains(r.Deleted, path) {
+					path += " – удалить"
+				}
 				p.Line("    %s", path)
 			}
 			p.Say("Затем загрузка этих объектов в %s, как в one deploy, и обновление конфигурации БД", p.Base.Name)
 			return nil
 		}
-		for _, path := range r.Prod {
-			dst := filepath.Join(p.Root, filepath.FromSlash(path))
-			src := filepath.Join(j.Files(), filepath.FromSlash(path))
-			if _, err := os.Stat(src); os.IsNotExist(err) {
-				if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-					return err
-				}
-				continue
-			}
-			data, err := os.ReadFile(src)
-			if err != nil {
-				return err
-			}
-			if err := fileflow.ReplaceBytes(dst, data, 0o644); err != nil {
-				return err
-			}
+		if err := j.put(r); err != nil {
+			return err
 		}
 		// Old prod bases carry hundreds of old module check errors: the check
 		// would stop before the database update (run one cfg check yourself).
@@ -475,6 +589,31 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 	}
 	if !p.Preview {
 		p.Say("Правки прода в рабочем дереве и в %s: проверьте git diff и закоммитьте", p.Base.Name)
+	}
+	return nil
+}
+
+// put lays the edits of prod over the working tree and takes away what was
+// deleted there.
+func (j *Job) put(r *Report) error {
+	for _, path := range r.Prod {
+		dst := filepath.Join(j.P.Root, filepath.FromSlash(path))
+		if slices.Contains(r.Deleted, path) {
+			if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			continue
+		}
+		text := r.root
+		if path != rootFile || text == nil {
+			var err error
+			if text, err = os.ReadFile(filepath.Join(j.Files(), filepath.FromSlash(path))); err != nil {
+				return err
+			}
+		}
+		if err := fileflow.ReplaceBytes(dst, text, 0o644); err != nil {
+			return err
+		}
 	}
 	return nil
 }

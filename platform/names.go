@@ -4,7 +4,10 @@
 
 package platform
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // kindNames are the kinds of objects a configuration is made of: as its XML
 // dump and the settings of a merge name them, and as the reports and the logs
@@ -57,6 +60,18 @@ var kindNames = []struct{ name, ru string }{
 	{"WebSocketClient", "WebSocketКлиент"},
 	{"WSReference", "WSСсылка"},
 	{"XDTOPackage", "ПакетXDTO"},
+}
+
+// ObjectNames are the objects of list, as people write them, by the names of
+// ObjectName, each once.
+func ObjectNames(list []string) []string {
+	var names []string
+	for _, n := range list {
+		if n = ObjectName(strings.TrimSpace(n)); n != "" && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	return names
 }
 
 // ObjectName is the full name of an object with its kind as a dump has it,

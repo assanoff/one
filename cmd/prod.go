@@ -248,14 +248,25 @@ func newPullCmd(a *app) *cobra.Command {
 выпущенный), и отличия делятся на:
 
   на проде, нет в git        правка прода;
+  удалено на проде           прошлая сверка файл там видела, git его не удалял:
+                             тоже правка прода;
   старая версия              файл прода равен прежней версии из git: наша
-                             правка на проде пропала, .cf надо выпустить заново;
+                             правка на проде пропала или ещё не доставлена;
   конфликт                   правили и у нас, и на проде;
-  у нас, ещё не на проде     коммиты после выпущенного;
+  у нас, ещё нет на проде    коммиты после выпущенного и то из них, что
+                             one push --merge не доставлял;
   запись XML                 отступы, пустые теги и порядок там, где платформа
                              ставит его сама (права роли, типы, события), –
                              это не правка; порядок реквизитов, значений
                              перечисления, элементов формы – правка.
+
+Новый объект, доставленный через one push --merge, база хранит в другой записи:
+стандартные реквизиты расписаны. То ли это самое, что в git, one проверяет
+Конфигуратором в .one\prod\base и запоминает ответ. Нет ответа – это правка.
+
+Что было на проде в прошлую сверку, one помнит: .one\prod\absent-files.txt. Не
+было прошлой сверки – чего нет на проде, считается недоставленным, а в отчёте
+помечено, что one этого не знает.
 
 Патч правок прода – .one\prod\prod.diff. Если .cf не менялся с прошлой
 сверки, сверка идёт по прошлой выгрузке.
@@ -268,6 +279,7 @@ func newPullCmd(a *app) *cobra.Command {
 
 --apply переносит правки прода в рабочее дерево и в X-one, без коммита:
 его делаете вы после git diff. Только при чистом дереве и без конфликтов.
+Удалённое на проде удаляется и у нас, недоставленное остаётся.
 Без проектов – проект текущего каталога.`,
 		Example: `  one pull                    сверить текущий проект с продом
   one pull --all --json       все проекты, отчёт в JSON
@@ -398,7 +410,7 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 			r.Project, s.Name, r.CF, r.CFDate, r.Base, s.In)
 	}
 	if r.Reordered {
-		_, _ = fmt.Fprintf(w, "    порядок объектов %s не как в git: состав тот же, это не правка\n", s.In)
+		_, _ = fmt.Fprintf(w, "    порядок объектов %s не как в git, это не правка\n", s.In)
 	}
 	if r.Same() {
 		if len(r.Noise) > 0 {
@@ -408,17 +420,24 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 		}
 		return
 	}
-	printObjects(w, s.In+", нет в git", r.Prod)
+	edited, deleted := r.Edited()
+	printObjects(w, s.In+", нет в git", edited)
+	printObjects(w, "удалено "+s.In+", а в git есть", deleted)
 	if len(r.Old) > 0 {
-		_, _ = fmt.Fprintf(w, "    %s СТАРАЯ версия – наша правка там пропала (файлов: %d):\n", s.In, len(r.Old))
+		_, _ = fmt.Fprintf(w, "    %s СТАРАЯ версия – наша правка там пропала или ещё не доставлена (файлов: %d):\n",
+			s.In, len(r.Old))
 		for _, o := range r.Old {
 			_, _ = fmt.Fprintf(w, "      %s – как в %s\n", o.Path, o.Commit)
 		}
 	}
 	printObjects(w, "конфликт: правили и у нас, и "+s.In, r.Conflicts)
+	printObjects(w, "из них удалено "+s.In, slices.DeleteFunc(slices.Clone(r.Deleted), func(f string) bool {
+		return !slices.Contains(r.Conflicts, f)
+	}))
 	printObjects(w, "у нас, ещё нет "+s.In, r.Ours)
+	printObjects(w, "из них ещё не доставлены или удалены "+s.In+", one не знает", r.Unsure)
 	printObjects(w, "из них роли без части прав (--drop-rights), доставьте их снова", r.Narrowed)
-	printObjects(w, "только запись XML: отступы, пустые теги, порядок прав и типов", r.Noise)
+	printObjects(w, "только запись XML, это не правка", r.Noise)
 	if r.Diff != "" {
 		_, _ = fmt.Fprintf(w, "    патч отличий %s от git: %s\n", s.Of, r.Diff)
 	}
@@ -434,14 +453,19 @@ func printObjects(w io.Writer, title string, files []string) {
 	for _, f := range files {
 		counts[objectOf(f)]++
 	}
-	objs := make([]string, 0, len(counts))
-	for o := range counts {
-		objs = append(objs, o)
-	}
-	slices.Sort(objs)
-	for _, o := range objs {
+	for _, o := range objectsOf(files) {
 		_, _ = fmt.Fprintf(w, "      %s (%d)\n", o, counts[o])
 	}
+}
+
+// objectsOf are the objects the files belong to.
+func objectsOf(files []string) []string {
+	objects := make([]string, len(files))
+	for i, f := range files {
+		objects[i] = objectOf(f)
+	}
+	slices.Sort(objects)
+	return slices.Compact(objects)
 }
 
 // objectOf is the metadata object a file of a dump belongs to: Catalogs/X;

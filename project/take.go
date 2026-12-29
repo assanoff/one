@@ -424,7 +424,7 @@ func (t *take) verifyFiles(ctx context.Context) ([]string, error) {
 		switch {
 		case f == "Configuration.xml":
 			a, b = t.withoutTaken(a), t.withoutTaken(b)
-			if reordered = !sameXML(a, b); reordered && !onlyOrder(a, b) {
+			if reordered = !sameXML(a, b); reordered && !OnlyOrder(a, b) {
 				bad = append(bad, f)
 			}
 		case strings.HasPrefix(f, "Roles/"):

@@ -356,6 +356,7 @@ func parsePush(s *Server, req OpRequest) (any, error) {
 	if p.objects, err = a.strs("objects"); err != nil {
 		return nil, err
 	}
+	p.objects = platform.ObjectNames(p.objects)
 	switch p.mode {
 	case "", "load":
 		p.mode = "load"

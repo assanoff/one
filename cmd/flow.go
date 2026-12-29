@@ -162,7 +162,7 @@ func (a *app) verifyRelease(ctx context.Context, c *cobra.Command, p *project.Pr
 ) {
 	j := &prod.Job{
 		Src: prod.Source{Path: cf}, P: p,
-		Dir: filepath.Join(p.Root, ".one", "release"), Of: prod.Release,
+		Dir: filepath.Join(p.Root, ".one", "release"), Of: prod.Release, Exact: true,
 	}
 	r, err := prod.Pull(ctx, j, false)
 	if err != nil {

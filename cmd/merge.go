@@ -76,22 +76,15 @@ Catalog.Товары или Справочник.Товары; список да
 // objectNames are the objects to take, each once, by the names one gives
 // them: whole objects of the configuration, in either language.
 func objectNames(c *cobra.Command, list []string) ([]string, error) {
-	var names []string
-	for _, n := range list {
-		n = strings.TrimSpace(n)
-		if n == "" {
-			continue
-		}
+	names := platform.ObjectNames(list)
+	for _, n := range names {
 		kind, name, _ := strings.Cut(n, ".")
 		if kind == "" || name == "" {
 			return nil, wrongCall(c, "--take %s: нужно полное имя объекта, например Catalog.Товары", n)
 		}
 		if strings.Contains(name, ".") {
 			return nil, wrongCall(c, "--take %s: объект берётся целиком, например %s", n,
-				platform.ObjectName(kind+"."+name[:strings.Index(name, ".")]))
-		}
-		if n = platform.ObjectName(n); !slices.Contains(names, n) {
-			names = append(names, n)
+				kind+"."+name[:strings.Index(name, ".")])
 		}
 	}
 	if len(names) == 0 {

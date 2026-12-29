@@ -109,6 +109,15 @@ type Job struct {
 	// release and a base just loaded whole have the order of git.
 	AnyOrder bool
 
+	// Exact takes what the base has in other words than git for a difference:
+	// a release has the files of git.
+	Exact bool
+
+	// Delivered are the objects, Catalogs/Товары, a push has just brought
+	// there, all of them when there are none; FromHead, from a release of HEAD.
+	Delivered []string
+	FromHead  bool
+
 	// Lost are the rights a push just left out of the roles it delivered.
 	Lost []project.LostRight
 
@@ -116,6 +125,8 @@ type Job struct {
 	// are: a check after a push looks at the main configuration, and one
 	// status shows what the database works by.
 	NoReport bool
+
+	was *memory // of the base before this comparison
 }
 
 // Subject names what a .cf compared with git is of, in the forms the

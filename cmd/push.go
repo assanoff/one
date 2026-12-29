@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -43,7 +44,8 @@ func newPushCmd(a *app) *cobra.Command {
 Сначала one сверяет базу с git, как one pull: конфигурацию базы данных, свежую, с
 её агента. Есть на базе правки, которых нет в git, – отказ (код 5), база не
 тронута: доставка их затёрла бы. С --merge мешают только правки в доставляемых
-объектах. Старая версия из git на базе доставке не мешает: терять там нечего.
+объектах. Старая версия из git на базе доставке не мешает: терять там нечего. Не
+мешает и объект, которого на базе ещё не было; удалённый там – правка базы.
 
 Новая конфигурация приходит в основную конфигурацию базы, а база данных работает
 по прежней, пока человек не примет новую: Конфигуратор, F7. Агент сам её не
@@ -62,7 +64,8 @@ func newPushCmd(a *app) *cobra.Command {
   6. выгружает основную конфигурацию в <база>-<время>-after-push.cf.
 
 Потом one сверяет этот .cf с git: с --merge – только доставленные объекты.
-Отличия – код 1. Передумали до F7 – one cfg rollback.
+Отличия – код 1, и с --cf тоже: сверка всегда с git. Новый объект база хранит в
+другой записи, чем git, – это не отличие. Передумали до F7 – one cfg rollback.
 
 Роль из --merge даёт права на объект или реквизит, которых в базе нет, – отказ
 со списком: в базу эти права не войдут. Назовите в --merge и эти объекты или
@@ -83,6 +86,9 @@ func newPushCmd(a *app) *cobra.Command {
 					return wrongCall(c, "база названа дважды: %s и -b %s", names[0], base)
 				}
 				base = names[0]
+			}
+			if merge = platform.ObjectNames(merge); len(merge) == 0 && c.Flags().Changed("merge") {
+				return wrongCall(c, "--merge без объектов: нужны полные имена, Catalog.Товары")
 			}
 			for _, o := range merge {
 				if _, err := objectDir(o); err != nil {
@@ -125,18 +131,22 @@ func newPushCmd(a *app) *cobra.Command {
 			if commit, err = git.Open(cp.Dir).Short(ctx, commit); err != nil {
 				return err
 			}
-			tag := commit
+			tag, ofHead := commit, true
 			if cf == "" {
 				if cf, err = a.releaseOf(cp, commit); err != nil {
 					return err
 				}
 			} else {
-				tag = "file"
+				tag, ofHead = "file", a.isRelease(cp, commit, cf)
 			}
 			if cf, err = filepath.Abs(cf); err != nil {
 				return err
 			}
-			before, err := a.beforePush(c, cp, b, cl, cf, merge, overwrite)
+			foreign := ""
+			if !ofHead {
+				foreign = cf
+			}
+			before, err := a.beforePush(c, cp, b, cl, foreign, merge, overwrite)
 			if err != nil {
 				if a.json && before != nil {
 					return errors.Join(printJSON(c, map[string]any{"before": before}), err)
@@ -190,7 +200,7 @@ func newPushCmd(a *app) *cobra.Command {
 			if err := cl.Download(ctx, res.CF, after); err != nil {
 				return err
 			}
-			d := pushed{after: after, cf: cf, ofHead: tag == commit, lost: res.LostRights}
+			d := pushed{after: after, ofHead: ofHead, lost: res.LostRights}
 			r, err := a.pushCheck(c, cp, b, d, merge)
 			if a.json {
 				return errors.Join(printJSON(c, map[string]any{
@@ -208,7 +218,7 @@ func newPushCmd(a *app) *cobra.Command {
 	f := c.Flags()
 	a.baseFlagAs(c, &base, viaAgent, "база вместо X-prod проекта, то же, что аргумент")
 	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
-	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары); иначе – загрузка целиком")
+	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары или Справочник.Товары); иначе – загрузка целиком")
 	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы: не попавшие в git и не принятые (F7)")
 	f.BoolVar(&dropRights, "drop-rights", false, "с --merge: доставить роли без прав на то, чего в базе нет")
 	f.BoolVar(&allowProd, "allow-prod", false, "доставить на рабочую базу (role: prod)")
@@ -233,28 +243,54 @@ func (a *app) sayPending(c *cobra.Command, b *config.Base, pending *platform.Com
 // <project>-<date>-<time>-<commit>.cf where release puts it, ONE_CF_PATH of
 // the project's .env when that is a folder, else the artifacts folder.
 func (a *app) releaseOf(cp *config.Project, commit string) (string, error) {
-	dir := a.cfg.Artifacts
+	dir, found, err := a.releases(cp, commit)
+	if err != nil {
+		return "", err
+	}
+	if len(found) == 0 {
+		return "", config.Refused("нет .cf из HEAD (%s) в %s: выпустите его – one release, или укажите --cf",
+			commit, dir)
+	}
+	return found[len(found)-1], nil
+}
+
+// isRelease reports whether the file is a release of the commit or its copy.
+func (a *app) isRelease(cp *config.Project, commit, cf string) bool {
+	st, err := os.Stat(cf)
+	if err != nil {
+		return false
+	}
+	_, found, _ := a.releases(cp, commit) // without a folder of releases it is none
+	return slices.ContainsFunc(found, func(p string) bool {
+		released, err := os.Stat(p)
+		if err != nil || released.Size() != st.Size() {
+			return false
+		}
+		one, errOne := os.ReadFile(cf)
+		two, errTwo := os.ReadFile(p)
+		return errOne == nil && errTwo == nil && bytes.Equal(one, two)
+	})
+}
+
+// releases are all of them, the oldest first, and the folder they are in.
+func (a *app) releases(cp *config.Project, commit string) (dir string, found []string, err error) {
+	dir = a.cfg.Artifacts
 	if v := cp.Env("ONE_CF_PATH"); v != "" && project.ReleaseFile(v, "", "", time.Time{}) != v {
 		dir = v
 	}
 	if dir == "" {
 		_, err := a.cfg.Need("artifacts", "--cf <файл>", "ONE_CF_PATH в .env проекта")
-		return "", err
+		return "", nil, err
 	}
 	re := regexp.MustCompile(`^` + regexp.QuoteMeta(cp.Name) + `-\d{8}-\d{6}-` + regexp.QuoteMeta(commit) + `\.cf$`)
-	found, err := filepath.Glob(filepath.Join(dir, cp.Name+"-*-"+commit+".cf"))
-	if err != nil {
-		return "", err
+	if found, err = filepath.Glob(filepath.Join(dir, cp.Name+"-*-"+commit+".cf")); err != nil {
+		return "", nil, err
 	}
 	found = slices.DeleteFunc(found, func(p string) bool {
 		return !re.MatchString(filepath.Base(p))
 	})
-	if len(found) == 0 {
-		return "", config.Refused("нет .cf из HEAD (%s) в %s: выпустите его – one release, или укажите --cf",
-			commit, dir)
-	}
 	slices.Sort(found)
-	return found[len(found)-1], nil
+	return dir, found, nil
 }
 
 // objectDir is where an object lies in a dump: Catalog.Товары →
@@ -285,11 +321,11 @@ func snapshotOf(cp *config.Project, b *config.Base) (string, prod.Subject) {
 // pull does, and refuses the push when it would take away what git does not
 // have: edits made in the Designer and accepted there. An older version from
 // git is no loss. With merge only the objects delivered count: the others
-// stay as they are. What is edited by the files but the same as in cf to the
-// Designer (differing) is no edit. With overwrite the push goes on, and what
-// it takes away is said, -q or not.
+// stay as they are. An edit that foreign, a .cf not released from HEAD, has
+// too is not lost. With overwrite the push goes on, and what it takes away is
+// said, -q or not.
 func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, cl *agent.Client,
-	cf string, merge []string, overwrite bool,
+	foreign string, merge []string, overwrite bool,
 ) (*prod.Report, error) {
 	if a.preview {
 		what := "отказ"
@@ -315,10 +351,11 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 		return nil, failed(err)
 	}
 	if r.Reordered {
-		say(a, c, "порядок объектов %s не как в git: состав тот же, это не правка", subject.In)
+		say(a, c, "порядок объектов %s не как в git, это не правка", subject.In)
 	}
-	edits := slices.Concat(r.Prod, r.Conflicts)
+	edits, unsure := slices.Concat(r.Prod, r.Conflicts), r.Unsure
 	if len(merge) > 0 {
+		unsure = delivered(unsure, merge)
 		all := len(edits)
 		edits = delivered(edits, merge)
 		if n := all - len(edits); n > 0 {
@@ -328,8 +365,14 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 	if edits, err = j.Unknown(c.Context(), edits); err != nil {
 		return nil, failed(err)
 	}
-	if edits, err = a.lostTo(c, j.CF(), cf, edits); err != nil {
-		return nil, failed(err)
+	if foreign != "" {
+		if edits, err = a.lostTo(c, j.CF(), foreign, edits); err != nil {
+			return nil, failed(err)
+		}
+	}
+	if len(unsure) > 0 {
+		say(a, c, "ещё не доставлены или удалены %s, one не знает; доставка их принесёт: %s",
+			subject.In, strings.Join(objectsOf(unsure), ", "))
 	}
 	if r.Lost = edits; len(edits) == 0 {
 		say(a, c, "затирать нечего: всё, что заменит доставка, есть в git")
@@ -354,12 +397,21 @@ func toGit(r *prod.Report, files string, isProd bool) string {
 	case isProd:
 		return "one pull --apply"
 	}
-	return "взять эти файлы из " + files + " в проект, one deploy"
+	how := "взять эти файлы из " + files + " в проект"
+	if slices.ContainsFunc(r.Deleted, func(f string) bool {
+		return slices.Contains(r.Lost, f)
+	}) {
+		how += ", удалённые там удалить"
+	}
+	return how + ", one deploy"
 }
 
 // lostLines are the objects of r.Lost, a line each, with what a person must
 // know to decide; files is the snapshot of the base.
 func lostLines(r *prod.Report, files string) []string {
+	exists := func(f string) bool {
+		return fileflow.Exists(filepath.Join(files, filepath.FromSlash(f)))
+	}
 	type object struct{ n, gone, ours int }
 	objects := map[string]*object{}
 	for _, f := range r.Lost {
@@ -370,7 +422,7 @@ func lostLines(r *prod.Report, files string) []string {
 			objects[name] = o
 		}
 		o.n++
-		if !fileflow.Exists(filepath.Join(files, filepath.FromSlash(f))) {
+		if !exists(f) {
 			o.gone++
 		}
 		if slices.Contains(r.Conflicts, f) {
@@ -382,9 +434,12 @@ func lostLines(r *prod.Report, files string) []string {
 		o := objects[name]
 		l := fmt.Sprintf("  %s (%d)", name, o.n)
 		switch {
-		case o.gone == o.n:
-			l += " – на базе нет: удалён там или ещё не доставлен, git не знает"
-		case o.ours > 0:
+		case o.gone == o.n && !exists(name+".xml"):
+			l += " – удалён на базе"
+		case o.gone > 0:
+			l += fmt.Sprintf(" – на базе удалено файлов: %d", o.gone)
+		}
+		if o.ours > 0 {
 			l += " – правили и у нас"
 		}
 		lines = append(lines, l)
@@ -393,43 +448,45 @@ func lostLines(r *prod.Report, files string) []string {
 }
 
 // lostTo are the files whose objects the Designer finds different in the
-// base's .cf and in the one to deliver; the others are the same in other
-// words. The files of the configuration itself are of no object: they stay.
+// base's .cf and in the one to deliver: what is the same there stays. The
+// files of the configuration itself are of no object: they count. So do the
+// roles, which the Designer calls equal when one has lost rights.
 func (a *app) lostTo(c *cobra.Command, base, cf string, files []string) ([]string, error) {
-	var objects, lost, same []string
-	for _, f := range files {
-		if o := metaName(f); o != "" && !slices.Contains(objects, o) {
-			objects = append(objects, o)
-		}
+	object := func(file string) string {
+		return strings.Replace(objectOf(file), "/", ".", 1)
 	}
-	if len(objects) == 0 {
+	counts := func(file string) bool {
+		return !strings.Contains(file, "/") || strings.HasPrefix(file, "Ext/") || strings.HasPrefix(file, "Roles/")
+	}
+	if !slices.ContainsFunc(files, func(f string) bool { return !counts(f) }) {
 		return files, nil
 	}
-	differ, err := a.differing(c, base, cf, objects)
+	r, dir, err := a.epfRunner(c)
 	if err != nil {
 		return nil, err
 	}
+	conn, unlock, err := platform.Scratch(c.Context(), r, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	res, err := r.Compare(c.Context(), conn, "push-verify", base, cf, false)
+	if err != nil {
+		return nil, err
+	}
+	var lost, same []string
 	for _, f := range files {
-		switch o := metaName(f); {
-		case o == "" || slices.Contains(differ, o):
+		switch {
+		case counts(f) || res.Has(object(f)):
 			lost = append(lost, f)
 		case !slices.Contains(same, objectOf(f)):
 			same = append(same, objectOf(f))
 		}
 	}
 	if len(same) > 0 {
-		say(a, c, "записаны другими словами, для Конфигуратора они равны доставляемому .cf: %s", strings.Join(same, ", "))
+		say(a, c, "для Конфигуратора они в базе такие же, как в доставляемом .cf: %s", strings.Join(same, ", "))
 	}
 	return lost, nil
-}
-
-// metaName is the object a file belongs to as differing takes it,
-// Catalogs.Товары; "" for the files of the configuration itself.
-func metaName(file string) string {
-	if !strings.Contains(file, "/") || strings.HasPrefix(file, "Ext/") {
-		return ""
-	}
-	return strings.Replace(objectOf(file), "/", ".", 1)
 }
 
 // delivered are the files of the objects --merge names.
@@ -444,13 +501,12 @@ func delivered(files, merge []string) []string {
 	})
 }
 
-// pushed is what a push delivered: the .cf, whether it is the one released
-// from HEAD, the rights the roles came without, told to, and the .cf of the
-// base after.
+// pushed is what a push delivered: the .cf of the base after, whether what
+// came is a release of HEAD, the rights the roles came without, told to.
 type pushed struct {
-	cf, after string
-	ofHead    bool
-	lost      []project.LostRight
+	after  string
+	ofHead bool
+	lost   []project.LostRight
 }
 
 // pushCheck compares the main configuration of the base after a push with
@@ -465,6 +521,11 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 	}
 	j.Dir, _ = snapshotOf(cp, b)
 	j.Of, j.NoReport, j.AnyOrder, j.Lost = subject, true, len(merge) > 0, d.lost
+	j.FromHead = d.ofHead
+	for _, o := range merge {
+		dir, _ := objectDir(o)
+		j.Delivered = append(j.Delivered, dir)
+	}
 	r, err := prod.Pull(c.Context(), j, false)
 	if err != nil {
 		return nil, fmt.Errorf("доставлено, но сверка с git не сделана (.cf базы – %s): %w", cf, err)
@@ -482,21 +543,8 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 	bad := slices.DeleteFunc(slices.Concat(r.Prod, r.Conflicts, r.Ours, r.OldPaths()), func(f string) bool {
 		return slices.Contains(r.Narrowed, f)
 	})
-	bad = delivered(bad, merge)
-	if len(bad) > 0 {
-		list := strings.Join(bad, "\n  ")
-		differ, err := a.differing(c, d.after, d.cf, merge)
-		switch {
-		case err != nil:
-			return r, fmt.Errorf("файлы доставленных объектов отличаются от git:\n  %s\n"+
-				"а сравнить .cf Конфигуратором не вышло: %w", list, err)
-		case len(differ) > 0:
-			return r, fmt.Errorf("доставленные объекты отличаются от git: %s\n  %s", strings.Join(differ, ", "), list)
-		case !d.ofHead:
-			return r, fmt.Errorf("доставленные объекты равны %s, но отличаются от git:\n  %s", filepath.Base(d.cf), list)
-		}
-		say(a, c, "записаны объединением другими словами, для Конфигуратора они равны .cf из HEAD:\n    %s",
-			strings.Join(bad, "\n    "))
+	if bad = delivered(bad, merge); len(bad) > 0 {
+		return r, fmt.Errorf("доставленные объекты отличаются от git:\n  %s", strings.Join(bad, "\n  "))
 	}
 	but := ""
 	if len(d.lost) > 0 {
@@ -504,41 +552,6 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 	}
 	say(a, c, "доставленные объекты = git%s; остальные отличия базы – выше, их push не трогал", but)
 	return r, nil
-}
-
-// differing are those of the objects that the Designer finds different in
-// the .cf of the base, before or after a push, and in the .cf delivered.
-// /MergeCfg writes a new object in other words than a dump of the project
-// has it (the standard attributes spelled out), so files alone do not tell.
-func (a *app) differing(c *cobra.Command, base, cf string, objects []string) ([]string, error) {
-	r, dir, err := a.epfRunner(c)
-	if err != nil {
-		return nil, err
-	}
-	conn, unlock, err := platform.Scratch(c.Context(), r, dir)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	res, err := r.Compare(c.Context(), conn, "push-verify", base, cf, false)
-	if err != nil {
-		return nil, err
-	}
-	return named(objects, res.Objects()), nil
-}
-
-// named are the objects, Catalog.Товары, a report of the Designer names:
-// there they are Справочник.Товары, so the name alone decides. An object of
-// another kind with the same name counts too: a needless alarm is better
-// than a missed one.
-func named(objects, reported []string) []string {
-	return slices.DeleteFunc(slices.Clone(objects), func(o string) bool {
-		_, name, _ := strings.Cut(o, ".")
-		return !slices.ContainsFunc(reported, func(x string) bool {
-			_, n, _ := strings.Cut(x, ".")
-			return n == name
-		})
-	})
 }
 
 // agentLoad loads a .cf into a base through its agent: the file goes to the

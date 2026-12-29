@@ -170,11 +170,13 @@ func printStatus(w io.Writer, s projectStatus) {
 		_, _ = fmt.Fprintf(w, "    прод (%s) = %s\n", r.CFDate, strings.Fields(r.Base)[0])
 	default:
 		var parts []string
+		edited, deleted := r.Edited()
 		for _, kv := range []struct {
 			n    int
 			name string
 		}{
-			{len(r.Prod), "на проде"},
+			{len(edited), "на проде"},
+			{len(deleted), "удалено на проде"},
 			{len(r.Old), "старая версия"},
 			{len(r.Conflicts), "конфликт"},
 			{len(r.Ours), "у нас"},

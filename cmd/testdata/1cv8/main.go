@@ -33,7 +33,7 @@ const (
 )
 
 // spelled is what a merge writes into a new object, meaning nothing.
-const spelled = "<StandardAttributes/>\n"
+const spelled = "<StandardAttributes>как было</StandardAttributes>\n"
 
 func designer(args []string) error {
 	arg := func(key string) string {
@@ -59,6 +59,22 @@ func designer(args []string) error {
 		return copyFile(opt[1], of(mainOf))
 	case "/DumpDBCfg":
 		return copyFile(opt[1], of(dbOf))
+	case "/LoadConfigFromFiles":
+		files, errCF := cfFiles(of(mainOf))
+		list, errList := os.ReadFile(arg("-listFile"))
+		if err := errors.Join(errCF, errList); err != nil {
+			return err
+		}
+		for _, p := range strings.Fields(strings.TrimPrefix(string(list), "\ufeff")) {
+			f, errRel := filepath.Rel(opt[1], p)
+			text, errText := os.ReadFile(p)
+			if err := errors.Join(errRel, errText); err != nil {
+				return err
+			}
+			files[filepath.ToSlash(f)] = string(text)
+		}
+		b, err := json.Marshal(files)
+		return errors.Join(err, os.WriteFile(of(mainOf), b, 0o644))
 	case "/DumpConfigToFiles":
 		files, err := cfFiles(of(mainOf))
 		if err != nil {

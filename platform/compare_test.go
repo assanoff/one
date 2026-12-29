@@ -235,3 +235,16 @@ func TestCompareRepeated(t *testing.T) {
 		}
 	}
 }
+
+// TestHas: a report names an object in Russian, so it is found by its name.
+func TestHas(t *testing.T) {
+	c := &Comparison{Report: reportLegend + "\t- ***Конфигурация.Магазин\r\n\t\t- ***Справочник.Товары\r\n" +
+		"\t\t- <--ОбщийМодуль.ОбменДанными\r\n"}
+	for object, want := range map[string]bool{
+		"Catalog.Товары": true, "CommonModule.ОбменДанными": true, "CommonModule.Обмен": false, "Role.Кладовщик": false,
+	} {
+		if c.Has(object) != want {
+			t.Errorf("Has(%s) = %v", object, !want)
+		}
+	}
+}

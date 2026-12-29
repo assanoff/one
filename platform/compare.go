@@ -82,6 +82,18 @@ func (c *Comparison) Objects() []string {
 	return names
 }
 
+// Has reports whether an object, Catalog.Товары, is among those that differ.
+// The report names it Справочник.Товары, so the name alone decides. One of
+// another kind with the same name counts too: a needless alarm is better than
+// a missed one.
+func (c *Comparison) Has(object string) bool {
+	_, name, _ := strings.Cut(object, ".")
+	return slices.ContainsFunc(c.Objects(), func(o string) bool {
+		_, n, _ := strings.Cut(o, ".")
+		return n == name
+	})
+}
+
 // What a report puts before a name.
 const (
 	Changed    = "***"

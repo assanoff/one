@@ -1051,7 +1051,7 @@ func TestActions(t *testing.T) {
 	}
 	// A preview needs no file uploaded yet: it shows the plan.
 	p, err := parsePush(ta.s, OpRequest{Base: "shop-one", Preview: true, Args: map[string]any{
-		"file": "shop-one-later.cf", "mode": "merge", "objects": "Catalog.A, Document.B", "overwrite": true,
+		"file": "shop-one-later.cf", "mode": "merge", "objects": "Справочник.A, Document.B, Catalog.A", "overwrite": true,
 	}})
 	if err != nil {
 		t.Fatal(err)

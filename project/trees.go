@@ -29,13 +29,13 @@ func ConfigDiff(ctx context.Context, s *git.Repo, a, b string) ([]string, error)
 		return nil, err
 	}
 	return slices.DeleteFunc(lines, func(l string) bool {
-		return !isConfigPath(l)
+		return !IsConfigPath(l)
 	}), nil
 }
 
-// LsTree maps the paths of a tree to their blobs.
-func LsTree(ctx context.Context, s *git.Repo, rev string) (map[string]string, error) {
-	lines, err := s.Lines(ctx, "ls-tree", "-r", "--full-tree", rev)
+// LsTree maps the paths of a tree, or only those given, to their blobs.
+func LsTree(ctx context.Context, s *git.Repo, rev string, paths ...string) (map[string]string, error) {
+	lines, err := s.Lines(ctx, append([]string{"ls-tree", "-r", "--full-tree", rev, "--"}, paths...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,44 @@ func Noise(ctx context.Context, s *git.Repo, f, a, b string) bool {
 	}
 	da, errA := s.Bytes(ctx, "cat-file", "blob", a)
 	db, errB := s.Bytes(ctx, "cat-file", "blob", b)
-	return errA == nil && errB == nil && sameXML(plainXML(da), plainXML(db))
+	return errA == nil && errB == nil && SameFile(f, da, db)
+}
+
+// SameFile is Noise of two texts of the file f, equal ones too.
+func SameFile(f string, a, b []byte) bool {
+	return bytes.Equal(a, b) || strings.HasSuffix(f, ".xml") && sameXML(plainXML(a), plainXML(b))
+}
+
+// spelledOut are the standard attributes in the file of an object: a dump has
+// them when somebody has changed one, a merge writes them all into an object
+// new to the base. Those of the standard tabular sections of an account chart
+// (xr:StandardAttributes) are not here: whether the Designer sees all of
+// their changes was not tried.
+var spelledOut = regexp.MustCompile(`(?s)<StandardAttributes>.*?</StandardAttributes>`)
+
+// SpellsOut reports whether the file of an object has them.
+func SpellsOut(text []byte) bool { return spelledOut.Match(text) }
+
+// SameButSpelledOut reports whether two texts of the file of an object are
+// the same but for them. Whether they say anything only the Designer can
+// tell.
+func SameButSpelledOut(a, b []byte) bool {
+	return sameXML(spelledOut.ReplaceAll(a, nil), spelledOut.ReplaceAll(b, nil))
+}
+
+// Versions are the blobs path had in HEAD's history, the newest first.
+func Versions(ctx context.Context, s *git.Repo, path string) ([]string, error) {
+	lines, err := s.Lines(ctx, "log", "--format=", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--", path)
+	if err != nil {
+		return nil, err
+	}
+	var blobs []string
+	for _, l := range lines { // :100644 100644 <before> <after> M	path
+		if f := strings.Fields(l); len(f) > 4 && !slices.Contains(blobs, f[3]) {
+			blobs = append(blobs, f[3])
+		}
+	}
+	return blobs, nil
 }
 
 // unordered are the elements whose order means nothing: in whatever order
@@ -219,20 +256,20 @@ func sortedObjects(doc []byte) []byte {
 	})
 }
 
-// onlyOrder reports whether two Configuration.xml differ, and in the order of
+// OnlyOrder reports whether two Configuration.xml differ, and in the order of
 // the objects alone.
-func onlyOrder(a, b []byte) bool {
+func OnlyOrder(a, b []byte) bool {
 	return !sameXML(a, b) && sameXML(sortedObjects(a), sortedObjects(b))
 }
 
-// Reordered is onlyOrder of two blobs of Configuration.xml.
+// Reordered is OnlyOrder of two blobs of Configuration.xml.
 func Reordered(ctx context.Context, s *git.Repo, a, b string) (bool, error) {
 	if a == "" || b == "" || a == b {
 		return false, nil
 	}
 	da, errA := s.Bytes(ctx, "cat-file", "blob", a)
 	db, errB := s.Bytes(ctx, "cat-file", "blob", b)
-	return onlyOrder(da, db), errors.Join(errA, errB)
+	return OnlyOrder(da, db), errors.Join(errA, errB)
 }
 
 // Had reports whether git ever had this version of path, blob, in HEAD's
@@ -337,6 +374,128 @@ func (r *rootParts) seen(was *rootParts) bool {
 		delete(r.children, o)
 	}
 	return len(r.props)+len(r.children) == 0
+}
+
+// configurationParts are the parts of Configuration.xml a rootParts has.
+var configurationParts = regexp.MustCompile(`(?s)<Properties>.*?</Properties>|<ChildObjects>.*</ChildObjects>`)
+
+// Mixed reports whether a Configuration.xml is made of two versions of git:
+// every property is as in one of them, every object is in one of them, and
+// none that both have is missing. A base some objects of a commit were
+// delivered to has such a one, and nobody edited it.
+func Mixed(text, a, b []byte) (bool, error) {
+	var parts [3]*rootParts
+	var rest [3][]byte
+	for i, version := range [][]byte{text, a, b} {
+		var err error
+		if parts[i], err = parseRoot(version); err != nil {
+			return false, fmt.Errorf("состав конфигурации не разобран: %w", err)
+		}
+		rest[i] = configurationParts.ReplaceAll(version, nil)
+	}
+	has, one, two := parts[0], parts[1], parts[2]
+	for name, text := range has.props {
+		if one.props[name] != text && two.props[name] != text {
+			return false, nil
+		}
+	}
+	for name := range one.props {
+		if _, ok := has.props[name]; !ok && two.props[name] != "" {
+			return false, nil
+		}
+	}
+	for o := range has.children {
+		if !one.children[o] && !two.children[o] {
+			return false, nil
+		}
+	}
+	for o := range one.children {
+		if two.children[o] && !has.children[o] {
+			return false, nil
+		}
+	}
+	return sameXML(rest[0], rest[1]) || sameXML(rest[0], rest[2]), nil
+}
+
+// listed is a line of the objects in Configuration.xml, or of the forms and
+// templates in the file of an object.
+var listed = regexp.MustCompile(`(\s*)<(\w+)>([^<>\s]+)</(\w+)>`)
+
+// Listed are the objects Configuration.xml lists, Catalog.Товары, in its
+// order, each with the file of the object, Catalogs/Товары.xml.
+func Listed(root []byte) (objects []string, files map[string]string) {
+	files = map[string]string{}
+	for _, m := range listed.FindAllSubmatch(childObjects.Find(root), -1) {
+		o := string(m[2]) + "." + string(m[3])
+		objects, files[o] = append(objects, o), objectPath(o)+".xml"
+	}
+	return objects, files
+}
+
+// Without is Configuration.xml with these objects off its list.
+func Without(root []byte, objects []string) []byte {
+	if len(objects) == 0 {
+		return root
+	}
+	return childObjects.ReplaceAllFunc(root, func(list []byte) []byte {
+		return listed.ReplaceAllFunc(list, func(line []byte) []byte {
+			if m := listed.FindSubmatch(line); slices.Contains(objects, string(m[2])+"."+string(m[3])) {
+				return nil
+			}
+			return line
+		})
+	})
+}
+
+// With is Configuration.xml with these objects of another one put on its
+// list, each after the one it follows there.
+func With(root, other []byte, objects []string) []byte {
+	order, _ := Listed(other)
+	return childObjects.ReplaceAllFunc(root, func(list []byte) []byte {
+		for i, o := range order {
+			if !slices.Contains(objects, o) {
+				continue
+			}
+			kind, name, _ := strings.Cut(o, ".")
+			line := "<" + kind + ">" + name + "</" + kind + ">"
+			lines := listed.FindAllSubmatchIndex(list, -1)
+			at, space := len("<ChildObjects>"), ""
+			if len(lines) > 0 {
+				space = string(list[lines[0][2]:lines[0][3]])
+			}
+			for _, prev := range slices.Backward(order[:i]) {
+				n := slices.IndexFunc(lines, func(l []int) bool {
+					return string(list[l[4]:l[5]])+"."+string(list[l[6]:l[7]]) == prev
+				})
+				if n >= 0 {
+					at = lines[n][1]
+					break
+				}
+			}
+			list = slices.Concat(list[:at], []byte(space+line), list[at:])
+		}
+		return list
+	})
+}
+
+// Deleted are the files the commits after from up to to deleted.
+func Deleted(ctx context.Context, s *git.Repo, from, to string) (map[string]bool, error) {
+	deleted := map[string]bool{}
+	if from == to {
+		return deleted, nil
+	}
+	lines, err := s.Lines(ctx, "log", "--format=", "--name-only", "--no-renames", "--diff-filter=D",
+		"--diff-merges=first-parent", from+".."+to)
+	for _, l := range lines {
+		deleted[l] = true
+	}
+	return deleted, err
+}
+
+// EverDeleted reports whether a commit of HEAD's history deleted the file.
+func EverDeleted(ctx context.Context, s *git.Repo, path string) (bool, error) {
+	out, err := s.Run(ctx, "log", "-1", "--format=%H", "--no-renames", "--diff-filter=D", "HEAD", "--", path)
+	return strings.TrimSpace(out) != "", err
 }
 
 // WriteTree adds the snapshot's whole tree to its index, ConfigDumpInfo.xml

@@ -96,8 +96,8 @@ func (p *Project) Line(format string, args ...any) {
 // dot files and the service ConfigDumpInfo.xml are not configuration.
 var configPath = regexp.MustCompile(`^(Configuration\.xml|[A-Z][^/]*/.+)$`)
 
-// isConfigPath reports whether rel (with /) is a configuration file.
-func isConfigPath(rel string) bool { return configPath.MatchString(rel) }
+// IsConfigPath reports whether rel (with /) is a configuration file.
+func IsConfigPath(rel string) bool { return configPath.MatchString(rel) }
 
 // configFiles lists the configuration files under root, relative with /,
 // in byte order. Dot files and folders are skipped at every depth.
@@ -123,7 +123,7 @@ func configFiles(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if rel = filepath.ToSlash(rel); isConfigPath(rel) {
+		if rel = filepath.ToSlash(rel); IsConfigPath(rel) {
 			files = append(files, rel)
 		}
 		return nil

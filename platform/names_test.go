@@ -4,7 +4,10 @@
 
 package platform
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestObjectName(t *testing.T) {
 	for in, want := range map[string]string{
@@ -30,5 +33,13 @@ func TestObjectName(t *testing.T) {
 			t.Errorf("%s – %s: a name twice or none", k.name, k.ru)
 		}
 		seen[k.name], seen[k.ru] = true, true
+	}
+}
+
+// TestObjectNames: an object named twice, in both languages, is one.
+func TestObjectNames(t *testing.T) {
+	got := ObjectNames([]string{"Справочник.Товары", " Role.Админ", "catalog.Товары", "", "Role.Админ"})
+	if want := []string{"Catalog.Товары", "Role.Админ"}; !slices.Equal(got, want) {
+		t.Errorf("ObjectNames = %q, want %q", got, want)
 	}
 }

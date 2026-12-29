@@ -6,6 +6,7 @@ package prod
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -100,7 +101,19 @@ func Init(ctx context.Context, j *Job) error {
 		return err
 	}
 	p.Say("Развёрнуто: %s, %s", p.Base.File, p.Root)
-	return j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", st.Date, j.Src.Name()))
+	if err := j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", st.Date, j.Src.Name())); err != nil || j.NoCommit {
+		return err
+	}
+	// The commit is what the base has: the first comparison knows that much.
+	r := p.Repo()
+	head, errHead := r.Run(ctx, "rev-parse", "HEAD")
+	tree, errTree := r.Run(ctx, "rev-parse", "HEAD^{tree}")
+	if err := errors.Join(errHead, errTree); err != nil {
+		return err
+	}
+	m := newMemory()
+	m.head, m.tree, m.agent = strings.TrimSpace(head), strings.TrimSpace(tree), j.Src.Dump != nil
+	return j.keep(m)
 }
 
 func (j *Job) commit(ctx context.Context, message string) error {

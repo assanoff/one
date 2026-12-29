@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -113,7 +114,12 @@ func TestReportSame(t *testing.T) {
 // JSON of its files.
 type shop struct {
 	*Job
-	loads int // runs of the Designer that loaded a .cf
+	loads  int                 // runs of the Designer that loaded a .cf
+	base   map[string]string   // the files of the configuration in the scratch base
+	other  func(string) string // what a dump makes of a file loaded from files
+	kind   string              // what the names in a report start with
+	fails  string              // the key of the Designer that fails
+	failed int
 }
 
 func write(t *testing.T, dir string, files map[string]string) {
@@ -132,26 +138,60 @@ func newShop(t *testing.T, files map[string]string) *shop {
 	if err := git.Init(t.Context(), root); err != nil {
 		t.Skip("нет git:", err)
 	}
-	s := &shop{}
-	var loaded []byte
+	s := &shop{kind: "Справочник.", other: strings.Clone}
 	r := &platform.Runner{Exe: "1cv8.exe", LogDir: t.TempDir()}
 	r.Exec = func(_ context.Context, _ string, args []string) error {
 		if args[0] == "CREATEINFOBASE" {
 			return nil
 		}
 		opt := args[slices.Index(args, "/Out")+2:]
+		listed := func() []string {
+			i := slices.Index(opt, "-listFile")
+			if i < 0 {
+				return nil
+			}
+			list, _ := os.ReadFile(opt[i+1])
+			return strings.Fields(strings.TrimPrefix(string(list), "\ufeff"))
+		}
+		if opt[0] == s.fails {
+			s.failed++
+			return errors.New("1cv8: код возврата 1")
+		}
 		switch opt[0] {
 		case "/LoadCfg":
 			s.loads++
 			var err error
-			loaded, err = os.ReadFile(opt[1])
+			s.base, err = readCF(opt[1])
 			return err
+		case "/LoadConfigFromFiles":
+			for _, f := range listed() {
+				text, err := os.ReadFile(f)
+				rel, _ := filepath.Rel(opt[1], f)
+				if err != nil {
+					return err
+				}
+				s.base[filepath.ToSlash(rel)] = s.other(string(text))
+			}
 		case "/DumpConfigToFiles":
-			files := map[string]string{}
-			if err := errors.Join(os.RemoveAll(opt[1]), json.Unmarshal(loaded, &files)); err != nil {
+			files, names := maps.Clone(s.base), listed()
+			if names == nil {
+				if err := os.RemoveAll(opt[1]); err != nil {
+					return err
+				}
+			}
+			maps.DeleteFunc(files, func(f, _ string) bool {
+				return names != nil && !slices.Contains(names, partOf(f))
+			})
+			write(t, opt[1], files)
+		case "/CompareCfg":
+			cf, err := readCF(opt[slices.Index(opt, "-FirstFile")+1])
+			if err != nil {
 				return err
 			}
-			write(t, opt[1], files)
+			return os.WriteFile(opt[slices.Index(opt, "-ReportFile")+1], []byte(s.differ(cf, s.base)), 0o644)
+		case "/DumpCfg":
+			cf, _ := json.Marshal(s.base)
+			return os.WriteFile(opt[1], cf, 0o644)
 		}
 		return nil
 	}
@@ -159,6 +199,46 @@ func newShop(t *testing.T, files map[string]string) *shop {
 	write(t, root, map[string]string{".gitignore": ".one/\n"})
 	s.commit(t, files)
 	return s
+}
+
+func readCF(cf string) (map[string]string, error) {
+	files := map[string]string{}
+	data, err := os.ReadFile(cf)
+	return files, errors.Join(err, json.Unmarshal(data, &files))
+}
+
+// partOf is the name the Designer dumps the file by: Catalog.Товары,
+// Catalog.Товары.Form.ФормаСписка.
+func partOf(f string) string {
+	p := strings.Split(strings.TrimSuffix(f, ".xml"), "/")
+	switch {
+	case len(p) == 1:
+		return p[0]
+	case len(p) > 3 && p[2] == "Forms":
+		return strings.TrimSuffix(p[0], "s") + "." + p[1] + ".Form." + p[3]
+	}
+	return strings.TrimSuffix(p[0], "s") + "." + p[1]
+}
+
+// What a merge writes into a new object, meaning nothing.
+const (
+	spelled = "<StandardAttributes>как было</StandardAttributes>"
+	newer   = "новый формат: "
+)
+
+// differ is the Designer's report of two configurations: it takes no notice
+// of the words of a merge.
+func (s *shop) differ(a, b map[string]string) string {
+	means := strings.NewReplacer(spelled, "", newer, "")
+	all := maps.Clone(a)
+	maps.Copy(all, b)
+	report := "\ufeff\t***- Объект изменен\r\n\r\n"
+	for _, f := range slices.Sorted(maps.Keys(all)) {
+		if means.Replace(a[f]) != means.Replace(b[f]) {
+			report += "\t\t- ***" + s.kind + strings.TrimSuffix(strings.Split(f, "/")[1], ".xml") + "\r\n"
+		}
+	}
+	return report
 }
 
 func (s *shop) commit(t *testing.T, files map[string]string) {
@@ -304,9 +384,10 @@ func TestAnyOrder(t *testing.T) {
 	}
 	// The order of an older commit, and not all of HEAD delivered.
 	s.AnyOrder = true
-	s.dumps(map[string]string{root: rootXML("1", "Б", "А", "В")}, nil)
+	s.commit(t, map[string]string{"Catalogs/Б.xml": "<a/>\n"})
+	s.dumps(map[string]string{root: rootXML("1", "Б", "А", "В"), "Catalogs/А.xml": "<a>2</a>\n"}, nil)
 	r, err := Pull(t.Context(), s.Job, false)
-	if err != nil || !r.Reordered || len(r.Prod)+len(r.Conflicts) > 0 || !slices.Equal(r.Ours, []string{"Catalogs/А.xml"}) {
+	if err != nil || !r.Reordered || len(r.Prod)+len(r.Conflicts) > 0 || !slices.Equal(r.Ours, []string{"Catalogs/Б.xml"}) {
 		t.Errorf("%v, %+v", err, r)
 	}
 }
