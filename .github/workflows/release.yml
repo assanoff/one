@@ -1,0 +1,33 @@
+name: release
+
+# A vX.Y.Z tag publishes one.exe and its checksum on the releases page. Those
+# who have Go need no release step: go install github.com/assanoff/one@vX.Y.Z.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          make build VERSION="$GITHUB_REF_NAME"
+          cd bin && sha256sum one.exe > one.exe.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" bin/one.exe bin/one.exe.sha256 \
+            --verify-tag --title "one $GITHUB_REF_NAME" --generate-notes

@@ -38,4 +38,7 @@ rel --dry-run auto   # все проверки, ничего не меняя
 rel auto             # тег и push
 ```
 
+По тегу GitHub Actions собирает `one.exe` и кладет его с контрольной суммой на страницу выпусков:
+[release.yml](../.github/workflows/release.yml).
+
 Подробно: [CLAUDE.md](../CLAUDE.md).
