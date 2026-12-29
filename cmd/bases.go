@@ -68,7 +68,7 @@ func newBasesCmd(a *app, use, path string, aliases ...string) *cobra.Command {
 	c := &cobra.Command{
 		Use:     use,
 		Aliases: aliases,
-		Short:   "Базы, с которыми работает one; с --agent – какие отдаёт агент",
+		Short:   "Список баз; с --agent базы, которые отдает агент",
 		Long: `Базы из настроек и базы проектов по соглашениям: X-one и копия с данными X,
 если она есть. Звёздочка – базы проекта, в каталоге которого вы находитесь.
 Пароли не показываются – в --json видно, откуда они берутся (env:, file:, .env

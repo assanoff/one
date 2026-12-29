@@ -63,21 +63,24 @@ func NewRootCmd() *cobra.Command {
 	a := &app{v: viper.New(), log: slog.New(slog.DiscardHandler), taken: map[string]bool{}}
 	root := &cobra.Command{
 		Use:   "one",
-		Short: "Конфигурации и базы 1С: git, Конфигуратор, прод",
-		Long: `one ведёт конфигурации 1С в git:
+		Short: "Командный интерфейс для баз 1С",
+		Long: `Единый командный интерфейс для типовых задач разработки и администрирования баз
+1С: информационные базы, конфигурация, данные, расширения, сеансы сервера 1С.
 
-  X (git, XML-выгрузка) ──deploy──▶ X-one ──release──▶ X-<дата>-<коммит>.cf ──▶ прод
+Базу задает флаг -b, файл .env проекта (ONE_IB_PATH) или файл настроек. Файловые
+базы по соглашению лежат в <home>, проекты в <conf>. Если нужный каталог не
+задан, команда сообщит, как его задать.
 
-Проект – каталог git с XML-выгрузкой конфигурации. У него одна база, X-one:
-в ней разрабатывают, проверяют и из неё выпускают. Рядом может быть копия с
-данными X: если она есть, запросы, код и клиент без -b идут в неё. X-prod –
-прод, для сверки и доставки. Базу задают -b, .env проекта (ONE_IB_PATH) или файл
-настроек; файловые базы по соглашению лежат в <home>, проекты – в <conf>.
-Каталоги, которые никто не задал, one не придумывает: команда, которой
-нужен каталог, говорит, как его задать.`,
-		Example: `  one status                 что с проектом: git, X-one, прод
-  one deploy --update-db     изменённые файлы → X-one, проверка, обновление БД
-  one release C:\1C\artifacts .cf из коммита в каталог выпусков`,
+Проект X: репозиторий git с XML-выгрузкой конфигурации. Его базы:
+
+  X-one     база разработки: загрузка правок, проверка модулей, выпуск .cf
+  X         копия с данными, если есть: запросы, код и клиент без -b
+  X-prod    рабочая база: сверка с git и доставка`,
+		Example: `  one ls                              список баз
+  one query -b shop 'ВЫБРАТЬ 1'       запрос к базе
+  one cfg diff shop-one vendor.cf     сравнить две конфигурации
+  one deploy --update-db              правки из файлов проекта в X-one
+  one release                         .cf из коммита в каталог выпусков`,
 		Version:       version(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -88,15 +91,15 @@ func NewRootCmd() *cobra.Command {
 	root.SetVersionTemplate("one {{.Version}}\n")
 
 	f := root.PersistentFlags()
-	f.StringVarP(&a.dir, "dir", "C", "", "работать так, будто one запущен в этом каталоге")
+	f.StringVarP(&a.dir, "dir", "C", "", "рабочий каталог вместо текущего")
 	f.StringVar(&a.configFile, "config", "", "файл настроек (по умолчанию $ONE_CONFIG, $XDG_CONFIG_HOME/one/config.yaml или ~/.config/one/config.yaml)")
 	f.StringVar(&a.platform, "platform", "", "версия платформы или путь к 1cv8.exe (по умолчанию самая новая)")
 	f.Duration("timeout", 0, "предел одного запуска платформы (по умолчанию 2h)")
-	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя; то же – --dry-run")
+	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя (то же: --dry-run)")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "только ошибки")
-	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации; что вызывает сам one – --debug")
-	f.BoolVar(&a.debug, "debug", false, "что вызывает one: git, 1cv8, COM, агент – и сколько это заняло; в stderr ($ONE_DEBUG)")
-	f.BoolVar(&a.json, "json", false, "данные в stdout – JSON, ошибки в stderr – JSON")
+	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации; вызовы самого one: --debug")
+	f.BoolVar(&a.debug, "debug", false, "вызовы one (git, 1cv8, COM, агент) и их время, в stderr ($ONE_DEBUG)")
+	f.BoolVar(&a.json, "json", false, "данные в stdout и ошибки в stderr в JSON")
 	// --dry-run is the common name of --preview: it is taken too.
 	root.SetGlobalNormalizationFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
 		if name == "dry-run" {

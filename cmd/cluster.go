@@ -23,7 +23,7 @@ import (
 func newClusterCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:     "cluster",
-		Short:   "Сеансы и запрет входа в базу – через агента на сервере 1С",
+		Short:   "Сеансы и запрет входа в базу через агента на сервере 1С",
 		GroupID: "srv",
 		Long: `Кластер читает и меняет one agent на сервере 1С (через COM-коннектор), поэтому
 база должна быть описана с агентом: bases.<имя>.agent в config.yaml.

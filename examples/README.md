@@ -14,6 +14,7 @@
 | [ext](ext/) | расширение: сборка под конфигурацию, загрузка, удаление | `one ext build`, `one ext load` |
 | [mcp](mcp/) | данные базы для ИИ-клиента | `one mcp serve` |
 | [agent](agent/) | агент на сервере 1С: настройки, доставка одним скриптом, вызовы через curl | `one agent serve`, `one push` |
+| [ci](ci/) | сборка на каждый коммит: проверка модулей и `.cf`, GitHub Actions и GitLab CI | `one deploy`, `one cfg check`, `one release` |
 | [config](config/) | где какие файлы настроек и все их ключи | `one config view` |
 
 Начните с `shop`, затем `data`: `epf`, `ext` и `mcp` работают с базой `shop-one` и данными из

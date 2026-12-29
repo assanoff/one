@@ -49,7 +49,7 @@ func newRunCmd(a *app) *cobra.Command {
 	var o runOpts
 	c := &cobra.Command{
 		Use:   "run (--command <строка> | --execute <файл.epf>)",
-		Short: "Пакетный запуск клиента 1С: /C или /Execute; вывод и код – из /Out",
+		Short: "Пакетный запуск клиента 1С: /C или /Execute; вывод и код из /Out",
 		Long: `Запускает клиент 1С (1cv8 ENTERPRISE) без окон запуска: --command передаёт
 строку параметра запуска (/C, в коде – ПараметрЗапуска), --execute открывает
 внешнюю обработку или отчёт (/Execute); нужно одно из двух. Что код сообщил

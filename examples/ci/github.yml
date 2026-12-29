@@ -1,0 +1,25 @@
+# Файл проекта: .github/workflows/build.yml
+name: build
+
+on: push
+
+# База сборки одна: сборки идут по очереди.
+concurrency: 1c-build
+
+jobs:
+  cf:
+    runs-on: [self-hosted, windows, 1c]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false              # каталог .one нужен следующей сборке
+      - run: git clean -ffdx -e .one
+        shell: powershell
+      - run: .\ci\build.ps1 -Base C:\ci\shop-one -Out "$env:RUNNER_TEMP\cf"
+        shell: powershell
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cf
+          path: ${{ runner.temp }}/cf/*.cf
+          if-no-files-found: error

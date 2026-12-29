@@ -34,7 +34,7 @@ import (
 func newAgentCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "agent",
-		Short: "Агент на сервере 1С: данные, .cf и .dt, код, кластер – по HTTPS",
+		Short: "Агент на сервере 1С: данные, .cf и .dt, код, кластер по HTTPS",
 		Long: `one agent работает на сервере 1С и делает там по запросу то, что one с вашей
 машины не может: читает данные серверных баз по COM, выгружает .cf и .dt,
 загружает и доставляет .cf (one cfg load, one push), выполняет код и запускает

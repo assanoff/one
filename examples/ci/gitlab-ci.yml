@@ -1,0 +1,13 @@
+# Файл проекта: .gitlab-ci.yml
+build:
+  tags: [windows, 1c]
+  resource_group: 1c-build          # база сборки одна: сборки идут по очереди
+  timeout: 4 hours
+  variables:
+    GIT_STRATEGY: fetch
+    GIT_CLEAN_FLAGS: -ffdx -e .one  # каталог .one нужен следующей сборке
+  script:
+    - .\ci\build.ps1 -Base C:\ci\shop-one -Out out
+  artifacts:
+    paths: [out/*.cf]
+    expire_in: 30 days
