@@ -6,6 +6,8 @@ package cmd
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -171,4 +173,108 @@ func TestArgsChecked(t *testing.T) {
 		}
 	}
 	walk(NewRootCmd())
+}
+
+// TestHelpStyle holds the help of every command to one style: no dashes, no
+// ё, no «» in anything it prints, no hyphen in the place of a dash; Short is
+// a phrase without a dot at the end that fits in its line of the list, and
+// there are no arrows in it and in the examples.
+func TestHelpStyle(t *testing.T) {
+	const longest = 70
+	clean := func(where, text, forbidden string) {
+		for line := range strings.Lines(text) {
+			if strings.ContainsAny(line, forbidden) {
+				t.Errorf("%s: %q has one of %s", where, line, forbidden)
+			}
+		}
+	}
+	noHyphen := func(where, text string) {
+		for _, h := range []string{" - ", " -- "} {
+			if strings.Contains(text, h) {
+				t.Errorf("%s: %q in place of a dash: %q", where, h, text)
+			}
+		}
+	}
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		path := c.CommandPath()
+		// The texts first, to name the one that is wrong; then all that -h
+		// prints: the template, the titles of the groups, the global flags.
+		clean(path+" Short", c.Short, "—–ёЁ«»→↔")
+		clean(path+" Example", c.Example, "—–ёЁ«»→↔")
+		clean(path+" -h", c.Long+"\n"+c.UsageString(), "—–ёЁ«»")
+		noHyphen(path+" Short", c.Short)
+		noHyphen(path+" Long", c.Long)
+		c.LocalFlags().VisitAll(func(f *pflag.Flag) {
+			clean(path+" --"+f.Name, f.Usage, "—–ёЁ«»→↔")
+			noHyphen(path+" --"+f.Name, f.Usage)
+		})
+		if n := utf8.RuneCountInString(c.Short); n == 0 || n > longest {
+			t.Errorf("%s: %d characters in %q, want 1 to %d", path, n, c.Short, longest)
+		}
+		if strings.HasSuffix(c.Short, ".") {
+			t.Errorf("%s: a dot at the end of %q", path, c.Short)
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(NewRootCmd())
+}
+
+// TestHelpOrder: the commands of a project are listed in the order of the
+// work with it.
+func TestHelpOrder(t *testing.T) {
+	var flow []string
+	for _, c := range NewRootCmd().Commands() {
+		if c.GroupID == "flow" {
+			flow = append(flow, c.Name())
+		}
+	}
+	if want := "init status diff pull deploy release push"; strings.Join(flow, " ") != want {
+		t.Errorf("the commands of a project: %s, want %s", strings.Join(flow, " "), want)
+	}
+}
+
+// TestCommandsPage: docs/commands.md has every command, described by its
+// Short.
+func TestCommandsPage(t *testing.T) {
+	page, err := os.ReadFile(filepath.Join("..", "docs", "commands.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := NewRootCmd()
+	name := regexp.MustCompile("`(one(?: [a-z]+)+)")
+	shown := map[string]bool{}
+	for line := range strings.Lines(string(page)) {
+		// \| in a cell is a bar of the text, not of the table.
+		cells := strings.Split(strings.ReplaceAll(line, `\|`, "/"), "|")
+		if len(cells) < 4 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "`one ") {
+			continue
+		}
+		for _, m := range name.FindAllStringSubmatch(cells[1], -1) {
+			c, rest, err := root.Find(strings.Fields(m[1])[1:])
+			if err != nil || len(rest) > 0 {
+				t.Errorf("docs/commands.md: no command %s", m[1])
+				continue
+			}
+			shown[c.CommandPath()] = true
+			if got := strings.TrimSpace(cells[2]); got != c.Short {
+				t.Errorf("docs/commands.md: %s is %q, its Short is %q", m[1], got, c.Short)
+			}
+		}
+	}
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		if path := c.CommandPath(); shown[path] || path == "one help" {
+			return
+		}
+		if !c.HasSubCommands() {
+			t.Errorf("docs/commands.md has no %s", c.CommandPath())
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(root)
 }

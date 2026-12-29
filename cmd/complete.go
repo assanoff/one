@@ -185,7 +185,7 @@ func operands(each ...cobra.CompletionFunc) cobra.CompletionFunc {
 // baseFlag is -b of a command that works on the bases pick takes.
 func (a *app) baseFlag(c *cobra.Command, p *string, pick pick) {
 	a.baseFlagAs(c, p, pick, "база: имя, File=...; Srvr=...;Ref=...; каталог или "+
-		"<база>@<каталог> (копия с учётной записью базы)")
+		"<база>@<каталог> (копия с учетной записью базы)")
 }
 
 // baseFlagAs is baseFlag with the help of its own.

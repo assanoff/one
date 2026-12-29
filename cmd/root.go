@@ -58,6 +58,12 @@ type app struct {
 	json       bool
 }
 
+// The help and Tab list the commands as they are added: in the order of the
+// work, those that only look before those that change something.
+func init() {
+	cobra.EnableCommandSorting = false
+}
+
 // NewRootCmd builds the whole tree, fresh on every call.
 func NewRootCmd() *cobra.Command {
 	a := &app{v: viper.New(), log: slog.New(slog.DiscardHandler), taken: map[string]bool{}}
@@ -78,7 +84,7 @@ func NewRootCmd() *cobra.Command {
   X-prod    рабочая база: сверка с git и доставка`,
 		Example: `  one ls                              список баз
   one query -b shop 'ВЫБРАТЬ 1'       запрос к базе
-  one cfg diff shop-one vendor.cf     сравнить две конфигурации
+  one cfg diff shop-one vendor.cf     отличия двух конфигураций
   one deploy --update-db              правки из файлов проекта в X-one
   one release                         .cf из коммита в каталог выпусков`,
 		Version:       version(),
@@ -118,7 +124,7 @@ func NewRootCmd() *cobra.Command {
 		&cobra.Group{ID: "info", Title: "Справочное:"},
 	)
 	for _, c := range []*cobra.Command{
-		newStatusCmd(a), newDeployCmd(a), newReleaseCmd(a), newInitCmd(a), newDiffCmd(a), newPullCmd(a), newPushCmd(a),
+		newInitCmd(a), newStatusCmd(a), newDiffCmd(a), newPullCmd(a), newDeployCmd(a), newReleaseCmd(a), newPushCmd(a),
 	} {
 		c.GroupID = "flow"
 		root.AddCommand(c)
@@ -139,7 +145,7 @@ func NewRootCmd() *cobra.Command {
 	ag := newAgentCmd(a)
 	ag.GroupID = "srv"
 	root.AddCommand(ag, newClusterCmd(a))
-	for _, c := range []*cobra.Command{newPlatformCmd(a), newConfigCmd(a), newDoctorCmd(a), newVersionCmd()} {
+	for _, c := range []*cobra.Command{newDoctorCmd(a), newConfigCmd(a), newPlatformCmd(a), newVersionCmd()} {
 		c.GroupID = "info"
 		root.AddCommand(c)
 	}

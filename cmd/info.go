@@ -21,10 +21,10 @@ func newBaseCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:     "base",
 		Aliases: []string{"ib"},
-		Short:   "Базы: список, создать, скопировать, удалить, .dt, проверить и исправить, открыть",
+		Short:   "Базы: список, создание, копия, .dt, проверка, запуск",
 	}
-	c.AddCommand(newBasesCmd(a, "list", "one base list", "ls"), newBaseCreateCmd(a), newBaseCopyCmd(a), newBaseRmCmd(a),
-		newBaseDumpCmd(a), newBaseRestoreCmd(a), newBaseCheckCmd(a), newBaseOpenCmd(a))
+	c.AddCommand(newBasesCmd(a, "list", "one base list", "ls"), newBaseCreateCmd(a), newBaseCopyCmd(a),
+		newBaseDumpCmd(a), newBaseRestoreCmd(a), newBaseCheckCmd(a), newBaseOpenCmd(a), newBaseRmCmd(a))
 	return c
 }
 
@@ -43,9 +43,9 @@ func newPlatformCmd(a *app) *cobra.Command {
 	}
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "Версии платформы и что в них есть (designer, thin, com, ibcmd, rac, ras)",
-		Long: `Столбцы: версия, * у той, которую one берёт по умолчанию, что в ней есть,
-каталог.`,
+		Short: "Список версий платформы и их состав",
+		Long: `Столбцы: версия, * у той, которую one берет по умолчанию, состав (designer,
+thin, com, ibcmd, rac, ras), каталог.`,
 		Example: `  one platform list
   one platform list --json`,
 		Args: args(0, 0),
@@ -85,13 +85,14 @@ type comStatus struct {
 func newPlatformCOMCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "com",
-		Short: "Какой COM-коннектор зарегистрирован; как зарегистрировать другой",
-		Long: `Команды с данными (query, exec, mcp serve…) и агент – с данными и с сеансами
-кластера – работают через COM-коннектор: comcntr.dll платформы. Windows знает
-его, только когда он зарегистрирован, и всегда один: побеждает последний
-regsvr32. Регистрировать – коннектор той версии, которой открывается база, а у
-серверной – версии сервера, из PowerShell от имени администратора.
-Команда печатает готовые строки regsvr32 для всех установленных версий.`,
+		Short: "Зарегистрированный COM-коннектор и строки для regsvr32",
+		Long: `Через COM-коннектор, comcntr.dll платформы, работают команды с данными (query,
+exec, mcp serve…) и агент: с данными и с сеансами кластера. Windows видит только
+зарегистрированный коннектор, и он всегда один: последний regsvr32 заменяет
+прежний. Нужен коннектор той версии, которой открывается база, а для серверной
+базы версии сервера; регистрируется он из PowerShell от имени администратора.
+Команда печатает, какой коннектор зарегистрирован, и готовые строки regsvr32 для
+всех установленных версий.`,
 		Example: `  one platform com
   one platform com --json`,
 		Args: args(0, 0),
@@ -140,7 +141,7 @@ func newConfigCmd(a *app) *cobra.Command {
 	view := &cobra.Command{
 		Use:   "view",
 		Short: "Действующие настройки: файл, ONE_* и флаги вместе",
-		Long: `Порядок: флаги > переменные ONE_<КЛЮЧ> > файл настроек > умолчание. Файл –
+		Long: `Порядок: флаги > переменные ONE_<КЛЮЧ> > файл настроек > умолчание. Файл:
 --config, $ONE_CONFIG, $XDG_CONFIG_HOME/one/config.yaml или
 ~/.config/one/config.yaml, первое из заданного.
 
@@ -153,11 +154,11 @@ func newConfigCmd(a *app) *cobra.Command {
   bases, projects, agents                             только в файле
 
 Без файла one работает в проекте с базой из -b или .env проекта (ONE_IB_PATH);
-каталог, которого никто не задал, команда, которой он нужен, просит задать.
+команда, которой нужен незаданный каталог, просит его задать.
 
-Ошибки в файле – неизвестный ключ, неполное описание базы или агента – команда
+Ошибки в файле (неизвестный ключ, неполное описание базы или агента) команда
 называет в stderr и показывает остальное. Другие команды с такими настройками не
-работают; что поправить, говорит и one doctor.`,
+работают; что исправить, показывает и one doctor.`,
 		Example: `  one config view
   one config view --json`,
 		Args: args(0, 0),

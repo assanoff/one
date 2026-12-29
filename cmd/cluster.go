@@ -23,17 +23,18 @@ import (
 func newClusterCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:     "cluster",
-		Short:   "Сеансы и запрет входа в базу через агента на сервере 1С",
+		Short:   "Сеансы и запрет входа в базу через агента",
 		GroupID: "srv",
 		Long: `Кластер читает и меняет one agent на сервере 1С (через COM-коннектор), поэтому
 база должна быть описана с агентом: bases.<имя>.agent в config.yaml.
-session list без -b показывает рабочую базу проекта (X-prod). Завершение
-сеансов и запрет входа меняют базу, поэтому её всегда называют (-b), а
-рабочую – ещё и с --allow-prod. Это операции агента с правом act (на проде –
-prod-act; allow-prod-writes агента их не касается). -n показывает, что будет
-сделано.`,
+
+one cluster session list без -b показывает рабочую базу проекта (X-prod).
+Завершение сеансов и запрет входа меняют базу, поэтому для них -b обязателен, а
+для рабочей базы нужен и --allow-prod. Это операции агента с правом act (на
+проде prod-act; allow-prod-writes агента их не касается). -n показывает, что
+будет сделано.`,
 	}
-	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список, завершение"}
+	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список и завершение"}
 	session.AddCommand(newClusterSessionListCmd(a), newClusterSessionKillCmd(a))
 	c.AddCommand(session, newClusterLockCmd(a), newClusterUnlockCmd(a))
 	return c
@@ -76,7 +77,7 @@ func (a *app) clusterBase(c *cobra.Command, name, what string, allowProd bool) (
 }
 
 func allowProdFlag(c *cobra.Command, p *bool) {
-	c.Flags().BoolVar(p, "allow-prod", false, "и на рабочей базе (role: prod)")
+	c.Flags().BoolVar(p, "allow-prod", false, "разрешить на рабочей базе (role: prod)")
 }
 
 // agentOp runs an operation on the agent: its log goes to stderr as it
@@ -212,10 +213,13 @@ func newClusterSessionListCmd(a *app) *cobra.Command {
 	var blocking bool
 	c := &cobra.Command{
 		Use:   "list",
-		Short: "Сеансы базы: пользователь, приложение, компьютер, начало, чью блокировку ждёт",
+		Short: "Список сеансов базы",
+		Long: `Для каждого сеанса: номер, пользователь, приложение, компьютер, начало,
+последняя активность и чью блокировку он ждет. Если вход в базу или регламентные
+задания запрещены, об этом строка в stderr.`,
 		Example: `  one cluster session list -b shop-prod
   one cluster session list -b shop-prod --app 1CV8C,WebClient
-  one cluster session list -b shop-prod --blocking   кто кого ждёт`,
+  one cluster session list -b shop-prod --blocking   кто кого ждет`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.agentBase(base, "список сеансов")
@@ -242,7 +246,7 @@ func newClusterSessionListCmd(a *app) *cobra.Command {
 	}
 	a.baseFlag(c, &base, viaAgent)
 	c.Flags().StringVar(&app, "app", "", "только эти приложения: 1CV8C, WebClient, Designer, BackgroundJob, …")
-	c.Flags().BoolVar(&blocking, "blocking", false, "только сеансы, которые ждут блокировку или держат её")
+	c.Flags().BoolVar(&blocking, "blocking", false, "только сеансы, которые ждут блокировку или держат ее")
 	return c
 }
 
@@ -299,12 +303,15 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 	var yes, allowProd bool
 	c := &cobra.Command{
 		Use:   "kill -b <база> [номер|id]...",
-		Short: "Завершает сеансы базы: по номерам, по приложениям или все, кроме служебных",
-		Long: `Сеансы завершает агент: перечитывает список, завершает каждый, и так до трёх
-раундов; кто остался – в отчёте, и тогда код 1. Без номеров и --app – все
-сеансы базы, кроме служебных (консоль кластера, планировщик, отладчик), и
-соединение самого агента; для этого нужно подтверждение или --yes. Номер – из
-session list. На рабочей базе – только с --allow-prod.`,
+		Short: "Завершение сеансов базы",
+		Long: `Сеансы задаются номерами из session list или приложениями (--app). Без них
+завершаются все сеансы базы, кроме служебных (консоль кластера, планировщик,
+отладчик), в том числе соединение самого агента; для этого нужно подтверждение
+или --yes.
+
+Сеансы завершает агент: перечитывает список, завершает каждый, и так до трех
+раундов. Оставшиеся попадают в отчет, и тогда код 1. На рабочей базе нужен
+--allow-prod.`,
 		Example: `  one cluster session kill -b shop-test 12 15
   one cluster session kill -b shop-prod --allow-prod --app BackgroundJob
   one cluster session kill -b shop-prod --allow-prod --message "Обновление до 23:00" --yes`,
@@ -354,8 +361,8 @@ session list. На рабочей базе – только с --allow-prod.`,
 	}
 	a.baseFlag(c, &base, viaAgent)
 	c.Flags().StringVar(&app, "app", "", "сеансы этих приложений: 1CV8C, Designer, BackgroundJob, …")
-	c.Flags().StringVar(&message, "message", "", "что увидят пользователи")
-	c.Flags().BoolVarP(&yes, "yes", "y", false, "не спрашивать, завершая все сеансы")
+	c.Flags().StringVar(&message, "message", "", "сообщение пользователям")
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "завершить все сеансы без вопроса")
 	allowProdFlag(c, &allowProd)
 	return c
 }
@@ -365,13 +372,15 @@ func newClusterLockCmd(a *app) *cobra.Command {
 	var jobs, allowProd bool
 	c := &cobra.Command{
 		Use:   "lock -b <база>",
-		Short: "Запрещает новые сеансы базы (и регламентные задания с --jobs)",
-		Long: `Открытые сеансы остаются: завершить их – one cluster session kill; своё
-соединение с базой агент закрывает сам. С кодом разрешения войти можно, указав
-его (/UC<код> в строке запуска); так же входит и Конфигуратор агента – one push,
-one cfg, one base dump. Без кода не войдёт никто, агент тоже, снять запрет –
-one cluster unlock. Время – 2026-12-19T22:00. На рабочей базе – только с
---allow-prod.`,
+		Short: "Запрет входа в базу",
+		Long: `Запрещает новые сеансы базы, с --jobs и регламентные задания. Открытые сеансы
+остаются, их завершает one cluster session kill; свое соединение с базой агент
+закрывает сам.
+
+С кодом разрешения (--code) войти можно, указав его (/UC<код> в строке запуска);
+так же входит и Конфигуратор агента в one push, one cfg, one base dump. Без кода
+не войдет никто, агент тоже; запрет снимает one cluster unlock. Время задается
+как 2026-12-19T22:00. На рабочей базе нужен --allow-prod.`,
 		Example: `  one cluster lock -b shop-test --message "Обновление до 23:00" --code upd --jobs
   one cluster lock -b shop-prod --allow-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00
   one cluster lock -b shop-prod --allow-prod -n   что будет сделано`,
@@ -392,11 +401,11 @@ one cluster unlock. Время – 2026-12-19T22:00. На рабочей баз�
 	}
 	a.baseFlag(c, &base, viaAgent)
 	f := c.Flags()
-	f.StringVar(&message, "message", "", "что увидят те, кто входит")
-	f.StringVar(&code, "code", "", "код разрешения: с ним войти можно")
+	f.StringVar(&message, "message", "", "сообщение при попытке входа")
+	f.StringVar(&code, "code", "", "код разрешения, с ним вход возможен")
 	f.BoolVar(&jobs, "jobs", false, "и регламентные задания")
-	f.StringVar(&from, "from", "", "с этого времени (по умолчанию – сейчас)")
-	f.StringVar(&to, "to", "", "до этого времени (по умолчанию – до unlock)")
+	f.StringVar(&from, "from", "", "начало запрета (по умолчанию сейчас)")
+	f.StringVar(&to, "to", "", "конец запрета (по умолчанию до unlock)")
 	allowProdFlag(c, &allowProd)
 	return c
 }
@@ -405,9 +414,10 @@ func newClusterUnlockCmd(a *app) *cobra.Command {
 	var base string
 	var jobs, allowProd bool
 	c := &cobra.Command{
-		Use:     "unlock -b <база>",
-		Short:   "Снова разрешает вход в базу (и регламентные задания с --jobs)",
-		Long:    `Снимает запрет, который поставил one cluster lock. На рабочей базе – только с --allow-prod.`,
+		Use:   "unlock -b <база>",
+		Short: "Снятие запрета входа в базу",
+		Long: `Снимает запрет, который поставил one cluster lock, с --jobs и запрет
+регламентных заданий. На рабочей базе нужен --allow-prod.`,
 		Example: `  one cluster unlock -b shop-prod --allow-prod --jobs`,
 		Args:    args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {

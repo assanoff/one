@@ -39,11 +39,11 @@ const usageTemplate = `Использование:{{if and .Runnable (not .HasAv
 // completionHelp is the help and the examples of one completion <shell>.
 var completionHelp = map[string][2]string{
 	"bash": {
-		`Печатает скрипт автодополнения для bash. В Git Bash больше ничего не нужно, в
-Linux и macOS – ещё и пакет bash-completion. Чтобы дополнение работало всегда,
-добавьте строку из первого примера в ~/.bashrc или положите скрипт в каталог,
-который этот пакет читает.`,
-		`  # в этом окне; для всех окон – та же строка в ~/.bashrc
+		`Печатает скрипт дополнения для bash. В Git Bash больше ничего не нужно, в Linux
+и macOS нужен еще пакет bash-completion. Чтобы дополнение работало всегда, строка
+из первого примера добавляется в ~/.bashrc или скрипт кладется в каталог, который
+читает этот пакет.`,
+		`  # в текущем окне; для всех окон та же строка в ~/.bashrc
   source <(one completion bash)
 
   # или файлом: Linux, затем macOS
@@ -51,9 +51,9 @@ Linux и macOS – ещё и пакет bash-completion. Чтобы дополн
   one completion bash > $(brew --prefix)/etc/bash_completion.d/one`,
 	},
 	"zsh": {
-		`Печатает скрипт автодополнения для zsh. Если автодополнение в zsh ещё не
-включено, один раз добавьте в ~/.zshrc строку: autoload -U compinit; compinit`,
-		`  # в этом окне
+		`Печатает скрипт дополнения для zsh. Если дополнение в zsh еще не включено, в
+~/.zshrc нужна строка: autoload -U compinit; compinit`,
+		`  # в текущем окне
   source <(one completion zsh)
 
   # всегда: Linux, затем macOS
@@ -61,16 +61,16 @@ Linux и macOS – ещё и пакет bash-completion. Чтобы дополн
   one completion zsh > $(brew --prefix)/share/zsh/site-functions/_one`,
 	},
 	"fish": {
-		`Печатает скрипт автодополнения для fish.`,
-		`  # в этом окне
+		`Печатает скрипт дополнения для fish.`,
+		`  # в текущем окне
   one completion fish | source
 
   # всегда
   one completion fish > ~/.config/fish/completions/one.fish`,
 	},
 	"powershell": {
-		`Печатает скрипт автодополнения для PowerShell. Чтобы оно работало всегда,
-добавьте строку из первого примера в свой профиль ($PROFILE).`,
+		`Печатает скрипт дополнения для PowerShell. Чтобы дополнение работало всегда,
+строка из первого примера добавляется в профиль ($PROFILE).`,
 		`  one completion powershell | Out-String | Invoke-Expression
   one completion powershell --no-descriptions | Out-String | Invoke-Expression`,
 	},
@@ -87,15 +87,15 @@ func russian(root *cobra.Command) {
 	for _, c := range root.Commands() {
 		switch c.Name() {
 		case "help":
-			c.Short = "Справка по любой команде"
+			c.Short = "Справка по команде"
 			c.RunE = help
 		case "completion":
-			c.Short = "Скрипт автодополнения для bash, zsh, fish, powershell"
-			c.Long = "Печатает скрипт автодополнения one для оболочки. Как его подключить –\nв справке команды оболочки."
-			c.Example = "  one completion powershell | Out-String | Invoke-Expression\n  one completion bash -h     как подключить в bash"
+			c.Short = "Дополнение команд по Tab"
+			c.Long = "Печатает скрипт дополнения для bash, zsh, fish или powershell. Подключение\nописано в справке команды оболочки."
+			c.Example = "  one completion powershell | Out-String | Invoke-Expression\n  one completion bash -h     подключение в bash"
 			for _, shell := range c.Commands() {
 				shell.Args = args(0, 0)
-				shell.Short = "Скрипт автодополнения для " + shell.Name()
+				shell.Short = "Скрипт дополнения для " + shell.Name()
 				shell.Long, shell.Example = completionHelp[shell.Name()][0], completionHelp[shell.Name()][1]
 				shell.Flags().Lookup("no-descriptions").Usage = "без пояснений к вариантам"
 			}

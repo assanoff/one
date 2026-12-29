@@ -31,11 +31,11 @@ func newAgentTrustCmd(a *app) *cobra.Command {
 	var yes bool
 	c := &cobra.Command{
 		Use:   "trust <имя> <url>",
-		Short: "На вашей машине: сверить отпечаток сертификата агента и записать агента в настройки",
-		Long: `trust подключается к агенту, показывает отпечаток его сертификата и, после
-сверки с one agent status на сервере (или --fingerprint), пишет в настройки
-one agents.<имя>: url, fingerprint и key – ссылку на ключ, не сам ключ. Потом
-базы с agent: <имя> читаются через агента.`,
+		Short: "Подключение агента на машине разработчика",
+		Long: `Подключается к агенту, показывает отпечаток его сертификата и, после сверки с
+one agent status на сервере (или --fingerprint), записывает агента в настройки
+one agents.<имя>: url, fingerprint и key, ссылку на ключ, а не сам ключ. После
+этого базы с agent: <имя> читаются через агента.`,
 		Example: `  one agent trust srv1 https://1c.example.com:3230
   one agent trust srv1 https://192.0.2.10:3230 --fingerprint 3F:A2:… --key env:ONE_AGENT_KEY_SRV1`,
 		Args: args(2, 2),
@@ -83,9 +83,9 @@ one agents.<имя>: url, fingerprint и key – ссылку на ключ, н�
 	}
 	c.ValidArgsFunction = operands(a.completeAgent)
 	f := c.Flags()
-	f.StringVar(&fingerprint, "fingerprint", "", "отпечаток из one agent status: сверить без вопроса")
+	f.StringVar(&fingerprint, "fingerprint", "", "отпечаток из one agent status, сверка без вопроса")
 	f.StringVar(&key, "key", "", "ссылка на ключ (по умолчанию env:ONE_AGENT_KEY_<ИМЯ>)")
-	f.BoolVarP(&yes, "yes", "y", false, "не спрашивать: отпечаток сверен")
+	f.BoolVarP(&yes, "yes", "y", false, "без вопроса: отпечаток уже сверен")
 	return c
 }
 

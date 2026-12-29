@@ -39,7 +39,7 @@ func newCfgDiffCmd(a *app) *cobra.Command {
 	var o diffOptions
 	c := &cobra.Command{
 		Use:   "diff [<база> | <первая> <вторая>]",
-		Short: "Непринятые правки базы (что изменит F7) или отличия двух конфигураций",
+		Short: "Непринятые правки базы или отличия двух конфигураций",
 		Long: `Отчет Конфигуратора о сравнении конфигураций (/CompareCfg). Ничего не меняет,
 сеансы баз не мешают.
 
@@ -71,8 +71,8 @@ cfg.compare, хватает права read).
 		Example: `  one cfg diff                                 непринятые правки X-one
   one cfg diff shop-prod --full                что изменит F7 на рабочей базе
   one cfg diff shop-old.cf shop-new.cf         два файла
-  one cfg diff shop-one shop.cf --objects      что взять one cfg merge
-  one cfg diff shop-prod shop-test --db
+  one cfg diff shop-one shop.cf --objects      имена для one cfg merge --take
+  one cfg diff shop-prod shop-test --db        две конфигурации базы данных
   one cfg diff shop-one vendor.cf --by-name    другого происхождения`,
 		Args: args(0, 2),
 		RunE: func(c *cobra.Command, names []string) error {
@@ -91,7 +91,7 @@ cfg.compare, хватает права read).
 		},
 		ValidArgsFunction: operands(a.completeConfig, a.completeConfig),
 	}
-	a.baseFlagAs(c, &base, anyConfig, "одна база, то же, что аргументом")
+	a.baseFlagAs(c, &base, anyConfig, "одна база, то же, что аргумент")
 	f := c.Flags()
 	f.BoolVar(&o.db, "db", false, "для двух: от баз конфигурация базы данных, а не основная")
 	f.BoolVar(&o.full, "full", false, "и значения свойств, и тексты модулей")
