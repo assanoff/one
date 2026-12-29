@@ -296,16 +296,12 @@ func (p *Project) mergeSettings(pl *Plan) ([]byte, error) {
 	return settingsXML(name, objects, take, len(pl.Deleted) > 0, false), nil
 }
 
-// MergeSettings is the file of /MergeCfg -Settings that takes from a .cf the
+// takeSettings is the file of /MergeCfg -Settings that takes from a .cf the
 // objects named, Catalog.Товары, whole: what the base has in them and the
 // .cf does not goes. Objects new to the base come, all the others and the
-// properties of the configuration stay the base's. root holds the dump of
-// the .cf; its Configuration.xml is enough.
-func MergeSettings(root string, names []string) ([]byte, error) {
-	return takeSettings(root, names, false)
-}
-
-// takeSettings is MergeSettings that can keep the order, see settingsXML.
+// properties of the configuration stay the base's; so does the order of the
+// objects with keepOrder, see settingsXML. root holds the dump of the .cf;
+// its Configuration.xml is enough.
 func takeSettings(root string, names []string, keepOrder bool) ([]byte, error) {
 	name, objects, err := readConfiguration(root)
 	if err != nil {

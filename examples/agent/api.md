@@ -69,6 +69,8 @@ op '{"op": "push", "base": "shop-test", "args": {"file": "shop-test-push-1.cf"}}
 op '{"op": "cfg.rollback", "base": "shop-test"}'                               # передумали до F7
 op '{"op": "push", "base": "shop-test", "args": {"file": "shop-test-push-1.cf",
      "mode": "merge", "objects": ["Catalog.Товары"], "overwrite": true}}'      # только эти объекты
+op '{"op": "push", "base": "shop-test", "args": {"file": "shop-test-push-1.cf",
+     "mode": "merge", "objects": ["Role.Кладовщик"], "drop_rights": true}}'    # без прав на то, чего в базе нет
 op '{"op": "cfg.load", "base": "shop-test", "args": {"file": "shop-test-push-1.cf"}}'   # без проверок push
 ```
 

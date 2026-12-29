@@ -104,6 +104,14 @@ type Job struct {
 	// Of names what the .cf is of, in the messages; zero: prod.
 	Of Subject
 
+	// AnyOrder takes another order of the objects in the configuration for no
+	// difference, but tells of it: one push --merge leaves a base its own. A
+	// release and a base just loaded whole have the order of git.
+	AnyOrder bool
+
+	// Lost are the rights a push just left out of the roles it delivered.
+	Lost []project.LostRight
+
 	// NoReport keeps the report and the patch of the last comparison as they
 	// are: a check after a push looks at the main configuration, and one
 	// status shows what the database works by.

@@ -207,9 +207,38 @@ func OlderVersion(ctx context.Context, s *git.Repo, path, blob string) (string, 
 	return "", nil
 }
 
+// childObjects is the list of the objects in Configuration.xml.
+var childObjects = regexp.MustCompile(`(?s)<ChildObjects>.*</ChildObjects>`)
+
+// sortedObjects is Configuration.xml with the lines of the objects sorted.
+func sortedObjects(doc []byte) []byte {
+	return childObjects.ReplaceAllFunc(doc, func(list []byte) []byte {
+		lines := strings.Fields(strings.ReplaceAll(string(list), "><", ">\n<"))
+		slices.Sort(lines[1 : len(lines)-1])
+		return []byte(strings.Join(lines, "\n"))
+	})
+}
+
+// onlyOrder reports whether two Configuration.xml differ, and in the order of
+// the objects alone.
+func onlyOrder(a, b []byte) bool {
+	return !sameXML(a, b) && sameXML(sortedObjects(a), sortedObjects(b))
+}
+
+// Reordered is onlyOrder of two blobs of Configuration.xml.
+func Reordered(ctx context.Context, s *git.Repo, a, b string) (bool, error) {
+	if a == "" || b == "" || a == b {
+		return false, nil
+	}
+	da, errA := s.Bytes(ctx, "cat-file", "blob", a)
+	db, errB := s.Bytes(ctx, "cat-file", "blob", b)
+	return onlyOrder(da, db), errors.Join(errA, errB)
+}
+
 // Had reports whether git ever had this version of path, blob, in HEAD's
 // history: the same, or the same in other words (Noise). Configuration.xml
-// is taken by its parts. A file that is not there, blob "", git had not.
+// is taken by its parts, whatever the order of the objects in it. A file that
+// is not there, blob "", git had not.
 func Had(ctx context.Context, s *git.Repo, path, blob string) (bool, error) {
 	if blob == "" {
 		return false, nil
@@ -252,14 +281,12 @@ func Had(ctx context.Context, s *git.Repo, path, blob string) (bool, error) {
 }
 
 // rootParts is Configuration.xml taken apart: its properties and its
-// objects in their order. A merge takes single objects into a base, and the
-// Configuration.xml of the base is then no version git had, but the version
-// before with new objects in it: nobody edited it.
+// objects. A merge takes single objects into a base and puts new ones at the
+// end, and the Configuration.xml of the base is then no version git had, but
+// the version before with new objects in it: nobody edited it.
 type rootParts struct {
 	props    map[string]string // by the name; seen deletes from it
-	objects  []string          // Catalog.Товары
-	children map[string]bool   // the objects not seen yet
-	ordered  bool              // a version has them all in this order
+	children map[string]bool   // Catalog.Товары, those not seen yet
 }
 
 func parseRoot(data []byte) (*rootParts, error) {
@@ -293,36 +320,23 @@ func parseRoot(data []byte) (*rootParts, error) {
 		r.props[name] = text
 	}
 	for _, p := range doc.Configuration.ChildObjects.List {
-		o := p.XMLName.Local + "." + strings.TrimSpace(p.Inner)
-		r.objects = append(r.objects, o)
-		r.children[o] = true
+		r.children[p.XMLName.Local+"."+strings.TrimSpace(p.Inner)] = true
 	}
 	return r, nil
 }
 
 // seen marks what of r the version was has too, and reports whether all of r
-// is seen by now: every property with its value, every object, and the order
-// of the objects, in a version that has them all.
+// is seen by now: every property with its value and every object.
 func (r *rootParts) seen(was *rootParts) bool {
 	for name, text := range r.props {
 		if v, ok := was.props[name]; ok && v == text {
 			delete(r.props, name)
 		}
 	}
-	for _, o := range was.objects {
+	for o := range was.children {
 		delete(r.children, o)
 	}
-	if !r.ordered {
-		in := make(map[string]bool, len(r.objects))
-		for _, o := range r.objects {
-			in[o] = true
-		}
-		same := slices.DeleteFunc(was.objects, func(o string) bool {
-			return !in[o]
-		})
-		r.ordered = slices.Equal(same, r.objects)
-	}
-	return len(r.props)+len(r.children) == 0 && r.ordered
+	return len(r.props)+len(r.children) == 0
 }
 
 // WriteTree adds the snapshot's whole tree to its index, ConfigDumpInfo.xml

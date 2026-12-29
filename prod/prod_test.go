@@ -266,6 +266,101 @@ func TestUnknown(t *testing.T) {
 	}
 }
 
+// rootXML is a Configuration.xml with the catalogs in this order.
+func rootXML(version string, catalogs ...string) string {
+	return "<MetaDataObject><Configuration><Properties><Version>" + version + "</Version></Properties><ChildObjects>\n<Catalog>" +
+		strings.Join(catalogs, "</Catalog>\n<Catalog>") + "</Catalog>\n</ChildObjects></Configuration></MetaDataObject>\n"
+}
+
+// TestAnyOrder: one push --merge leaves a base its order of the objects. Told
+// so, a comparison names it and calls it no edit; a release must have ours.
+func TestAnyOrder(t *testing.T) {
+	const root = "Configuration.xml"
+	s := newShop(t, map[string]string{root: rootXML("1", "А", "Б", "В")})
+	s.commit(t, map[string]string{root: rootXML("1", "В", "А", "Б"), "Catalogs/А.xml": "<a>2</a>\n"})
+	for _, tc := range []struct {
+		name      string
+		root      string
+		any       bool
+		same      bool
+		reordered bool
+		prod      []string // edits: in Prod or Conflicts
+	}{
+		{"as in HEAD", rootXML("1", "В", "А", "Б"), true, true, false, nil},
+		{"another order", rootXML("1", "Б", "В", "А"), true, true, true, nil},
+		{"another order of a release", rootXML("1", "Б", "В", "А"), false, false, false, []string{root}},
+		{"another set", rootXML("1", "Б", "В", "А", "Г"), true, false, false, []string{root}},
+		{"another property", rootXML("2", "Б", "В", "А"), true, false, false, []string{root}},
+	} {
+		s.AnyOrder = tc.any
+		s.dumps(map[string]string{root: tc.root, "Catalogs/А.xml": "<a>2</a>\n"}, nil)
+		r, err := Pull(t.Context(), s.Job, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Concat(r.Prod, r.Conflicts); r.Same() != tc.same || r.Reordered != tc.reordered || !slices.Equal(got, tc.prod) {
+			t.Errorf("%s: same %v, %+v", tc.name, r.Same(), r)
+		}
+	}
+	// The order of an older commit, and not all of HEAD delivered.
+	s.AnyOrder = true
+	s.dumps(map[string]string{root: rootXML("1", "Б", "А", "В")}, nil)
+	r, err := Pull(t.Context(), s.Job, false)
+	if err != nil || !r.Reordered || len(r.Prod)+len(r.Conflicts) > 0 || !slices.Equal(r.Ours, []string{"Catalogs/А.xml"}) {
+		t.Errorf("%v, %+v", err, r)
+	}
+}
+
+// TestNarrowedRole: a role one push delivered without a part of its rights is
+// ours to deliver again, now and in the comparisons after; the same role with
+// anything else changed is an edit.
+func TestNarrowedRole(t *testing.T) {
+	const role = "Roles/Кладовщик/Ext/Rights.xml"
+	rights := func(on ...string) string {
+		var b strings.Builder
+		for _, o := range on {
+			b.WriteString("<object>\n<name>" + o + "</name>\n<right>View</right>\n</object>\n")
+		}
+		return "<Rights>\n" + b.String() + "</Rights>\n"
+	}
+	full, less := rights("Catalog.А", "Catalog.Б"), rights("Catalog.А")
+	s := newShop(t, map[string]string{"Configuration.xml": rootXML("1", "А", "Б"), role: full})
+	files := func(text string) map[string]string {
+		return map[string]string{"Configuration.xml": rootXML("1", "А", "Б"), role: text}
+	}
+	pull := func(text string, lost ...project.LostRight) *Report {
+		t.Helper()
+		s.Lost = lost
+		s.dumps(files(text), nil)
+		r, err := Pull(t.Context(), s.Job, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	edit := func(when string, r *Report) {
+		t.Helper()
+		if !slices.Equal(r.Prod, []string{role}) || len(r.Narrowed) > 0 {
+			t.Errorf("%s: %+v", when, r)
+		}
+	}
+	ours := func(when string, r *Report) {
+		t.Helper()
+		if len(r.Prod) > 0 || !slices.Equal(r.Narrowed, []string{role}) || !slices.Equal(r.Ours, []string{role}) {
+			t.Errorf("%s: %+v", when, r)
+		}
+	}
+	lost := project.LostRight{Role: "Role.Кладовщик", On: "Catalog.Б"}
+	edit("nobody told of it", pull(less))
+	edit("more is gone than told", pull(rights("Catalog.В"), lost))
+	ours("just delivered", pull(less, lost))
+	ours("later", pull(less))
+	edit("edited after", pull(rights()))
+	if r := pull(full); !r.Same() || len(r.Narrowed) > 0 {
+		t.Errorf("delivered again: %+v", r)
+	}
+}
+
 // TestLastReportTime: a report made before it had its time has the file's.
 func TestLastReportTime(t *testing.T) {
 	root := t.TempDir()

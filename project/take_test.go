@@ -28,12 +28,13 @@ import (
 
 // cfg is a configuration of the fake platform: the objects with their text.
 // ref:Kind.Name in a text is a reference, id:x the identifier when it is not
-// the name. The text of a role is its rights.
+// the name, order:x the order of the parts. The text of a role is its rights.
 type cfg map[string]string
 
 var (
 	refs   = regexp.MustCompile(`ref:([^ <]+)`)
 	ids    = regexp.MustCompile(`id:([^ <]+)`)
+	order  = regexp.MustCompile(` order:[^ <]+`)
 	wanted = regexp.MustCompile(`"([^"]+)">\s*<MergeRule>GetFromSecond`)
 )
 
@@ -42,6 +43,16 @@ func (c cfg) id(name string) string {
 		return m[1]
 	}
 	return "id-" + name
+}
+
+// byID is the name of the object with the identifier, "" for none.
+func (c cfg) byID(id string) string {
+	for n := range c {
+		if c.id(n) == id {
+			return n
+		}
+	}
+	return ""
 }
 
 // dump writes the configuration as files, those of the list only.
@@ -81,28 +92,35 @@ func (c cfg) info(t *testing.T, dir string) {
 }
 
 // designer is a text as the Designer compares it: a right on a part of an
-// object is nothing to it.
-func designer(text string) string {
+// object is nothing to it, and an object is its identifier.
+func (c cfg) designer(text string) string {
 	return rightsObject.ReplaceAllStringFunc(text, func(item string) string {
-		if strings.Count(rightsObject.FindStringSubmatch(item)[1], ".") > 1 {
+		name := rightsObject.FindStringSubmatch(item)[1]
+		if strings.Count(name, ".") > 1 {
 			return ""
 		}
-		return item
+		return strings.Replace(item, name, c.id(name), 1)
 	})
 }
 
-// diff is the report of a comparison with other.
+// diff is the report of a comparison with other, by the identifiers.
 func (c cfg) diff(other cfg) string {
 	var b strings.Builder
 	b.WriteString("\t***- Объект изменен\n\n")
 	head := "\t- ***Конфигурация.shop\n"
 	for _, n := range slices.Sorted(maps.Keys(c)) {
 		mark, text := "", ""
-		switch o, ok := other[n]; {
-		case !ok:
+		there := other.byID(c.id(n))
+		a, o := c.designer(c[n]), other.designer(other[there])
+		switch {
+		case there == "":
 			mark = platform.FirstOnly
-		case designer(o) != designer(c[n]):
+		case there != n:
+			mark, text = platform.Changed, "\t\t\t- Имя - Изменено\n"
+		case order.ReplaceAllString(a, "") != order.ReplaceAllString(o, ""):
 			mark, text = platform.Changed, "\t\t\t- Текст - Изменено\n"
+		case a != o:
+			text = "\t\t\t- " + n + ".Attribute.Цена\n\t\t\t\t^Порядок объекта изменен\n"
 		default:
 			continue
 		}
@@ -110,7 +128,7 @@ func (c cfg) diff(other cfg) string {
 		head = ""
 	}
 	for _, n := range slices.Sorted(maps.Keys(other)) {
-		if _, ok := c[n]; !ok {
+		if c.byID(other.id(n)) == "" {
 			b.WriteString(head + "\t\t- " + platform.SecondOnly + n + "\n")
 			head = ""
 		}
@@ -232,6 +250,10 @@ func (b *bench) exec(t *testing.T) func(context.Context, string, []string) error
 		case "/CompareCfg":
 			var sides [2]cfg
 			for i, key := range []string{"-FirstFile", "-SecondFile"} {
+				if !slices.Contains(opts, key) { // the main configuration of the base
+					sides[i] = *at
+					continue
+				}
 				var err error
 				if sides[i], err = readCF(opts[slices.Index(opts, key)+1]); err != nil {
 					return err
@@ -266,7 +288,13 @@ func (b *bench) merge(t *testing.T, log string, opts []string) error {
 	var taken []string
 	for _, m := range wanted.FindAllStringSubmatch(string(settings), -1) {
 		taken = append(taken, m[1])
-		to[m[1]] = source[m[1]]
+		was := to.byID(source.id(m[1]))
+		text := source[m[1]]
+		if strings.Contains(string(settings), "<ObjectOrder>GetFromMain") && was != "" {
+			text = order.ReplaceAllString(text, "") + order.FindString(to[was])
+		}
+		delete(to, was)
+		to[m[1]] = text
 	}
 	var lost strings.Builder
 	for _, n := range taken {
@@ -283,10 +311,12 @@ func (b *bench) merge(t *testing.T, log string, opts []string) error {
 		if strings.HasPrefix(n, "Role.") {
 			to[n] = rightsObject.ReplaceAllStringFunc(to[n], func(item string) string {
 				name := rightsObject.FindStringSubmatch(item)[1]
-				if _, ok := to[topObject(name)]; !ok || strings.HasSuffix(name, ".Новый") {
+				top := topObject(name)
+				there := to.byID(source.id(top)) // under a name of its own
+				if there == "" || strings.HasSuffix(name, ".Новый") {
 					return ""
 				}
-				return item
+				return strings.Replace(item, top, there, 1)
 			})
 		}
 	}
@@ -537,10 +567,9 @@ func TestVerifyFiles(t *testing.T) {
 		if err := git.Init(t.Context(), dir); err != nil {
 			t.Skip("нет git:", err)
 		}
-		tk := &take{p: b.Project, files: dir, repo: git.Open(dir), base: map[string]string{}, objects: []string{"Catalog.Товары", "Catalog.Цены"}}
-		for _, o := range abc {
-			tk.base[o] = o
-		}
+		tk := &take{p: b.Project, repo: git.Open(dir), ObjectMerge: ObjectMerge{
+			files: dir, objects: []string{"Catalog.Товары", "Catalog.Цены"},
+		}}
 		write := func(text string) {
 			if text == "" {
 				_ = os.Remove(filepath.Join(dir, filepath.FromSlash(tc.file)))
@@ -572,8 +601,7 @@ func TestParseUnresolved(t *testing.T) {
 	}
 }
 
-// TestKeepOrder: the order of the base is kept only when told so, and not by
-// the settings one push --merge uses.
+// TestKeepOrder: the order of the base is kept only when told so.
 func TestKeepOrder(t *testing.T) {
 	root := t.TempDir()
 	put(t, root, "Configuration.xml", conf("Catalog.Товары", "Role.Админ"), time.Now())
@@ -588,9 +616,5 @@ func TestKeepOrder(t *testing.T) {
 		if err := xml.Unmarshal(data, new(struct{})); err != nil {
 			t.Error(err)
 		}
-	}
-	plain, err := MergeSettings(root, []string{"Catalog.Товары"})
-	if err != nil || strings.Contains(string(plain), "ObjectOrder") {
-		t.Errorf("%v\n%s", err, plain)
 	}
 }

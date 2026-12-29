@@ -1031,6 +1031,7 @@ func TestActions(t *testing.T) {
 		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "objects": ["Catalog.A"]}}`, 400, "USAGE"},
 		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "mode": "merge", "objects": ["Каталог"]}}`, 400, "USAGE"},
 		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "overwrite": "maybe"}}`, 400, "USAGE"},
+		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "drop_rights": true}}`, 400, "USAGE"}, // of a merge alone
 		{"admin", `{"op": "push", "base": "shop-one", "args": {"file": "` + cf + `", "backup": false}}`, 400, "USAGE"},
 		{"admin", `{"op": "cfg.load", "base": "shop-one", "args": {"file": "` + cf + `", "update_db": true}}`, 400, "USAGE"},
 		{"admin", `{"op": "cfg.dump", "base": "shop-one", "args": {"which": "old"}}`, 400, "USAGE"},

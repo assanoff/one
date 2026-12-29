@@ -7,6 +7,7 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -289,5 +290,81 @@ func TestPushGate(t *testing.T) {
 		if code, out, errOut := run(t, "push", "shop-test"); code != ExitOK || s.main(t, "shop-test") != "<a>2</a>\n" {
 			t.Errorf("push over %s = %d\n%s%s", name, code, out, errOut)
 		}
+	}
+}
+
+// accept is F7 on a base of the agent.
+func (s *stand) accept(t *testing.T, base string) map[string]string {
+	t.Helper()
+	dir := filepath.Join(s.home, "srv", base)
+	files, err := cfFiles(filepath.Join(dir, mainOf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.set(t, base, files)
+	return files
+}
+
+// TestPushMergeRole: a role with rights on what the base does not have is
+// refused before the base, or goes without them when told to; that and the
+// order a merge leaves in the base stop no push after it.
+func TestPushMergeRole(t *testing.T) {
+	const role = "Roles/Кладовщик/Ext/Rights.xml"
+	shop := func(goods string, catalogs ...string) map[string]string {
+		var list, rights strings.Builder
+		files := map[string]string{}
+		for _, c := range catalogs {
+			list.WriteString("<Catalog>" + c + "</Catalog>")
+			rights.WriteString("<object>\n<name>Catalog." + c + "</name>\n<right>View</right>\n</object>\n")
+			files["Catalogs/"+c+".xml"] = "<a>1</a>\n"
+		}
+		files["Catalogs/Товары.xml"] = goods
+		files[role] = "<Rights>\n" + rights.String() + "</Rights>\n"
+		files["Configuration.xml"] = strings.Replace(rootXML, "<Catalog>Товары</Catalog>", "<Role>Кладовщик</Role>"+list.String(), 1)
+		return files
+	}
+	s := newStand(t)
+	v1, v2 := shop("<a>1</a>\n", "Склады", "Товары"), shop("<a>2</a>\n", "Бренды", "Товары", "Склады")
+	s.commit(t, v1)
+	s.commit(t, v2)
+	s.set(t, "shop-test", v1)
+
+	code, out, errOut := run(t, "push", "shop-test", "--merge", "Role.Кладовщик")
+	if code != ExitRefused || !maps.Equal(s.accept(t, "shop-test"), v1) || len(s.left(t)) > 0 {
+		t.Errorf("a role that loses rights = %d, left %q\n%s%s", code, s.left(t), out, errOut)
+	}
+	for _, say := range []string{"Role.Кладовщик: права на Catalog.Бренды", "--merge Catalog.Бренды", "--drop-rights", "база не тронута"} {
+		if !strings.Contains(errOut, say) {
+			t.Errorf("the refusal does not say %q:\n%s", say, errOut)
+		}
+	}
+
+	code, out, errOut = run(t, "push", "shop-test", "--merge", "Role.Кладовщик", "--drop-rights", "--json")
+	var res struct {
+		Lost   []struct{ Role, On string } `json:"lost_rights"`
+		Report struct{ Narrowed []string }
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if code != ExitOK || len(res.Lost) != 1 || res.Lost[0].On != "Catalog.Бренды" || !slices.Equal(res.Report.Narrowed, []string{role}) {
+		t.Errorf("--drop-rights = %d %+v\n%s", code, res, errOut)
+	}
+	if got := s.accept(t, "shop-test"); strings.Contains(got[role], "Бренды") || got["Configuration.xml"] != v1["Configuration.xml"] {
+		t.Errorf("--drop-rights delivered %q", got)
+	}
+
+	// What the role gives rights on comes, and leaves the order alone.
+	if code, out, errOut = run(t, "push", "shop-test", "--merge", "Catalog.Бренды,Catalog.Товары"); code != ExitOK {
+		t.Errorf("objects after the role = %d\n%s%s", code, out, errOut)
+	}
+	want := strings.Replace(v1["Configuration.xml"], "</ChildObjects>", "<Catalog>Бренды</Catalog></ChildObjects>", 1)
+	if got := s.accept(t, "shop-test"); got["Configuration.xml"] != want || got["Catalogs/Товары.xml"] != "<a>2</a>\n" {
+		t.Errorf("the objects delivered %q", got)
+	}
+
+	code, out, errOut = run(t, "push", "shop-test")
+	if got := s.accept(t, "shop-test"); code != ExitOK || !maps.Equal(got, v2) || !strings.Contains(errOut, "порядок объектов") {
+		t.Errorf("a full push after = %d, the base %q\n%s%s", code, got, out, errOut)
 	}
 }

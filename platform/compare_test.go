@@ -166,6 +166,32 @@ func TestCompareSame(t *testing.T) {
 	}
 }
 
+// TestCompareLight: that there is no difference is asked twice, and nothing
+// is dumped for it.
+func TestCompareLight(t *testing.T) {
+	changed := reportLegend + "\t- ***Конфигурация.Магазин\r\n\t\t- ***Справочник.Товары\r\n"
+	for _, tc := range []struct {
+		reports []string // of the runs, the last one again and again
+		same    bool
+		runs    int
+	}{
+		{[]string{reportLegend}, true, 2},
+		{[]string{reportLegend, changed}, false, 3},
+		{[]string{changed}, false, 2},
+	} {
+		runs := 0
+		r := &Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Exec: func(_ context.Context, _ string, args []string) error {
+			report := tc.reports[min(runs, len(tc.reports)-1)]
+			runs++
+			return os.WriteFile(args[len(args)-1], []byte("\ufeff"+report), 0o600)
+		}}
+		c, err := r.CompareLight(t.Context(), Conn{File: "b"}, "check", MainCfg, "a.cf", ByNames, false)
+		if err != nil || c.Same != tc.same || runs != tc.runs {
+			t.Errorf("%q: %+v, %v after %d runs, want same %v after %d", tc.reports, c, err, runs, tc.same, tc.runs)
+		}
+	}
+}
+
 // TestCompareRepeated: a report is taken when the platform has
 // given it twice, for now and then one lacks some lines.
 func TestCompareRepeated(t *testing.T) {

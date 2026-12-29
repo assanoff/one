@@ -116,6 +116,7 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cfg.compare", "bas
 <div class="row"><select name="arg.mode" aria-label="Что загрузить"><option value="load">файл целиком</option><option value="merge">только объекты:</option></select>
 <input name="arg.objects" size="44" placeholder="Catalog.Товары, CommonModule.Обмен" aria-label="Объекты"></div>
 <div class="row"><label><input type="checkbox" name="arg.overwrite" value="true"> поверх непринятых правок (--overwrite)</label>
+<label><input type="checkbox" name="arg.drop_rights" value="true"> роли без прав на то, чего в базе нет (--drop-rights)</label>
 <label><input type="checkbox" name="preview" value="true"> только план</label></div>
 <button class="main">Загрузить в основную конфигурацию</button></form>
 <div class="said"></div>

@@ -141,6 +141,21 @@ func (r *Runner) Compare(ctx context.Context, conn Conn, step, first, second str
 func (r *Runner) CompareBy(ctx context.Context, conn Conn, step, first, second, mapping string, full bool) (
 	*Comparison, error,
 ) {
+	return r.compareBy(ctx, conn, step, first, second, mapping, full, r.sameTwice)
+}
+
+// CompareLight is CompareBy that asks only once more when the answer is that
+// the configurations are the same: for a check whose miss another one finds.
+func (r *Runner) CompareLight(ctx context.Context, conn Conn, step, first, second, mapping string, full bool) (
+	*Comparison, error,
+) {
+	return r.compareBy(ctx, conn, step, first, second, mapping, full, r.compare)
+}
+
+// compareBy is CompareBy; same checks the answer that there is no difference.
+func (r *Runner) compareBy(ctx context.Context, conn Conn, step, first, second, mapping string, full bool,
+	same func(ctx context.Context, conn Conn, step, dir, first, second, mapping string, full bool) (*Comparison, error),
+) (*Comparison, error) {
 	dir := filepath.Join(cmp.Or(r.TempDir, os.TempDir()), "one-compare")
 	if !r.Preview {
 		var err error
@@ -154,7 +169,7 @@ func (r *Runner) CompareBy(ctx context.Context, conn Conn, step, first, second, 
 		return nil, err
 	}
 	if c.Same {
-		if c, err = r.sameTwice(ctx, conn, step, dir, first, second, mapping, full); err != nil {
+		if c, err = same(ctx, conn, step, dir, first, second, mapping, full); err != nil {
 			return nil, err
 		}
 	}

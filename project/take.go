@@ -12,16 +12,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/spf13/fileflow"
 
 	"github.com/assanoff/one/config"
-	"github.com/assanoff/one/data"
 	"github.com/assanoff/one/git"
-	"github.com/assanoff/one/platform"
 )
 
 // Take brings named objects, whole, from another configuration into the main
@@ -71,22 +68,26 @@ type Taken struct {
 	Updated bool     `json:"updated,omitempty"` // the database configuration too
 }
 
-// take is one run of Take.
+// take is one run of Take: a merge of objects over the files of a project.
 type take struct {
-	p       *Project
-	o       TakeOptions
-	dir     string // the files of the run
-	scratch platform.Conn
+	ObjectMerge
+	p *Project
+	o TakeOptions
 
-	files  string    // the dump of the configuration of the base, then of the build
-	repo   *git.Repo // git over files
-	before string    // the tree of files as the base had them
+	inBase, inSource map[string]string // the objects of both, by name, with their identifiers
 
-	base, source map[string]string // the objects of both, by name, with their identifiers
-	role         map[string][]byte // the rights of the roles of the source asked for
-	objects      []string          // the objects to take, those the source has
-	skipped      []string
-	sourceOrder  bool // take the order of all the objects from the source
+	repo    *git.Repo // git over files
+	before  string    // the tree of files as the base had them
+	skipped []string  // asked for, but only the base has them
+}
+
+// takeAdvice is what one cfg merge says to do about a refusal.
+var takeAdvice = Advice{
+	Refs: "возьмите и их: добавьте --take %s\nили очистите ссылки: --clear-unresolved – реквизит такого типа " +
+		"станет строкой, а роль, подсистема и подобные потеряют такую строку",
+	Rights: "возьмите и эти объекты или согласитесь на потерю: --clear-unresolved",
+	Parts: "обычно это значит, что взятое опирается на реквизиты объектов, которых в базе нет: " +
+		"возьмите и эти объекты или согласитесь на потерю – --clear-unresolved",
 }
 
 // Take is one cfg merge. With no Root there are no files: only the base.
@@ -94,12 +95,18 @@ func (p *Project) Take(ctx context.Context, o TakeOptions) (*Taken, error) {
 	if err := p.Base.Writable(false); err != nil {
 		return nil, err
 	}
-	t := &take{p: p, o: o}
-	if err := t.open(ctx); err != nil {
+	t := &take{p: p, o: o, ObjectMerge: ObjectMerge{
+		Runner: p.Runner, Say: p.Say, Source: o.Source, Base: p.Base.Name, Objects: o.Objects, Clear: o.Clear,
+		Advice: takeAdvice, whole: true,
+	}}
+	if !o.Clear {
+		t.unlisted = t.missingRights
+	}
+	if err := t.begin(ctx); err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(t.dir) //nolint:errcheck // a scratch folder
-	done, cf, err := t.build(ctx)
+	defer os.RemoveAll(t.Dir) //nolint:errcheck // a scratch folder
+	done, cf, err := t.assemble(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w\nбаза %s не изменена", err, p.Base.Name)
 	}
@@ -129,17 +136,17 @@ func (p *Project) Take(ctx context.Context, o TakeOptions) (*Taken, error) {
 	return done, nil
 }
 
-// open makes the folder of the run and learns what the base has. With a
+// begin makes the folder of the run and learns what the base has. With a
 // project it refuses a base that differs from the files, and uncommitted
 // edits in the files of the objects asked for.
-func (t *take) open(ctx context.Context) error {
+func (t *take) begin(ctx context.Context) error {
 	p := t.p
 	if p.Root == "" {
 		var err error
-		if t.dir, err = os.MkdirTemp("", "one-merge-"); err != nil {
+		if t.Dir, err = os.MkdirTemp("", "one-merge-"); err != nil {
 			return err
 		}
-		t.files = filepath.Join(t.dir, "files")
+		t.files = filepath.Join(t.Dir, "files")
 	} else {
 		if err := p.Check(); err != nil {
 			return err
@@ -150,15 +157,14 @@ func (t *take) open(ctx context.Context) error {
 		if err := t.inSync(ctx); err != nil {
 			return err
 		}
-		t.dir = p.oneDir("merge")
-		if err := os.RemoveAll(t.dir); err != nil {
+		t.Dir = p.oneDir("merge")
+		if err := os.RemoveAll(t.Dir); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(t.dir, 0o755); err != nil {
+		if err := os.MkdirAll(t.Dir, 0o755); err != nil {
 			return err
 		}
 	}
-	t.scratch = platform.Conn{File: filepath.Join(t.dir, "base")}
 	return nil
 }
 
@@ -219,123 +225,49 @@ func (t *take) inSync(ctx context.Context) error {
 	return nil
 }
 
-// designer runs the Designer; what it was for heads the error.
-func (t *take) designer(ctx context.Context, conn platform.Conn, step, what string, opts ...string) error {
-	if _, err := t.p.Runner.Designer(ctx, conn, step, opts...); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
-}
-
-// build makes the .cf of the base with the objects taken and checks it.
-func (t *take) build(ctx context.Context) (*Taken, string, error) {
-	p := t.p
-	source, err := t.o.Fetch(ctx, t.dir)
+// assemble makes the .cf of the base with the objects taken and checks it.
+func (t *take) assemble(ctx context.Context) (*Taken, string, error) {
+	source, err := t.o.Fetch(ctx, t.Dir)
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := p.Runner.CreateInfobase(ctx, t.scratch.File, ""); err != nil {
-		return nil, "", fmt.Errorf("служебная база не создана: %w", err)
-	}
-	if err := t.readSource(ctx, source); err != nil {
+	if err := t.open(ctx, source); err != nil {
 		return nil, "", err
 	}
-	was, built := filepath.Join(t.dir, "was.cf"), filepath.Join(t.dir, "built.cf")
+	t.inSource = objectIDs(t.source)
+	was, built := filepath.Join(t.Dir, "was.cf"), filepath.Join(t.Dir, "built.cf")
 	if err := t.readBase(ctx, was); err != nil {
 		return nil, "", err
 	}
 	if err := t.resolve(); err != nil {
 		return nil, "", err
 	}
-	p.Say("Объединение: %s из %s; остальное – как в %s", strings.Join(t.objects, ", "), t.o.Source, p.Base.Name)
-	done, err := t.mergeAndVerify(ctx, source, was, built)
-	if errors.Is(err, errOrder) {
-		// Attributes in another order: they come only with the order of all
-		// the objects.
-		if err := t.designer(ctx, t.scratch, "take-to", "служебная база не собрана", "/LoadCfg", was); err != nil {
-			return nil, "", err
-		}
-		p.Say("В источнике другой порядок реквизитов взятого: он берётся только вместе с порядком всех объектов")
-		t.sourceOrder = true
-		done, err = t.mergeAndVerify(ctx, source, was, built)
-	}
-	return done, built, err
-}
-
-// errOrder is a build that has all of the objects taken but the order of
-// their parts.
-var errOrder = errors.New("порядок реквизитов не как в источнике")
-
-func (t *take) mergeAndVerify(ctx context.Context, source, was, built string) (*Taken, error) {
-	if err := t.merge(ctx, source); err != nil {
-		return nil, err
-	}
-	dump, _ := DumpToFiles(t.files)
-	if err := t.designer(ctx, t.scratch, "take-dump", "сборка не выгружена", dump...); err != nil {
-		_ = os.RemoveAll(t.files) // broken halfway, as in trees
-		return nil, err
-	}
-	if err := t.designer(ctx, t.scratch, "take-cf", "сборка не выгружена в .cf", "/DumpCfg", built); err != nil {
-		return nil, err
-	}
-	return t.verify(ctx, source, was, built)
-}
-
-// dumpInfo writes the list of the objects of conn into dir and reads it.
-func (t *take) dumpInfo(ctx context.Context, conn platform.Conn, dir string) (map[string]string, error) {
-	if err := t.designer(ctx, conn, "take-objects", "список объектов не прочитан",
-		"/DumpConfigToFiles", dir, "-Format", "Hierarchical", "-configDumpInfoOnly"); err != nil {
-		return nil, err
-	}
-	return readObjects(filepath.Join(dir, dumpInfoName))
-}
-
-// readSource loads the source into the scratch base for the names and the
-// identifiers of its objects, and for the rights of the roles asked for.
-func (t *take) readSource(ctx context.Context, cf string) error {
-	if err := t.designer(ctx, t.scratch, "take-source", t.o.Source+" не прочитан", "/LoadCfg", cf); err != nil {
-		return err
-	}
-	var err error
-	if t.source, err = t.dumpInfo(ctx, t.scratch, filepath.Join(t.dir, "source-info")); err != nil {
-		return err
-	}
-	want := []string{"Configuration"}
-	for _, o := range t.o.Objects {
-		if strings.HasPrefix(o, "Role.") && t.source[o] != "" {
-			want = append(want, o)
-		}
-	}
-	list, root := filepath.Join(t.dir, "list.txt"), t.sourceRoot()
-	if err := writeList(list, want); err != nil {
-		return err
-	}
-	if err := t.designer(ctx, t.scratch, "take-root", "состав "+t.o.Source+" не прочитан",
-		"/DumpConfigToFiles", root, "-Format", "Hierarchical", "-listFile", list); err != nil {
-		return err
-	}
-	t.role = map[string][]byte{}
-	for _, o := range want[1:] {
-		rights, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(objectPath(o)), "Ext", "Rights.xml"))
-		if err != nil {
+	t.Say("Объединение: %s из %s; остальное – как в %s", strings.Join(t.objects, ", "), t.Source, t.Base)
+	var done *Taken
+	err = t.build(ctx, source, was, func() error {
+		dump, _ := DumpToFiles(t.files)
+		if err := t.designer(ctx, t.scratch, "take-dump", "сборка не выгружена", dump...); err != nil {
+			_ = os.RemoveAll(t.files) // broken halfway, as in trees
 			return err
 		}
-		t.role[o] = rights
-	}
-	return nil
+		if err := t.designer(ctx, t.scratch, "take-cf", "сборка не выгружена в .cf", "/DumpCfg", built); err != nil {
+			return err
+		}
+		done, err = t.verify(ctx, source, was, built)
+		return err
+	})
+	return done, built, err
 }
-
-func (t *take) sourceRoot() string { return filepath.Join(t.dir, "source") }
 
 // readBase saves the configuration of the base as cf, loads it into the
 // scratch base and learns its objects. Without a project it is dumped there
 // for the comparison with the build: with one, the snapshot is that dump.
 func (t *take) readBase(ctx context.Context, cf string) error {
-	if err := t.designer(ctx, t.p.Conn, "take-base", "конфигурация "+t.p.Base.Name+" не выгружена",
+	if err := t.designer(ctx, t.p.Conn, "take-base", "конфигурация "+t.Base+" не выгружена",
 		"/DumpCfg", cf); err != nil {
 		return err
 	}
-	if err := t.designer(ctx, t.scratch, "take-to", "служебная база не собрана", "/LoadCfg", cf); err != nil {
+	if err := t.load(ctx, cf); err != nil {
 		return err
 	}
 	if t.p.Root == "" {
@@ -355,8 +287,8 @@ func (t *take) readBase(ctx context.Context, cf string) error {
 			return err
 		}
 	}
-	var err error
-	t.base, err = readObjects(filepath.Join(t.files, dumpInfoName))
+	list, err := readMetadata(filepath.Join(t.files, dumpInfoName))
+	t.inBase = objectIDs(list)
 	return err
 }
 
@@ -365,18 +297,18 @@ func (t *take) readBase(ctx context.Context, cf string) error {
 // name is refused: the merge would rename it, and so change all that refers
 // to it.
 func (t *take) resolve() error {
-	baseName, sourceName := swap(t.base), swap(t.source)
+	baseName, sourceName := swap(t.inBase), swap(t.inSource)
 	var unknown, renamed []string
-	for _, o := range t.o.Objects {
-		in, had := t.source[o], t.base[o]
+	for _, o := range t.Objects {
+		in, had := t.inSource[o], t.inBase[o]
 		there, here := sourceName[had], baseName[in] // "" for ""
 		switch {
 		case in == "" && had == "":
 			unknown = append(unknown, o+t.like(o))
 		case there != "" && there != o:
-			renamed = append(renamed, fmt.Sprintf("%s базы %s в источнике называется %s", o, t.p.Base.Name, there))
+			renamed = append(renamed, fmt.Sprintf("%s базы %s в источнике называется %s", o, t.Base, there))
 		case here != "" && here != o:
-			renamed = append(renamed, fmt.Sprintf("%s источника в базе %s называется %s", o, t.p.Base.Name, here))
+			renamed = append(renamed, fmt.Sprintf("%s источника в базе %s называется %s", o, t.Base, here))
 		case in == "":
 			t.skipped = append(t.skipped, o)
 		default:
@@ -385,29 +317,18 @@ func (t *take) resolve() error {
 	}
 	switch {
 	case len(unknown) > 0:
-		return config.NotFound("в %s нет объектов: %s", t.o.Source, strings.Join(unknown, ", "))
+		return config.NotFound("в %s нет объектов: %s", t.Source, strings.Join(unknown, ", "))
 	case len(renamed) > 0:
 		return refused("объект переименован:\n%s\nобъединение переименовало бы его и там, где на него ссылаются: "+
 			"сначала дайте ему в обеих конфигурациях одно имя", firstLines(renamed, 20))
 	case len(t.objects) == 0:
 		return refused("брать нечего: %s – только в %s, а объединение объекты не удаляет",
-			strings.Join(t.skipped, ", "), t.p.Base.Name)
+			strings.Join(t.skipped, ", "), t.Base)
 	case len(t.skipped) > 0:
-		t.p.Say("Пропущено: %s – только в %s, в источнике их нет, а объединение объекты не удаляет",
-			strings.Join(t.skipped, ", "), t.p.Base.Name)
+		t.Say("Пропущено: %s – только в %s, в источнике их нет, а объединение объекты не удаляет",
+			strings.Join(t.skipped, ", "), t.Base)
 	}
 	return nil
-}
-
-// like is the object of the source whose name differs from o in case only,
-// as a hint.
-func (t *take) like(o string) string {
-	for name := range t.source {
-		if strings.EqualFold(name, o) {
-			return " (есть " + name + ")"
-		}
-	}
-	return ""
 }
 
 func swap(m map[string]string) map[string]string {
@@ -418,118 +339,16 @@ func swap(m map[string]string) map[string]string {
 	return out
 }
 
-// unresolved is what the Designer says of an object the ones taken refer to
-// and the base does not have; the lines after it are the places.
-var unresolved = regexp.MustCompile(`^Неразрешимые ссылки на объект (\S+) `)
-
-// parseUnresolved are the objects missing, with the places that refer to
-// them, by the log of a merge.
-func parseUnresolved(log string) map[string][]string {
-	missing := map[string][]string{}
-	name := ""
-	for l := range strings.SplitSeq(log, "\n") {
-		l = strings.TrimSpace(l)
-		if m := unresolved.FindStringSubmatch(l); m != nil {
-			if name = topObject(platform.ObjectName(m[1])); missing[name] == nil {
-				missing[name] = []string{}
-			}
-		} else if name != "" && l != "" {
-			missing[name] = append(missing[name], l)
-		}
-	}
-	return missing
-}
-
-// topObject is the object of the configuration a full name belongs to:
-// Catalog.Товары of Catalog.Товары.Attribute.Артикул.
-func topObject(full string) string {
-	parts := strings.SplitN(full, ".", 3)
-	if len(parts) < 2 {
-		return full
-	}
-	return parts[0] + "." + parts[1]
-}
-
-// merge merges the objects into the scratch base. When they refer to what
-// the base will not have, it goes on with that taken too, to learn all that
-// is missing at once, and refuses with the list. A right of a role on a
-// missing object the Designer drops without a word: it counts as missing
-// here.
-func (t *take) merge(ctx context.Context, source string) error {
-	missing := map[string][]string{}
-	for {
-		names := slices.Concat(t.objects, slices.Sorted(maps.Keys(missing)))
-		found, err := t.mergeOnce(ctx, source, names)
-		if err != nil {
-			return err
-		}
-		if len(missing) == 0 && !t.o.Clear {
-			for name, places := range t.missingRights() {
-				found[name] = append(found[name], places...)
-			}
-		}
-		if len(found) == 0 {
-			break
-		}
-		maps.Copy(missing, found)
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	names := slices.Sorted(maps.Keys(missing))
-	lines := make([]string, len(names))
-	for i, n := range names {
-		lines[i] = n + " ← " + strings.Join(missing[n], "; ")
-	}
-	return refused("взятое ссылается на объекты, которых в %s нет (%d):\n%s\n"+
-		"возьмите и их: добавьте --take %s\nили очистите ссылки: --clear-unresolved – реквизит такого типа станет строкой, "+
-		"а роль, подсистема и подобные потеряют такую строку",
-		t.p.Base.Name, len(names), firstLines(lines, 40), strings.Join(names, ","))
-}
-
-// mergeOnce merges the objects named. It returns the others they refer to
-// that the base does not have, with the places: nothing is merged then.
-func (t *take) mergeOnce(ctx context.Context, source string, names []string) (map[string][]string, error) {
-	settings := filepath.Join(t.dir, "settings.xml")
-	doc, err := takeSettings(t.sourceRoot(), names, !t.sourceOrder)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(settings, doc, 0o644); err != nil {
-		return nil, err
-	}
-	opts := []string{"/MergeCfg", source, "-Settings", settings}
-	if t.o.Clear {
-		opts = append(opts, "-ClearUnresolvedRefs")
-	}
-	r := *t.p.Runner
-	r.NoLog = true // an unresolved reference is told in our words
-	res, err := r.Designer(ctx, t.scratch, "take-merge", opts...)
-	if err == nil {
-		return map[string][]string{}, nil
-	}
-	if res != nil && ctx.Err() == nil {
-		found := parseUnresolved(res.Log)
-		maps.DeleteFunc(found, func(name string, _ []string) bool {
-			return slices.Contains(names, name) || t.source[name] == ""
-		})
-		if len(found) > 0 {
-			return found, nil
-		}
-		t.p.Runner.PrintLog(res)
-	}
-	return nil, fmt.Errorf("объекты не объединены: %w", err)
-}
-
 // missingRights are the objects the roles taken give rights to and the base
-// will not have, with the roles.
+// will not have, with the roles: they count as missing before the build is
+// checked, so that all there is to take is told at once.
 func (t *take) missingRights() map[string][]string {
 	missing := map[string][]string{}
-	here := swap(t.base)
+	here := swap(t.inBase)
 	for _, role := range slices.Sorted(maps.Keys(t.role)) {
 		for _, o := range rightsOn(t.role[role]) {
-			id := t.source[o]
-			if id != "" && here[id] == "" && t.base[o] == "" && !slices.Contains(t.objects, o) {
+			id := t.inSource[o]
+			if id != "" && here[id] == "" && t.inBase[o] == "" && !slices.Contains(t.objects, o) {
 				missing[o] = append(missing[o], role+", права")
 			}
 		}
@@ -537,115 +356,35 @@ func (t *take) missingRights() map[string][]string {
 	return missing
 }
 
-// verify compares the build with the source and with what the base had.
+// verify checks the build and tells what it is, by the files of it too.
 func (t *take) verify(ctx context.Context, source, was, built string) (*Taken, error) {
-	p := t.p
-	p.Say("Сверка сборки: взятое – с %s, остальное – с прежней %s", t.o.Source, p.Base.Name)
-	done := &Taken{
-		Base: p.Base.Name, Source: t.o.Source, Objects: t.objects, Skipped: t.skipped, Plan: t.o.Plan,
-	}
-	for _, o := range t.objects {
-		if t.base[o] == "" {
-			done.New = append(done.New, o)
-		}
-	}
-	// The source: by names, as the merge pairs the objects.
-	c, err := p.Runner.CompareBy(ctx, t.scratch, "take-verify", built, source, platform.ByNames, false)
-	if err != nil {
-		return nil, fmt.Errorf("сборка не сравнена с источником: %w", err)
-	}
-	if other := changesOf(c, func(o string) bool { return slices.Contains(t.objects, o) }); len(other) > 0 {
-		if !t.sourceOrder && slices.ContainsFunc(other, moved) {
-			return nil, errOrder
-		}
-		if !t.o.Clear {
-			return nil, refused("собранное не равно источнику:\n%s\n"+
-				"обычно это значит, что взятое опирается на реквизиты объектов, которых в базе нет: "+
-				"возьмите и эти объекты или согласитесь на потерю – --clear-unresolved", firstLines(other, 40))
-		}
-		done.Cleared = other
-	}
-	// The base before: by identifiers, so that an attribute renamed is one.
-	if c, err = p.Runner.CompareBy(ctx, t.scratch, "take-changes", was, built, platform.ByIDs, false); err != nil {
-		return nil, fmt.Errorf("сборка не сравнена с прежней конфигурацией: %w", err)
-	}
-	alien := func(o string) bool { return !slices.Contains(t.objects, o) }
-	if other := changesOf(c, alien); len(other) > 0 {
-		return nil, refused("объединение изменило не только названное:\n%s", firstLines(other, 40))
-	}
-	lost, err := t.lostRights()
+	c, err := t.check(ctx, source, was, built)
 	if err != nil {
 		return nil, err
 	}
-	if len(lost) > 0 && !t.o.Clear {
-		return nil, refused("в роли не вошли права на то, чего в %s нет:\n%s\n"+
-			"возьмите и эти объекты или согласитесь на потерю: --clear-unresolved", p.Base.Name, firstLines(lost, 40))
+	done := &Taken{
+		Base: t.Base, Source: t.Source, Objects: t.objects, Skipped: t.skipped, Plan: t.o.Plan,
+		Cleared: append(c.unequal, lines(c.lost)...),
 	}
-	done.Cleared = append(done.Cleared, lost...)
-	if len(changesOf(c, func(string) bool { return true })) == 0 {
-		done.Same = true
+	for _, o := range t.objects {
+		if t.inBase[o] == "" {
+			done.New = append(done.New, o)
+		}
+	}
+	if done.Same = c.same(); done.Same {
 		return done, nil
 	}
-	done.Report = strings.Join(c.Lines(), "\n")
+	done.Report = strings.Join(c.changes.Lines(), "\n")
 	if done.Files, err = t.verifyFiles(ctx); err != nil {
 		return nil, err
 	}
 	if len(done.New) > 0 {
 		done.Open, err = openRoles(t.files)
 	}
-	if p.Root == "" {
+	if t.p.Root == "" {
 		done.Files = nil
 	}
 	return done, err
-}
-
-// changesOf are the lines of a comparison about the objects pick takes, and
-// about the configuration itself when it takes "". The place of an object
-// among the others is no change of it.
-func changesOf(c *platform.Comparison, pick func(object string) bool) []string {
-	var lines, object []string
-	head := platform.Row{}
-	flush := func() {
-		// An object listed without a mark and with nothing under it but its
-		// place is not changed.
-		if len(object) > 1 || len(object) == 1 && (head.Mark != "" || !isObject(head.Text)) {
-			lines = append(lines, object...)
-		}
-		object = nil
-	}
-	on := false
-	for _, r := range c.Rows() {
-		switch {
-		case r.Depth == 0: // the configuration
-			continue
-		case r.Depth == 1:
-			flush()
-			head = r
-			name := ""
-			if isObject(r.Text) {
-				name = platform.ObjectName(r.Text)
-			}
-			on = pick(name)
-		case r.Depth == 2 && r.Mark == platform.Moved:
-			continue
-		}
-		if on {
-			object = append(object, strings.Repeat("  ", r.Depth-1)+r.Mark+r.Text)
-		}
-	}
-	flush()
-	return lines
-}
-
-// moved tells the line of a place in the order among those of changesOf.
-func moved(line string) bool {
-	return strings.HasPrefix(strings.TrimLeft(line, " "), platform.Moved)
-}
-
-// isObject tells the line of an object, Справочник.Товары, from the line of a
-// property, «Версия - Изменено».
-func isObject(text string) bool {
-	return strings.Contains(text, ".") && !strings.Contains(text, " ")
 }
 
 // verifyFiles refuses a build whose files differ from the files of the base
@@ -685,7 +424,7 @@ func (t *take) verifyFiles(ctx context.Context) ([]string, error) {
 		switch {
 		case f == "Configuration.xml":
 			a, b = t.withoutTaken(a), t.withoutTaken(b)
-			if reordered = !sameXML(a, b); reordered && !sameXML(sortedObjects(a), sortedObjects(b)) {
+			if reordered = !sameXML(a, b); reordered && !onlyOrder(a, b) {
 				bad = append(bad, f)
 			}
 		case strings.HasPrefix(f, "Roles/"):
@@ -740,76 +479,14 @@ func (t *take) withoutTaken(doc []byte) []byte {
 	return doc
 }
 
-// childObjects is the list of the objects in Configuration.xml.
-var childObjects = regexp.MustCompile(`(?s)<ChildObjects>.*</ChildObjects>`)
-
-// sortedObjects is Configuration.xml with the lines of the objects sorted.
-func sortedObjects(doc []byte) []byte {
-	return childObjects.ReplaceAllFunc(doc, func(list []byte) []byte {
-		lines := strings.Fields(string(list))
-		slices.Sort(lines[1 : len(lines)-1])
-		return []byte(strings.Join(lines, "\n"))
-	})
-}
-
-// rightsObject is one object in the rights of a role.
-var rightsObject = regexp.MustCompile(`(?s)<object>\s*<name>([^<]*)</name>.*?</object>`)
-
 // withoutParts is the rights of a role without those on the parts of the
 // objects taken, their attributes and commands: they go or change the name
 // with the parts.
 func (t *take) withoutParts(rights []byte) []byte {
-	return rightsObject.ReplaceAllFunc(rights, func(item []byte) []byte {
-		name := string(rightsObject.FindSubmatch(item)[1])
-		if top := topObject(name); top != name && slices.Contains(t.objects, top) {
-			return nil
-		}
-		return item
+	return rightsWithout(rights, func(name string) bool {
+		top := topObject(name)
+		return top != name && slices.Contains(t.objects, top)
 	})
-}
-
-// rightsOn are the objects of the configuration the rights of a role name.
-func rightsOn(rights []byte) []string {
-	var names []string
-	for _, m := range rightsObject.FindAllSubmatch(rights, -1) {
-		if o := topObject(string(m[1])); !slices.Contains(names, o) {
-			names = append(names, o)
-		}
-	}
-	return names
-}
-
-// lostRights are the rights of the roles taken that the build does not have
-// because it has no such part of an object, an attribute or a command. The
-// Designer drops them without a word and calls the roles equal.
-func (t *take) lostRights() ([]string, error) {
-	if len(t.role) == 0 {
-		return nil, nil
-	}
-	list, err := readMetadata(filepath.Join(t.files, dumpInfoName))
-	if err != nil {
-		return nil, err
-	}
-	has := map[string]bool{}
-	addNames(has, list)
-	var lost []string
-	for _, role := range slices.Sorted(maps.Keys(t.role)) {
-		rights, err := os.ReadFile(filepath.Join(t.files, filepath.FromSlash(objectPath(role)), "Ext", "Rights.xml"))
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range rightsObject.FindAllSubmatch(rights, -1) {
-			has[string(m[1])] = true
-		}
-		for _, m := range rightsObject.FindAllSubmatch(t.role[role], -1) {
-			// A standard attribute is there whenever its object is.
-			name := string(m[1])
-			if !has[name] && !strings.HasPrefix(name, "Configuration.") && !strings.Contains(name, ".Standard") {
-				lost = append(lost, role+": права на "+name)
-			}
-		}
-	}
-	return lost, nil
 }
 
 // openRoles are the roles in the dump root that give rights to new objects
@@ -859,50 +536,4 @@ func (t *take) export(paths []string) error {
 		}
 	}
 	return p.saveBuilt()
-}
-
-// objectPath is where the files of an object lie in a dump, without .xml:
-// Catalogs/Товары of Catalog.Товары.
-func objectPath(name string) string {
-	kind, rest, _ := strings.Cut(name, ".")
-	return data.Folder(kind) + "/" + rest
-}
-
-// metadata is an object of ConfigDumpInfo.xml or a part of one.
-type metadata struct {
-	Name  string     `xml:"name,attr"` // full: Catalog.Товары.Attribute.Артикул
-	ID    string     `xml:"id,attr"`
-	Parts []metadata `xml:"Metadata"`
-}
-
-func readMetadata(file string) ([]metadata, error) {
-	var doc struct {
-		List []metadata `xml:"ConfigVersions>Metadata"`
-	}
-	err := readXML(file, &doc)
-	return doc.List, err
-}
-
-// readObjects are the objects of a configuration, by its ConfigDumpInfo.xml:
-// their full names with their identifiers.
-func readObjects(file string) (map[string]string, error) {
-	list, err := readMetadata(file)
-	if err != nil {
-		return nil, err
-	}
-	objects := map[string]string{}
-	for _, m := range list {
-		if strings.Count(m.Name, ".") == 1 && !strings.HasPrefix(m.Name, "Configuration.") {
-			objects[m.Name] = m.ID
-		}
-	}
-	return objects, nil
-}
-
-// addNames adds to names the full names of the list with all their parts.
-func addNames(names map[string]bool, list []metadata) {
-	for _, m := range list {
-		names[m.Name] = true
-		addNames(names, m.Parts)
-	}
 }

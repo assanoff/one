@@ -31,7 +31,7 @@ import (
 func newPushCmd(a *app) *cobra.Command {
 	var base, cf string
 	var merge []string
-	var overwrite, allowProd bool
+	var overwrite, dropRights, allowProd bool
 	c := &cobra.Command{
 		Use:   "push [база]",
 		Short: "Доставляет .cf из коммита в основную конфигурацию базы через агента и сверяет её с git",
@@ -51,20 +51,28 @@ func newPushCmd(a *app) *cobra.Command {
 
   1. сравнивает конфигурацию базы данных с основной. Отличия – чьи-то
      непринятые правки: доставки нет, а отличия – в ответе;
-  2. выгружает основную конфигурацию в <база>-<время>-before-push.cf;
-  3. загружает .cf целиком или объединяет только объекты --merge: объект
+  2. с --merge делает то же объединение в своей служебной базе и сверяет его:
+     названные объекты – с .cf, остальные – с прежними. Не сошлось – отказ
+     (код 5) с причиной, база не тронута;
+  3. выгружает основную конфигурацию в <база>-<время>-before-push.cf;
+  4. загружает .cf целиком или объединяет только объекты --merge: объект
      заменяется нашей версией целиком, новый – добавляется, остальные объекты
-     базы не меняются;
-  4. снова сравнивает: что изменит F7;
-  5. выгружает основную конфигурацию в <база>-<время>-after-push.cf.
+     базы и их порядок не меняются;
+  5. снова сравнивает: что изменит F7;
+  6. выгружает основную конфигурацию в <база>-<время>-after-push.cf.
 
 Потом one сверяет этот .cf с git: с --merge – только доставленные объекты.
 Отличия – код 1. Передумали до F7 – one cfg rollback.
+
+Роль из --merge даёт права на объект или реквизит, которых в базе нет, – отказ
+со списком: в базу эти права не войдут. Назовите в --merge и эти объекты или
+доставьте роль без таких прав: --drop-rights. Что не вошло, one напечатает.
 
 --overwrite доставляет поверх тех и других правок – не попавших в git и не
 принятых – и печатает, что именно затирает.`,
 		Example: `  one push --allow-prod                          HEAD → shop-prod
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
+  one push shop-test --merge Role.Кладовщик --drop-rights
   one push -b shop-test                          то же, что one push shop-test
   one push -n --allow-prod                       план, ничего не меняя`,
 		Args:              args(0, 1),
@@ -80,6 +88,9 @@ func newPushCmd(a *app) *cobra.Command {
 				if _, err := objectDir(o); err != nil {
 					return usageError{err}
 				}
+			}
+			if dropRights && len(merge) == 0 {
+				return wrongCall(c, "--drop-rights – только с --merge: целиком .cf приносит и роли, и всё, на что они дают права")
 			}
 			if cf != "" && !fileflow.Exists(cf) {
 				return config.NotFound("нет файла %s", cf)
@@ -140,6 +151,9 @@ func newPushCmd(a *app) *cobra.Command {
 			if overwrite {
 				req.Args["overwrite"] = true
 			}
+			if dropRights { // an agent of an older version does not know it
+				req.Args["drop_rights"] = true
+			}
 			say(a, c, "%s → %s (агент %s)", cf, b.Name, b.Agent.Name)
 			if !a.preview {
 				say(a, c, "загружаю .cf на агента: %s", remote)
@@ -162,6 +176,12 @@ func newPushCmd(a *app) *cobra.Command {
 				_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: затёрты непринятые правки (--overwrite):\n%s\n",
 					b.Name, res.Unaccepted.Report)
 			}
+			if a.quiet && len(res.LostRights) > 0 {
+				_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: роли пришли без прав на то, чего там нет (--drop-rights):\n", b.Name)
+				for _, l := range res.LostRights {
+					_, _ = fmt.Fprintf(c.ErrOrStderr(), "    %s\n", l)
+				}
+			}
 			if res.Backup != "" {
 				say(a, c, "прежняя основная конфигурация на агенте: %s", res.Backup)
 			}
@@ -170,11 +190,12 @@ func newPushCmd(a *app) *cobra.Command {
 			if err := cl.Download(ctx, res.CF, after); err != nil {
 				return err
 			}
-			r, err := a.pushCheck(c, cp, b, pushed{after: after, cf: cf, ofHead: tag == commit}, merge)
+			d := pushed{after: after, cf: cf, ofHead: tag == commit, lost: res.LostRights}
+			r, err := a.pushCheck(c, cp, b, d, merge)
 			if a.json {
 				return errors.Join(printJSON(c, map[string]any{
 					"op": done.ID, "backup": res.Backup, "cf": res.CF, "file": after,
-					"pending": res.Pending, "report": r, "before": before,
+					"pending": res.Pending, "report": r, "before": before, "lost_rights": res.LostRights,
 				}), err)
 			}
 			if r != nil {
@@ -189,6 +210,7 @@ func newPushCmd(a *app) *cobra.Command {
 	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
 	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары); иначе – загрузка целиком")
 	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы: не попавшие в git и не принятые (F7)")
+	f.BoolVar(&dropRights, "drop-rights", false, "с --merge: доставить роли без прав на то, чего в базе нет")
 	f.BoolVar(&allowProd, "allow-prod", false, "доставить на рабочую базу (role: prod)")
 	return c
 }
@@ -284,13 +306,16 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 	if err != nil {
 		return nil, err
 	}
-	j.Dir, j.Of = snap, subject
+	j.Dir, j.Of, j.AnyOrder = snap, subject, true
 	failed := func(err error) error {
 		return fmt.Errorf("%s не сверена с git, доставки не было, база не тронута: %w", b.Name, err)
 	}
 	r, err := prod.Pull(c.Context(), j, false)
 	if err != nil {
 		return nil, failed(err)
+	}
+	if r.Reordered {
+		say(a, c, "порядок объектов %s не как в git: состав тот же, это не правка", subject.In)
 	}
 	edits := slices.Concat(r.Prod, r.Conflicts)
 	if len(merge) > 0 {
@@ -420,10 +445,12 @@ func delivered(files, merge []string) []string {
 }
 
 // pushed is what a push delivered: the .cf, whether it is the one released
-// from HEAD, and the .cf of the base after.
+// from HEAD, the rights the roles came without, told to, and the .cf of the
+// base after.
 type pushed struct {
 	cf, after string
 	ofHead    bool
+	lost      []project.LostRight
 }
 
 // pushCheck compares the main configuration of the base after a push with
@@ -437,7 +464,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 		return nil, err
 	}
 	j.Dir, _ = snapshotOf(cp, b)
-	j.Of, j.NoReport = subject, true
+	j.Of, j.NoReport, j.AnyOrder, j.Lost = subject, true, len(merge) > 0, d.lost
 	r, err := prod.Pull(c.Context(), j, false)
 	if err != nil {
 		return nil, fmt.Errorf("доставлено, но сверка с git не сделана (.cf базы – %s): %w", cf, err)
@@ -452,7 +479,10 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 		say(a, c, "%s = git (%s)", subject.Name, r.Base)
 		return r, nil
 	}
-	bad := delivered(slices.Concat(r.Prod, r.Conflicts, r.Ours, r.OldPaths()), merge)
+	bad := slices.DeleteFunc(slices.Concat(r.Prod, r.Conflicts, r.Ours, r.OldPaths()), func(f string) bool {
+		return slices.Contains(r.Narrowed, f)
+	})
+	bad = delivered(bad, merge)
 	if len(bad) > 0 {
 		list := strings.Join(bad, "\n  ")
 		differ, err := a.differing(c, d.after, d.cf, merge)
@@ -468,7 +498,11 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 		say(a, c, "записаны объединением другими словами, для Конфигуратора они равны .cf из HEAD:\n    %s",
 			strings.Join(bad, "\n    "))
 	}
-	say(a, c, "доставленные объекты = git; остальные отличия базы – выше, их push не трогал")
+	but := ""
+	if len(d.lost) > 0 {
+		but = ", кроме прав на то, чего в базе нет (--drop-rights)"
+	}
+	say(a, c, "доставленные объекты = git%s; остальные отличия базы – выше, их push не трогал", but)
 	return r, nil
 }
 

@@ -85,6 +85,7 @@ bases:
 		{shop, []string{"push", "shop-test", "-b", "shop-prod"}, ExitUsage},   // two bases
 		{shop, []string{"push", "shop-test", "-b", "shop-test"}, ExitRefused}, // one base twice
 		{shop, []string{"push", "--merge", "Товары"}, ExitUsage},              // not an object's name
+		{shop, []string{"push", "--drop-rights"}, ExitUsage},                  // of a merge alone
 		{shop, []string{"push", "--no-backup"}, ExitUsage},                    // the .cf before is always kept
 		{shop, []string{"push", "a", "b"}, ExitUsage},                         // one base
 		{shop, []string{"push", "--allow-prod", "--cf", "нет.cf"}, ExitNotFound},

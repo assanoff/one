@@ -336,6 +336,7 @@ func (a *app) pullOne(c *cobra.Command, cp *config.Project, apply bool) (*prod.R
 	if err != nil {
 		return nil, err
 	}
+	j.AnyOrder = true
 	unlock, err := j.P.Lock()
 	if err != nil {
 		return nil, err
@@ -396,6 +397,9 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к %s – коммитов после него ещё нет %s\n",
 			r.Project, s.Name, r.CF, r.CFDate, r.Base, s.In)
 	}
+	if r.Reordered {
+		_, _ = fmt.Fprintf(w, "    порядок объектов %s не как в git: состав тот же, это не правка\n", s.In)
+	}
 	if r.Same() {
 		if len(r.Noise) > 0 {
 			_, _ = fmt.Fprintf(w, "    отличий нет (кроме записи XML, файлов: %d)\n", len(r.Noise))
@@ -413,6 +417,7 @@ func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
 	}
 	printObjects(w, "конфликт: правили и у нас, и "+s.In, r.Conflicts)
 	printObjects(w, "у нас, ещё нет "+s.In, r.Ours)
+	printObjects(w, "из них роли без части прав (--drop-rights), доставьте их снова", r.Narrowed)
 	printObjects(w, "только запись XML: отступы, пустые теги, порядок прав и типов", r.Noise)
 	if r.Diff != "" {
 		_, _ = fmt.Fprintf(w, "    патч отличий %s от git: %s\n", s.Of, r.Diff)

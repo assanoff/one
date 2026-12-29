@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -60,10 +61,22 @@ func designer(args []string) error {
 		return copyFile(opt[1], of(dbOf))
 	case "/DumpConfigToFiles":
 		files, err := cfFiles(of(mainOf))
-		if err := errors.Join(err, os.RemoveAll(opt[1])); err != nil {
+		if err != nil {
 			return err
 		}
-		return putFiles(opt[1], files)
+		if slices.Contains(opt, "-configDumpInfoOnly") {
+			return putFiles(opt[1], map[string]string{"ConfigDumpInfo.xml": info(files)})
+		}
+		if list := arg("-listFile"); list != "" {
+			names, err := os.ReadFile(list)
+			maps.DeleteFunc(files, func(f, _ string) bool {
+				return !slices.Contains(strings.Fields(strings.TrimPrefix(string(names), "\ufeff")), objectOf(f))
+			})
+			return errors.Join(err, putFiles(opt[1], files))
+		}
+		return errors.Join(os.RemoveAll(opt[1]), putFiles(opt[1], files))
+	case "/MergeCfg":
+		return merge(of(mainOf), opt[1], arg("-Settings"))
 	case "/CompareCfg":
 		side := func(which string) (map[string]string, error) {
 			switch arg("-" + which + "ConfigurationType") {
@@ -84,9 +97,81 @@ func designer(args []string) error {
 	return fmt.Errorf("fake 1cv8: %q", opt)
 }
 
+// root is the file of the configuration itself.
+const root = "Configuration.xml"
+
+// objectOf is the object a file belongs to, Catalog.Товары.
+func objectOf(file string) string {
+	for dir, kind := range map[string]string{"Catalogs/": "Catalog.", "Roles/": "Role."} {
+		if rest, ok := strings.CutPrefix(file, dir); ok {
+			name, _, _ := strings.Cut(rest, "/")
+			return kind + strings.TrimSuffix(name, ".xml")
+		}
+	}
+	return "Configuration"
+}
+
+// info is the ConfigDumpInfo.xml of the files.
+func info(files map[string]string) string {
+	var b strings.Builder
+	for f := range files {
+		if o := objectOf(f); f != root {
+			fmt.Fprintf(&b, "<Metadata name=\"%s\" id=\"%s\"/>", o, o)
+		}
+	}
+	return "<ConfigDumpInfo><ConfigVersions>" + b.String() + "</ConfigVersions></ConfigDumpInfo>"
+}
+
+var (
+	taken = regexp.MustCompile(`"([^"]+)">\s*<MergeRule>GetFromSecond`)
+	right = regexp.MustCompile(`<object>\s*<name>([^<]+)</name>[^/]*</right>\s*</object>\n`)
+)
+
+// merge takes the objects of the settings from the .cf, new ones to the end
+// of the list, or everything in the order of the .cf. A right on an object
+// that is not there goes without a word.
+func merge(base, cf, settings string) error {
+	to, errTo := cfFiles(base)
+	from, errFrom := cfFiles(cf)
+	how, err := os.ReadFile(settings)
+	if err := errors.Join(errTo, errFrom, err); err != nil {
+		return err
+	}
+	var names []string
+	for _, m := range taken.FindAllStringSubmatch(string(how), -1) {
+		names = append(names, m[1])
+	}
+	for f, text := range from {
+		kind, name, _ := strings.Cut(objectOf(f), ".")
+		if !slices.Contains(names, kind+"."+name) {
+			continue
+		}
+		if line := "<" + kind + ">" + name + "</" + kind + ">"; !strings.Contains(to[root], line) {
+			to[root] = strings.Replace(to[root], "</ChildObjects>", line+"</ChildObjects>", 1)
+			text += spelled
+		}
+		to[f] = text
+	}
+	if !strings.Contains(string(how), "<ObjectOrder>GetFromMainConfiguration<") {
+		to[root] = from[root]
+	}
+	for f, text := range to {
+		to[f] = right.ReplaceAllStringFunc(text, func(item string) string {
+			kind, name, _ := strings.Cut(right.FindStringSubmatch(item)[1], ".")
+			if !strings.Contains(to[root], "<"+kind+">"+name+"</"+kind+">") {
+				return ""
+			}
+			return item
+		})
+	}
+	b, err := json.Marshal(to)
+	return errors.Join(err, os.WriteFile(base, b, 0o644))
+}
+
 // compared is the Designer's report: the legend, then the objects that
 // differ.
 func compared(a, b map[string]string) string {
+	listed := regexp.MustCompile(`<ChildObjects>.*</ChildObjects>`)
 	all := maps.Clone(a)
 	maps.Copy(all, b)
 	var lines []string
@@ -94,11 +179,21 @@ func compared(a, b map[string]string) string {
 		if strings.ReplaceAll(a[f], spelled, "") == strings.ReplaceAll(b[f], spelled, "") {
 			continue
 		}
-		l := "\t\t- Версия - Изменено"
-		if name, ok := strings.CutPrefix(f, "Catalogs/"); ok {
-			l = "\t\t- ***Справочник." + strings.TrimSuffix(name, ".xml")
+		kind, name, _ := strings.Cut(objectOf(f), ".")
+		l := map[string]string{"Catalog": "Справочник.", "Role": "Роль."}[kind] + name
+		switch _, here := a[f]; {
+		case f == root && listed.ReplaceAllString(a[f], "") == listed.ReplaceAllString(b[f], ""):
+			continue // told by the objects
+		case f == root:
+			l = "Версия - Изменено"
+		case !here:
+			l = "<--" + l
+		case b[f] == "":
+			l = "-->" + l
+		default:
+			l = "***" + l
 		}
-		lines = append(lines, l)
+		lines = append(lines, "\t\t- "+l)
 	}
 	if len(lines) > 0 {
 		lines = append([]string{"\t- ***Конфигурация.Магазин"}, lines...)

@@ -19,6 +19,7 @@ import (
 	"github.com/assanoff/one/cluster"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/platform"
+	"github.com/assanoff/one/project"
 )
 
 // TestMayStart: on a base of agent.yaml the platform starts only with the
@@ -95,8 +96,10 @@ func TestMayStart(t *testing.T) {
 }
 
 // fake1C stands for 1cv8 on the base shop-one: its two configurations are
-// texts, a .cf is a file with one, and a scratch base unpacks into a
-// Configuration.xml of two catalogs.
+// texts, a .cf is a file with one. A scratch base unpacks into a
+// Configuration.xml of two catalogs and a role, whose rights a merge there
+// leaves as they are but for lost; its comparison finds no difference, or
+// one in the catalog Товары when a side is not merged.
 type fake1C struct {
 	main, db string
 	keys     []string // of the runs on the base
@@ -104,6 +107,47 @@ type fake1C struct {
 	says     string   // with this log
 	times    int      // so many times; 0: always
 	report   string   // where the last comparison wrote
+
+	lost   string // what the role gives rights on and the base does not have
+	merged bool   // in the scratch base
+}
+
+// scratch is a run on a scratch base, by what follows the log.
+func (f *fake1C) scratch(key []string, arg func(string) string) error {
+	file := func(name, text string) error {
+		path := filepath.Join(key[1], filepath.FromSlash(name))
+		return errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(text), 0o600))
+	}
+	switch key[0] {
+	case "/MergeCfg":
+		f.merged = true
+	case "/CompareCfg":
+		report := ""
+		if arg("-SecondConfigurationType") == "MainConfiguration" { // with what was
+			report = "\t- ***Конфигурация.Магазин\r\n\t\t- ***Справочник.Товары\r\n"
+		}
+		return writeReport1C(arg("-ReportFile"), report)
+	case "/DumpConfigToFiles":
+		if slices.Contains(key, "-configDumpInfoOnly") {
+			return file("ConfigDumpInfo.xml", `<ConfigDumpInfo><ConfigVersions><Metadata name="Catalog.Товары" id="1"/>`+
+				`<Metadata name="Role.Кладовщик" id="2"/></ConfigVersions></ConfigDumpInfo>`)
+		}
+		rights := "<Rights><object><name>Catalog.Товары</name></object>"
+		if f.lost != "" && !f.merged {
+			rights += "<object><name>" + f.lost + "</name></object>"
+		}
+		return errors.Join(file("Roles/Кладовщик/Ext/Rights.xml", rights+"</Rights>"),
+			file("Configuration.xml", `<MetaDataObject><Configuration><Properties><Name>Магазин</Name></Properties><ChildObjects>`+
+				`<Role>Кладовщик</Role><Catalog>Товары</Catalog><Catalog>Склады</Catalog></ChildObjects></Configuration></MetaDataObject>`))
+	}
+	return nil
+}
+
+// writeReport1C writes a report of the Designer with the differences.
+func writeReport1C(file, differences string) error {
+	out, err := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().
+		String("\r\n\t***- Объект изменен\r\n\t^- Порядок объекта изменен\r\n\r\n" + differences)
+	return errors.Join(err, os.WriteFile(file, []byte(out), 0o600))
 }
 
 func (f *fake1C) run(_ context.Context, _ string, args []string) error {
@@ -119,12 +163,7 @@ func (f *fake1C) run(_ context.Context, _ string, args []string) error {
 		return errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "1Cv8.1CD"), nil, 0o600))
 	}
 	if arg("/F") != `C:\nowhere\shop-one` {
-		if dir := arg("/DumpConfigToFiles"); dir != "" {
-			xml := `<MetaDataObject><Configuration><Properties><Name>Магазин</Name></Properties><ChildObjects>` +
-				`<Catalog>Товары</Catalog><Catalog>Склады</Catalog></ChildObjects></Configuration></MetaDataObject>`
-			return errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "Configuration.xml"), []byte(xml), 0o600))
-		}
-		return nil
+		return f.scratch(key, arg)
 	}
 	f.keys = append(f.keys, key[0])
 	if key[0] == f.fail {
@@ -163,13 +202,15 @@ func (f *fake1C) run(_ context.Context, _ string, args []string) error {
 		f.main = f.db
 	case "/CompareCfg":
 		a, b := text("-FirstConfigurationType", "-FirstFile"), text("-SecondConfigurationType", "-SecondFile")
-		report := "\r\n\t***- Объект изменен\r\n\t^- Порядок объекта изменен\r\n\r\n"
-		if a != b {
-			report += "\t- ***Конфигурация.Магазин\r\n\t\t- ***Справочник.Товары\r\n"
+		report := ""
+		switch {
+		case strings.TrimSuffix(a, " moved") == strings.TrimSuffix(b, " moved") && a != b:
+			report = "\t- Конфигурация.Магазин\r\n\t\t- Справочник.Товары\r\n\t\t\t^Порядок объекта изменен\r\n"
+		case a != b:
+			report = "\t- ***Конфигурация.Магазин\r\n\t\t- ***Справочник.Товары\r\n"
 		}
 		f.report = arg("-ReportFile")
-		out, err := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().String(report)
-		return errors.Join(err, os.WriteFile(arg("-ReportFile"), []byte(out), 0o600))
+		return writeReport1C(f.report, report)
 	}
 	return nil
 }
@@ -275,7 +316,9 @@ func TestPush(t *testing.T) {
 }
 
 // TestPushMerge: the objects named are merged by settings that leave the
-// others alone, never loaded from XML.
+// others and their order alone, never loaded from XML, and first in a
+// scratch base: what comes out wrong there is refused before the base, and
+// no file of the refused push stays.
 func TestPushMerge(t *testing.T) {
 	ta := newTestAgent(t)
 	ta.upload(t, "shop-one-push-1.cf", "v2")
@@ -292,20 +335,75 @@ func TestPushMerge(t *testing.T) {
 		t.Errorf("push --merge ran %q, want %q", f.keys, want)
 	}
 	for object, rule := range map[string]string{
-		"Configuration.Магазин": "DoNotMerge", "Catalog.Склады": "DoNotMerge",
+		"Configuration.Магазин": "DoNotMerge", "Catalog.Склады": "DoNotMerge", "Role.Кладовщик": "DoNotMerge",
 		"Catalog.Товары": "GetFromSecondConfiguration",
 	} {
 		if !strings.Contains(f.main, `"`+object+"\">\n\t\t\t<MergeRule>"+rule+"<") {
 			t.Errorf("%s is not %s in the settings:\n%s", object, rule, f.main)
 		}
 	}
+	if !strings.Contains(f.main, "<ObjectOrder>GetFromMainConfiguration<") {
+		t.Errorf("the order of the base is not kept:\n%s", f.main)
+	}
 	if _, err := os.Stat(ta.s.cfg.Path("work/" + op.ID)); !os.IsNotExist(err) {
 		t.Errorf("the scratch base stayed: %v", err)
+	}
+	if res := op.Result.(*PushResult); ta.file(res.Backup) != "v1" || len(res.LostRights) > 0 || !slices.Equal(op.Files, []string{res.Backup, res.CF}) {
+		t.Errorf("%+v, files %q", res, op.Files)
 	}
 	f = &fake1C{main: "v1", db: "v1"}
 	_, err = ta.runFake(t, f, "push", args{"file": "shop-one-push-1.cf", "mode": "merge", "objects": "Catalog.Нет"})
 	if !errors.Is(err, config.ErrNotFound) || !strings.Contains(err.Error(), "база не тронута") || f.main != "v1" {
 		t.Errorf("an object the .cf does not have = %v, ran %q", err, f.keys)
+	}
+}
+
+// TestPushMergeRights: a role with rights on what the base does not have is
+// refused before the base, or goes without them when told to, and the result
+// names them.
+func TestPushMergeRights(t *testing.T) {
+	ta := newTestAgent(t)
+	ta.upload(t, "shop-one-push-1.cf", "v2")
+	a := args{"file": "shop-one-push-1.cf", "mode": "merge", "objects": "Role.Кладовщик,Catalog.Товары"}
+	f := &fake1C{main: "v1", db: "v1", lost: "Catalog.Бренды"}
+	op, err := ta.runFake(t, f, "push", a)
+	if !errors.Is(err, config.ErrRefused) || f.main != "v1" || slices.Contains(f.keys, "/MergeCfg") || len(op.Files) > 0 {
+		t.Errorf("a role that loses rights = %v, ran %q, files %q", err, f.keys, op.Files)
+	}
+	for _, say := range []string{"Role.Кладовщик: права на Catalog.Бренды", "--merge Catalog.Бренды", "--drop-rights", "база не тронута"} {
+		if !strings.Contains(err.Error(), say) {
+			t.Errorf("the refusal does not say %q: %v", say, err)
+		}
+	}
+	if res := op.Result.(*PushResult); res.Backup != "" {
+		t.Errorf("the refusal names %s, which is not there", res.Backup)
+	}
+	left, _ := filepath.Glob(ta.s.cfg.Path("work/*"))
+	if len(left) > 0 {
+		t.Errorf("left in work: %q", left)
+	}
+
+	a["drop_rights"] = true
+	f = &fake1C{main: "v1", db: "v1", lost: "Catalog.Бренды"}
+	op, err = ta.runFake(t, f, "push", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []project.LostRight{{Role: "Role.Кладовщик", On: "Catalog.Бренды"}}
+	if res := op.Result.(*PushResult); !slices.Equal(res.LostRights, want) || !strings.HasPrefix(f.main, "merged") {
+		t.Errorf("--drop-rights = %+v, main %s", res, f.main)
+	}
+}
+
+// TestPushMoved: another order of the objects in the main configuration is
+// not a change somebody has not accepted.
+func TestPushMoved(t *testing.T) {
+	ta := newTestAgent(t)
+	ta.upload(t, "shop-one-push-1.cf", "v2")
+	f := &fake1C{main: "v1 moved", db: "v1"}
+	op, err := ta.runFake(t, f, "push", args{"file": "shop-one-push-1.cf"})
+	if err != nil || f.main != "v2" || op.Result.(*PushResult).Unaccepted != nil {
+		t.Errorf("%v, main %s, %+v", err, f.main, op.Result)
 	}
 }
 

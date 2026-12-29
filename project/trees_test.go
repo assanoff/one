@@ -71,7 +71,7 @@ func TestHad(t *testing.T) {
 		{"merged", conf, rootConf("1.0.1", "Catalog.Поставщики", "Catalog.Склады", "Catalog.Товары"), true},
 		{"another version", conf, rootConf("1.0.9", "Catalog.Склады", "Catalog.Товары"), false},
 		{"an object of its own", conf, rootConf("1.0.1", "Catalog.Склады", "Catalog.Товары", "Catalog.Чужой"), false},
-		{"another order", conf, rootConf("1.0.1", "Catalog.Товары", "Catalog.Склады"), false},
+		{"another order", conf, rootConf("1.0.1", "Catalog.Товары", "Catalog.Склады"), true},
 	} {
 		blob := ""
 		if tc.text != "" {

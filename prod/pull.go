@@ -7,6 +7,7 @@ package prod
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,6 +39,14 @@ type Report struct {
 	Ours      []string `json:"ours"`      // ours, not on prod yet
 	Noise     []string `json:"noise"`     // only the order of lines and indentation
 	Diff      string   `json:"diff,omitempty"`
+
+	// Reordered: the configuration lists its objects in another order than
+	// git, which is no edit (Job.AnyOrder).
+	Reordered bool `json:"reordered,omitempty"`
+
+	// Narrowed are the files of Ours that are roles one push delivered without
+	// a part of their rights, told to (--drop-rights).
+	Narrowed []string `json:"narrowed,omitempty"`
 
 	// Unaccepted is what of prod is in no part above: the changes in its main
 	// configuration that wait for F7. one pull asks the agent; nil: not asked
@@ -101,6 +110,10 @@ func Pull(ctx context.Context, j *Job, apply bool) (*Report, error) {
 	}
 	return r, nil
 }
+
+// rootFile is the file of the configuration itself, with the list of its
+// objects.
+const rootFile = "Configuration.xml"
 
 func (j *Job) snap() *git.Repo {
 	return j.P.Repo().Snapshot(j.dir("files"), j.dir("index"), j.dir("objects"))
@@ -223,7 +236,24 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 	if r.Base, err = s.Describe(ctx, base); err != nil {
 		return nil, err
 	}
+	if r.Narrowed, err = j.narrowed(ctx, s, blobs[head], blobs[tree]); err != nil {
+		return nil, err
+	}
+	delivered := false // our Configuration.xml is there, in another order
+	if j.AnyOrder {
+		if delivered, err = project.Reordered(ctx, s, blobs[head][rootFile], blobs[tree][rootFile]); err != nil {
+			return nil, err
+		}
+		was, err := project.Reordered(ctx, s, blobs[base][rootFile], blobs[tree][rootFile])
+		if err != nil {
+			return nil, err
+		}
+		r.Reordered = delivered || was
+	}
 	for _, path := range prodDiff {
+		if path == rootFile && r.Reordered || slices.Contains(r.Narrowed, path) {
+			continue
+		}
 		if !slices.Contains(ours, path) {
 			if project.Noise(ctx, s, path, blobs[base][path], blobs[tree][path]) {
 				r.Noise = append(r.Noise, path)
@@ -246,10 +276,12 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 		}
 	}
 	for _, path := range ours {
-		if blobs[tree][path] != blobs[head][path] && !slices.Contains(r.Conflicts, path) {
+		if blobs[tree][path] != blobs[head][path] && !slices.Contains(r.Conflicts, path) &&
+			!slices.Contains(r.Narrowed, path) && (path != rootFile || !delivered) {
 			r.Ours = append(r.Ours, path)
 		}
 	}
+	r.Ours = append(r.Ours, r.Narrowed...)
 	if len(r.Prod)+len(r.Conflicts)+len(r.Old) > 0 {
 		paths := slices.Concat(r.Prod, r.Conflicts, r.OldPaths())
 		diff, err := s.Bytes(ctx, append([]string{"diff", "--no-renames", base, tree, "--"}, paths...)...)
@@ -264,6 +296,50 @@ func (j *Job) compare(ctx context.Context) (*Report, error) {
 		}
 	}
 	return r, nil
+}
+
+// narrowed are the files of the roles that differ from HEAD because one push
+// left out of them, told to, the rights on what the base does not have: those
+// of j.Lost, just delivered, and the ones delivered before. What came is
+// remembered beside the snapshot: once the objects are in the base too, the
+// role looks like one somebody took the rights out of.
+func (j *Job) narrowed(ctx context.Context, s *git.Repo, head, tree map[string]string) ([]string, error) {
+	file := j.dir("narrowed-roles.txt")
+	data, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	known := strings.Split(strings.TrimSpace(string(data)), "\n")
+	was := len(known)
+	for _, l := range j.Lost {
+		path := project.RightsPath(l.Role)
+		line := tree[path] + " " + path
+		if tree[path] == "" || head[path] == "" || slices.Contains(known, line) {
+			continue
+		}
+		full, errA := s.Bytes(ctx, "cat-file", "blob", head[path])
+		rights, errB := s.Bytes(ctx, "cat-file", "blob", tree[path])
+		if err := errors.Join(errA, errB); err != nil {
+			return nil, err
+		}
+		if project.Narrowed(l.Role, full, rights, j.Lost) {
+			known = append(known, line)
+		}
+	}
+	if len(known) > was {
+		if err := fileflow.ReplaceBytes(file, []byte(strings.TrimSpace(strings.Join(known, "\n"))+"\n"), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	var paths []string
+	for _, line := range known {
+		blob, path, _ := strings.Cut(line, " ")
+		if path != "" && tree[path] == blob && head[path] != blob {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	return paths, nil
 }
 
 // Unknown are those of the paths, files the base differs in from git, whose

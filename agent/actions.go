@@ -81,12 +81,21 @@ func (s *Server) dumpRun(ctx context.Context, op *Op, r *platform.Runner, conn p
 	if op.Preview {
 		return res, nil
 	}
+	return res, s.keep(op, tmp, name)
+}
+
+// keep makes a whole file of the operation, tmp, a file of the agent, name.
+func (s *Server) keep(op *Op, tmp, name string) error {
+	dir := s.cfg.Path(FilesDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
 	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
-		return nil, err
+		return err
 	}
 	s.ops.set(op, func(o *Op) { o.Files = append(o.Files, name) })
 	_, _ = fmt.Fprintf(op.log, "файл: %s\n", name)
-	return res, nil
+	return nil
 }
 
 // removePart removes a part file and what 1cv8 stopped halfway leaves
@@ -318,17 +327,19 @@ func cfgLoad(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	return nil
 }
 
-// pushArgs are push's: the .cf, in full or the objects of it, and whether
-// it may go over changes in the base nobody has accepted.
+// pushArgs are push's: the .cf, in full or the objects of it, whether it may
+// go over changes in the base nobody has accepted, and whether the roles
+// among the objects may come without the rights on what the base has not.
 type pushArgs struct {
 	name, path, mode string
 	objects          []string
 	overwrite        bool
+	dropRights       bool
 }
 
 func parsePush(s *Server, req OpRequest) (any, error) {
 	a := args(req.Args)
-	if err := a.only("file", "mode", "objects", "overwrite"); err != nil {
+	if err := a.only("file", "mode", "objects", "overwrite", "drop_rights"); err != nil {
 		return nil, err
 	}
 	var p pushArgs
@@ -366,6 +377,12 @@ func parsePush(s *Server, req OpRequest) (any, error) {
 	if p.overwrite, err = a.boolean("overwrite"); err != nil {
 		return nil, err
 	}
+	if p.dropRights, err = a.boolean("drop_rights"); err != nil {
+		return nil, err
+	}
+	if p.dropRights && p.mode != "merge" {
+		return nil, errUsage("drop_rights – только с mode: merge")
+	}
 	return p, nil
 }
 
@@ -379,6 +396,10 @@ type PushResult struct {
 	// Unaccepted are the changes in the main configuration nobody has
 	// accepted: the push did not go over them, or did, told to.
 	Unaccepted *platform.Comparison `json:"unaccepted,omitempty"`
+
+	// LostRights are the rights the roles merged came without, told to: those
+	// on what the base does not have.
+	LostRights []project.LostRight `json:"lost_rights,omitempty"`
 }
 
 // push delivers a .cf into the main configuration of the base while people
@@ -403,6 +424,8 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	case err != nil:
 		return fmt.Errorf("конфигурации базы не сравнены, база не тронута: %w", err)
 	case op.Preview, was.Same:
+	case project.OnlyMoved(was):
+		say(op, "порядок объектов в основной конфигурации не как в базе данных: состав тот же, это не правка")
 	case !a.overwrite:
 		res.Unaccepted = was
 		return config.Refused("в основной конфигурации %s непринятые правки, база не тронута:\n%s\n"+
@@ -417,24 +440,26 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		say(op, "непринятые правки (--overwrite): %s; прежняя конфигурация – в %s", what, before)
 		writeReport(op, was)
 	}
-	settings := ""
+	var done *project.Rehearsal
 	if a.mode == "merge" {
 		work := s.cfg.Path("work/" + op.ID)
 		defer os.RemoveAll(work) //nolint:errcheck // a scratch folder
-		if settings, err = mergeSettings(ctx, op, r, a, work); err != nil {
-			return fmt.Errorf("%w; база не тронута", err)
+		if done, err = s.rehearse(ctx, op, r, conn, a, work, before); err != nil {
+			return fmt.Errorf("%w\nбаза не тронута", err)
+		}
+		res.LostRights = done.Lost
+	} else {
+		say(op, "основная конфигурация до доставки: %s", before)
+		if err := s.dump(ctx, op, r, conn, "push-before", "/DumpCfg", before); err != nil {
+			return fmt.Errorf("прежняя конфигурация не выгружена, база не тронута: %w", err)
 		}
 	}
-	say(op, "основная конфигурация до доставки: %s", before)
-	if err := s.dump(ctx, op, r, conn, "push-before", "/DumpCfg", before); err != nil {
-		return fmt.Errorf("прежняя конфигурация не выгружена, база не тронута: %w", err)
-	}
-	back := s.wayBack(op, was, before)
+	back := s.wayBack(op, res.Unaccepted != nil, before)
 	if !op.Preview {
 		res.Backup = before
 	}
 	if a.mode == "merge" {
-		err = mergeObjects(ctx, op, r, conn, a, settings)
+		err = mergeObjects(ctx, op, r, conn, a, done)
 	} else {
 		say(op, "загрузка %s целиком", a.name)
 		if _, err = r.Designer(ctx, conn, "push-load", "/LoadCfg", a.path); err != nil {
@@ -475,24 +500,28 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 
 // wayBack is how to have the main configuration back as it was before a
 // push: /RollbackCfg makes it the database's, which it was unless there
-// were changes nobody had accepted.
-func (s *Server) wayBack(op *Op, was *platform.Comparison, before string) string {
+// were changes nobody had accepted, over.
+func (s *Server) wayBack(op *Op, over bool, before string) string {
 	back := "one cfg rollback -b " + op.Base + allowProd(s.cfg.Bases[op.Base])
-	if !was.Same && !op.Preview {
+	if over {
 		back += " (к конфигурации базы данных; непринятые правки – в " + before + ")"
 	}
 	return back
 }
 
 // mergeObjects replaces the objects named with their versions from the .cf,
-// new ones added, and changes no other. An object goes whole, ours over the
-// base's. When one refers to an object the base does not have, 1cv8 merges
-// nothing and says which.
-func mergeObjects(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn, a pushArgs, settings string) error {
+// new ones added, and changes no other, by the settings of the rehearsal. An
+// object goes whole, ours over the base's.
+func mergeObjects(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn, a pushArgs,
+	done *project.Rehearsal,
+) error {
+	if done.Same {
+		say(op, "объединять нечего: в %s эти объекты уже как в %s", op.Base, a.name)
+		return nil
+	}
 	say(op, "объединение: из %s – %s; остальные объекты – какие есть в базе", a.name, strings.Join(a.objects, ", "))
-	if _, err := r.Designer(ctx, conn, "push-merge", "/MergeCfg", a.path, "-Settings", settings); err != nil {
-		return fmt.Errorf("объекты не объединены: %w. Если объект ссылается на другой, которого в базе ещё нет, "+
-			"назовите и его", err)
+	if _, err := r.Designer(ctx, conn, "push-merge", "/MergeCfg", a.path, "-Settings", done.Settings); err != nil {
+		return fmt.Errorf("объекты не объединены: %w", err)
 	}
 	return nil
 }
@@ -505,43 +534,51 @@ func allowProd(b *Base) string {
 	return ""
 }
 
-// mergeSettings writes into work the settings of a merge that takes the
-// objects of a and leaves all others alone; an object the .cf does not have
-// is an error. The list of its objects is read in a scratch base.
-func mergeSettings(ctx context.Context, op *Op, r *platform.Runner, a pushArgs, work string) (string, error) {
-	src, root := platform.Conn{File: filepath.Join(work, "src")}, filepath.Join(work, "root")
-	settings, list := filepath.Join(work, "settings.xml"), filepath.Join(work, "list.txt")
-	say(op, "объекты %s: во временную базу, за их списком", a.name)
-	if err := ib.Create(ctx, r, src.File, ""); err != nil {
-		return "", err
-	}
+// rehearse does the merge of a push in a scratch base first, in work, with
+// the main configuration of the base as it is now. What a merge leaves out
+// or changes besides the objects named it does not tell; the rehearsal shows
+// it while the base is not touched. The configuration dumped for it becomes
+// the agent's file before, once the merge has come out right.
+func (s *Server) rehearse(ctx context.Context, op *Op, r *platform.Runner, conn platform.Conn, a pushArgs,
+	work, before string,
+) (*project.Rehearsal, error) {
 	if !op.Preview {
-		if err := writeList(list, []string{"Configuration"}); err != nil {
-			return "", err
+		if err := os.MkdirAll(work, 0o700); err != nil {
+			return nil, err
 		}
 	}
-	for _, opts := range [][]string{
-		{"/LoadCfg", a.path},
-		{"/DumpConfigToFiles", root, "-Format", "Hierarchical", "-listFile", list},
-	} {
-		if _, err := r.Designer(ctx, src, "merge-list", opts...); err != nil {
-			return "", fmt.Errorf("список объектов %s не прочитан: %w", a.name, err)
-		}
+	was := filepath.Join(work, "was.cf")
+	if _, err := r.Designer(ctx, conn, "push-before", "/DumpCfg", was); err != nil {
+		return nil, fmt.Errorf("прежняя конфигурация не выгружена: %w", err)
 	}
-	if op.Preview {
-		return settings, nil
+	say(op, "репетиция в служебной базе: то же объединение с прежней конфигурацией %s", op.Base)
+	m := &project.ObjectMerge{
+		Runner: r, Dir: work, Source: a.name, Base: op.Base, Objects: a.objects, DropRights: a.dropRights,
+		Say:    func(format string, args ...any) { say(op, format, args...) },
+		Advice: pushAdvice,
 	}
-	data, err := project.MergeSettings(root, a.objects)
+	done, err := m.Rehearse(ctx, a.path, was)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return settings, os.WriteFile(settings, data, 0o600)
+	if len(done.Lost) > 0 {
+		say(op, "роли придут без прав на то, чего в %s нет (--drop-rights):", op.Base)
+		for _, l := range done.Lost {
+			_, _ = fmt.Fprintf(op.log, "    %s\n", l)
+		}
+	}
+	say(op, "основная конфигурация до доставки: %s", before)
+	if op.Preview {
+		return done, nil
+	}
+	return done, s.keep(op, was, before)
 }
 
-// writeList writes a -listFile for the Designer: UTF-8 with a BOM, CRLF.
-func writeList(path string, lines []string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return platform.WriteList(path, lines, 0o600)
+// pushAdvice is what a push says to do about a refusal of its rehearsal.
+var pushAdvice = project.Advice{
+	Refs: "назовите и их: --merge %s",
+	Rights: "назовите и эти объекты: --merge %s\n" +
+		"или доставьте роли без этих прав: --drop-rights; появятся объекты – доставьте роли снова",
+	Parts: "обычно это значит, что доставляемое опирается на реквизиты объектов, которых в базе нет: " +
+		"назовите и эти объекты в --merge или доставьте .cf целиком",
 }
