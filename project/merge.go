@@ -76,13 +76,13 @@ func (p *Project) deployMerge(ctx context.Context, pl *Plan) error {
 	if err := p.LoadCfg(ctx, cf, false); err != nil || p.Preview {
 		return err
 	}
-	return p.saveBuilt()
+	return p.saveSnapshot()
 }
 
-// saveBuilt remembers that the files of the project match the base, once a
-// build is loaded into it. The snapshot is the build, and a .cf keeps the
-// versions of objects.
-func (p *Project) saveBuilt() error {
+// saveSnapshot remembers that the files of the project match the base, once
+// the snapshot is them both: nothing differs, or a build is loaded into the
+// base, and a .cf keeps the versions of objects.
+func (p *Project) saveSnapshot() error {
 	if err := p.SaveState(); err != nil {
 		return err
 	}

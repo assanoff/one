@@ -195,6 +195,9 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 	if pl.Empty() {
 		if pl.fact {
 			p.Say("Загружать нечего: %s = рабочее дерево", p.Base.Name)
+			if err := p.saveSnapshot(); err != nil {
+				return err
+			}
 		} else {
 			p.Say("Изменений после прошлой загрузки нет")
 		}

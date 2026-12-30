@@ -144,6 +144,7 @@ func TestDeployRuns(t *testing.T) {
 		return nil
 	}
 	o := DeployOptions{NoCheck: true}
+	put(t, p.snapDir("files"), dumpInfoName, "v1", time.Now()) // what fact is taken from
 	for _, pl := range []*Plan{{}, {fact: true}} {
 		if err := p.deploy(t.Context(), pl, o); err != nil || len(runs) != 0 {
 			t.Fatalf("empty plan %+v: %v, runs %q", pl, err, runs)

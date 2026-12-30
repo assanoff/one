@@ -540,5 +540,5 @@ func (t *take) export(paths []string) error {
 	if err := p.endLines(&Plan{LineEnds: t.lines}); err != nil {
 		return err
 	}
-	return p.saveBuilt()
+	return p.saveSnapshot()
 }

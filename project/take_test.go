@@ -409,8 +409,15 @@ func TestTake(t *testing.T) {
 	if _, err := os.Stat(b.oneDir("merge")); err == nil {
 		t.Error("the scratch base is left")
 	}
+	if err := os.RemoveAll(b.state().dir); err != nil {
+		t.Fatal(err)
+	}
 	if pl, err := b.Deploy(t.Context(), DeployOptions{}); err != nil || !pl.Empty() {
 		t.Errorf("the next deploy: %+v, %v", pl, err)
+	}
+	// With nothing to load it leaves the state of a load.
+	if pl, err := b.Plan(false); err != nil || !pl.Empty() || b.BaseDumpInfo() != b.state().dumpInfo() {
+		t.Errorf("after it: %+v, %v, versions %s", pl, err, b.BaseDumpInfo())
 	}
 
 	// Uncommitted now: a second merge would write over it.
