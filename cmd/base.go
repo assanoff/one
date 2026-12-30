@@ -226,7 +226,7 @@ func newBaseRmCmd(a *app) *cobra.Command {
 
 func newBaseDumpCmd(a *app) *cobra.Command {
 	var base, out string
-	var keep bool
+	var keep, detach bool
 	c := &cobra.Command{
 		Use:   "dump",
 		Short: "Выгрузка базы в .dt",
@@ -240,12 +240,19 @@ prod-act). Сеансов в ней быть не должно, иначе от�
 печатается его имя на агенте: копия перед обновлением рабочей базы нужна на
 сервере, а ее размер десятки гигабайт. На агенте файл остается и после
 скачивания, пока его не удалят (страница агента "Файлы", DELETE /v1/files/<имя>)
-или пока не выйдет срок limits.keep-files в agent.yaml.`,
+или пока не выйдет срок limits.keep-files в agent.yaml.
+
+С -d печатается номер операции, и one выходит, не дожидаясь выгрузки. Файл потом
+скачивает one job get.`,
 		Example: `  one base dump -b shop-one -o C:\Temp\shop-one.dt
   one base dump -b shop-prod --keep      копия перед F7, остается на сервере
+  one base dump -b shop-prod -d          в фоне; скачать: one job get <номер>
   one base dump -b shop -n`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
+			if detach && out != "" {
+				return wrongCall(c, "-o не работает с -d: файл скачает one job get <номер> -o %s", out)
+			}
 			b, err := a.resolve(base, config.KindData)
 			viaAgent := err == nil && b.Agent != nil
 			if !viaAgent {
@@ -253,7 +260,17 @@ prod-act). Сеансов в ней быть не должно, иначе от�
 					return err
 				}
 			}
+			if err := notDetached(b, detach); err != nil {
+				return err
+			}
 			a.standsIn(c, b)
+			if a.background(c, detach) {
+				cl, err := agentClient(b.Agent)
+				if err != nil {
+					return err
+				}
+				return a.detach(c, b, cl, agent.OpRequest{Op: "base.dump"})
+			}
 			if keep {
 				if !viaAgent {
 					return wrongCall(c, "--keep есть только у базы через агента, а %s на этой машине: файл задает -o", b.Name)
@@ -276,6 +293,7 @@ prod-act). Сеансов в ней быть не должно, иначе от�
 	a.baseFlag(c, &base, dumpable)
 	c.Flags().StringVarP(&out, "output", "o", "", "файл .dt (по умолчанию <база>-<дата>-<время>.dt)")
 	c.Flags().BoolVar(&keep, "keep", false, "для базы через агента: оставить .dt на сервере, не скачивать")
+	detachFlag(c, &detach)
 	exclusive(c, "output", "keep")
 	return c
 }

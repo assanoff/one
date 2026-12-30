@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -32,6 +33,9 @@ const (
 	dbOf   = "db"
 )
 
+// hold is a file of a base: while it is there the platform goes on working.
+const hold = "hold"
+
 // spelled is what a merge writes into a new object, meaning nothing.
 const spelled = "<StandardAttributes>как было</StandardAttributes>\n"
 
@@ -46,16 +50,25 @@ func designer(args []string) error {
 		dir := strings.TrimPrefix(args[1], "File=")
 		return errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(filepath.Join(dir, mainOf), []byte("{}"), 0o644))
 	}
+	of := func(name string) string { return filepath.Join(arg("/F"), name) }
+	for _, err := os.Stat(of(hold)); err == nil; _, err = os.Stat(of(hold)) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if args[0] == "ENTERPRISE" { // /C is what the code says; "сбой" is how it fails
+		if err := os.WriteFile(arg("/Out"), []byte("\ufeff"+arg("/C")+"\n"), 0o644); err != nil || arg("/C") != "сбой" {
+			return err
+		}
+		return errors.New("fake 1cv8: the client failed")
+	}
 	// A line of noise, which one shows only with -v.
 	if err := os.WriteFile(arg("/Out"), []byte("\ufeffНовый объект: Справочник.Шум\n"), 0o644); err != nil {
 		return err
 	}
-	of := func(name string) string { return filepath.Join(arg("/F"), name) }
 	opt := args[slices.Index(args, "/Out")+2:]
 	switch opt[0] {
 	case "/LoadCfg":
 		return copyFile(of(mainOf), opt[1])
-	case "/DumpCfg":
+	case "/DumpCfg", "/DumpIB":
 		return copyFile(opt[1], of(mainOf))
 	case "/DumpDBCfg":
 		return copyFile(opt[1], of(dbOf))

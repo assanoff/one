@@ -31,6 +31,9 @@ type Config struct {
 	Platform  string        `mapstructure:"platform"`  // version; "" = the newest with a Designer
 	Timeout   time.Duration `mapstructure:"timeout"`   // one run of the platform
 
+	AgentWait time.Duration `mapstructure:"agent-wait"` // how long one job waits for an agent's answer
+	TabWait   time.Duration `mapstructure:"tab-wait"`   // how long Tab waits for the agents
+
 	Bases    map[string]*BaseSpec    `mapstructure:"bases"`
 	Projects map[string]*ProjectSpec `mapstructure:"projects"`
 	Agents   map[string]*AgentSpec   `mapstructure:"agents"`
@@ -94,6 +97,16 @@ func (c *Config) Fill() error {
 		c.Timeout, c.defaults["timeout"] = 2*time.Hour, true
 	}
 	var errs []error
+	wait := func(key string, v *time.Duration, none time.Duration) {
+		if *v < 0 {
+			errs = append(errs, fmt.Errorf("%s: %s: нужен срок больше 0, например %s", key, *v, none))
+		}
+		if *v <= 0 {
+			*v, c.defaults[key] = none, true
+		}
+	}
+	wait("agent-wait", &c.AgentWait, 5*time.Second)
+	wait("tab-wait", &c.TabWait, time.Second)
 	for _, name := range slices.Sorted(maps.Keys(c.Agents)) {
 		if err := c.Agents[name].Check(); err != nil {
 			errs = append(errs, fmt.Errorf("агент %s: %w", name, err))

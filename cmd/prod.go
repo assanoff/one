@@ -435,7 +435,7 @@ func (a *app) unaccepted(c *cobra.Command, cp *config.Project) (*platform.Compar
 	if err != nil {
 		return nil, err
 	}
-	res, err := a.agentCompare(c, b, false)
+	res, err := a.agentCompare(c, b, false, false)
 	if c.Context().Err() != nil {
 		return nil, c.Context().Err()
 	}

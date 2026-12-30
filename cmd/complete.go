@@ -18,8 +18,9 @@ import (
 )
 
 // The words Tab offers come from the settings and the folders they name: no
-// platform, no COM, no network. When the settings are wrong there are none,
-// and nothing is said: a person is in the middle of a line.
+// platform, no COM, no network. Only the numbers of operations are asked of the
+// agents, see completeJob. When the settings are wrong there are none, and
+// nothing is said: a person is in the middle of a line.
 
 // complete offers the words list gives, once the settings are read.
 func (a *app) complete(list func() []string) cobra.CompletionFunc {

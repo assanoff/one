@@ -145,7 +145,7 @@ func NewRootCmd() *cobra.Command {
 	}
 	ag := newAgentCmd(a)
 	ag.GroupID = "srv"
-	root.AddCommand(ag, newClusterCmd(a))
+	root.AddCommand(ag, newClusterCmd(a), newJobCmd(a))
 	for _, c := range []*cobra.Command{newDoctorCmd(a), newConfigCmd(a), newPlatformCmd(a), newVersionCmd()} {
 		c.GroupID = "info"
 		root.AddCommand(c)
@@ -212,7 +212,9 @@ func (a *app) load(c *cobra.Command) error {
 	for _, k := range []string{"home", "conf", "artifacts", "prod-dir", "platform"} {
 		v.SetDefault(k, "")
 	}
-	v.SetDefault("timeout", time.Duration(0))
+	for _, k := range []string{"timeout", "agent-wait", "tab-wait"} {
+		v.SetDefault(k, time.Duration(0))
+	}
 	if err := v.BindPFlag("platform", c.Flags().Lookup("platform")); err != nil {
 		return err
 	}

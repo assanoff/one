@@ -46,6 +46,7 @@ func (o runOpts) args(epf string) []string {
 
 func newRunCmd(a *app) *cobra.Command {
 	var base string
+	var detach bool
 	var o runOpts
 	c := &cobra.Command{
 		Use:   "run (--command <строка> | --execute <файл.epf>)",
@@ -73,12 +74,14 @@ func newRunCmd(a *app) *cobra.Command {
 
 В базе через агента (agent: в настройках) клиента запускает агент на сервере
 (операция enterprise.run, ключу нужно право act), обработка --execute передается
-агенту. На рабочей базе агент клиента не запускает никогда.`,
+агенту. На рабочей базе агент клиента не запускает никогда. С -d one не ждет
+клиента: его сообщения потом печатает one job wait.`,
 		Example: `  # обработчики обновления после one deploy --update-db (конфигурации на БСП)
   one run -b shop --command "ЗапуститьОбновлениеИнформационнойБазы;ЗавершитьРаботуСистемы"
 
   one run -b shop-copy --execute C:\1C\epf\загрузка.epf --timeout 15m
   one run -b shop-test --execute проверка.epf     через агента на сервере
+  one run -b shop-test --execute пересчет.epf -d  там же в фоне, печатает номер операции
   one run -n --command "ПроверкаОбменов"          что будет запущено`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -99,9 +102,12 @@ func newRunCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := notDetached(b, detach); err != nil {
+				return err
+			}
 			if b.Agent != nil {
 				a.standsIn(c, b)
-				return a.agentRun(c, b, o)
+				return a.agentRun(c, b, o, detach)
 			}
 			if err := a.dataCheck(b, true); err != nil {
 				return err
@@ -125,6 +131,7 @@ func newRunCmd(a *app) *cobra.Command {
 	f.StringVar(&o.execute, "execute", "", "внешняя обработка или отчет (/Execute)")
 	f.BoolVar(&o.jobs, "jobs", false, "разрешить клиенту выполнять регламентные задания")
 	f.BoolVar(&o.thick, "thick", false, "толстый клиент, обычное приложение; на пустой базе --execute выполняется только с ним")
+	detachFlag(c, &detach)
 	exclusive(c, "command", "execute")
 	return c
 }
@@ -149,8 +156,9 @@ func (a *app) printRun(c *cobra.Command, out *platform.RunResult, err error) err
 }
 
 // agentRun runs the client on the agent: the processor goes there first,
-// and is removed after the run.
-func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
+// and is removed after the run. With detach the run and the processor are left
+// there.
+func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts, detach bool) error {
 	if b.Role == config.RoleProd {
 		return config.Refused("база %s рабочая (role: prod): клиента на ней агент не запускает никогда", b.Name)
 	}
@@ -162,24 +170,25 @@ func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts) error {
 	if a.cfg.Timeout > 0 {
 		args["timeout"] = a.cfg.Timeout.String()
 	}
+	req := agent.OpRequest{Op: "enterprise.run", Args: args}
+	behind := a.background(c, detach)
+	remote, drop := "", func(error) {}
 	if o.execute != "" {
-		remote := fmt.Sprintf("%s-run-%s%s", b.Name, time.Now().Format("20060102-150405"),
+		remote = fmt.Sprintf("%s-run-%s%s", b.Name, time.Now().Format("20060102-150405"),
 			strings.ToLower(filepath.Ext(o.execute)))
 		args["file"] = remote
 		say(a, c, "%s на агент %s: %s", o.execute, b.Agent.Name, remote)
-		drop, err := a.upload(c, cl, o.execute, remote, "обработка осталась на агенте")
-		if err != nil {
+		if drop, err = a.upload(c, cl, o.execute, remote, "обработка осталась на агенте"); err != nil {
 			return err
 		}
-		defer drop()
 	}
-	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: "enterprise.run", Args: args})
-	if done == nil || done.Result == nil || a.preview {
+	if behind {
+		return a.detachWith(c, b, cl, req, remote, drop)
+	}
+	done, err := a.agentOp(c, b, cl, req)
+	drop(err)
+	if a.preview {
 		return err
 	}
-	var out platform.RunResult
-	if derr := done.Decode(&out); derr != nil {
-		return errors.Join(err, derr)
-	}
-	return a.printRun(c, &out, err)
+	return a.opResult(c, done, err)
 }

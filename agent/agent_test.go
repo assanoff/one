@@ -591,6 +591,43 @@ func TestPoolLimits(t *testing.T) {
 	}
 }
 
+// TestLogNow: ?follow=false gives what the log has and does not wait for the
+// end of the operation; without it the log goes on.
+func TestLogNow(t *testing.T) {
+	ta := newTestAgent(t)
+	srv := httptest.NewTLSServer(ta.h)
+	defer srv.Close()
+	cl := NewClient("t", srv.URL, Fingerprint(srv.Certificate().Raw), ta.keys["admin"])
+	op := &Op{ID: "op_1", Op: "push", Base: "shop-one", State: StateRunning, log: newOpLog()}
+	if err := ta.s.ops.add(op); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"", "шаг 1\n", "шаг 1\nшаг 2\n"} {
+		log, whole, err := cl.Log(t.Context(), "op_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(log)
+		if err = errors.Join(err, log.Close()); err != nil || string(got) != want || !whole {
+			t.Errorf("Log = %q, %v, %v, want %q", got, whole, err, want)
+		}
+		_, _ = fmt.Fprintf(op.log, "шаг %d\n", strings.Count(want, "\n")+1)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := cl.Follow(ctx, "op_1", io.Discard); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Follow of an operation under way = %v", err)
+	}
+	if _, _, err := cl.Log(t.Context(), "op_2"); !errors.Is(err, config.ErrNotFound) {
+		t.Errorf("the log of no operation = %v", err)
+	}
+	for state, want := range map[string]int{"": 1, StateRunning: 1, StateDone: 0} {
+		if got, err := cl.Ops(t.Context(), state, "shop-one"); err != nil || len(got) != want {
+			t.Errorf("Ops(%q) = %+v, %v", state, got, err)
+		}
+	}
+}
+
 func TestClient(t *testing.T) {
 	ta := newTestAgent(t)
 	srv := httptest.NewUnstartedServer(ta.h)
@@ -1094,7 +1131,7 @@ func TestOpFailure(t *testing.T) {
 		}
 	}
 	err := (&Op{State: StateCanceled}).Failure("агент a: push b")
-	if err == nil || err.Error() != "агент a: push b: canceled" || errors.Is(err, config.ErrRefused) {
+	if err == nil || err.Error() != "агент a: push b: операция прервана" || errors.Is(err, config.ErrRefused) {
 		t.Errorf("a cancelled op = %v", err)
 	}
 }

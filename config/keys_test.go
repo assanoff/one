@@ -7,6 +7,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -74,7 +75,7 @@ func TestView(t *testing.T) {
 	if bad := UnknownKeys(out); bad != nil {
 		t.Errorf("the view has keys the file does not: %v", bad)
 	}
-	for _, want := range []string{"check-modes:", "srv1:", "fingerprint: AB", "timeout: 2h0m0s", "prod-dir: \"\""} {
+	for _, want := range []string{"check-modes:", "srv1:", "fingerprint: AB", "timeout: 2h0m0s", "agent-wait: 5s", "tab-wait: 1s", "prod-dir: \"\""} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
@@ -87,14 +88,15 @@ func TestView(t *testing.T) {
 // TestFillTellsAll: one mistake does not hide the others.
 func TestFillTellsAll(t *testing.T) {
 	c := &Config{
-		Bases:  map[string]*BaseSpec{"a": {}, "b": nil, "c": {File: "x"}},
-		Agents: map[string]*AgentSpec{"srv1": {URL: "https://x", Key: "env:K"}},
+		Bases:   map[string]*BaseSpec{"a": {}, "b": nil, "c": {File: "x"}},
+		Agents:  map[string]*AgentSpec{"srv1": {URL: "https://x", Key: "env:K"}},
+		TabWait: -time.Second,
 	}
 	err := c.Fill()
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, want := range []string{"агент srv1: нет fingerprint", "база a: нужен file", "база b: пустое описание"} {
+	for _, want := range []string{"агент srv1: нет fingerprint", "база a: нужен file", "база b: пустое описание", "tab-wait: -1s: нужен срок"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("no %q in %v", want, err)
 		}

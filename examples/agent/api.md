@@ -102,6 +102,7 @@ op '{"op": "enterprise.run", "base": "shop-test", "args": {"file": "shop-test-ru
 
 ```sh
 api "$A/v1/ops?base=shop-test"                            # операции с запуска агента
+api "$A/v1/ops/op_.../log?follow=false"                   # лог, какой он сейчас, не дожидаясь конца
 api -X DELETE $A/v1/ops/op_...                            # прервать; файл она не дописывает
 api "$A/v1/files"                                         # выгрузки и загруженное
 api -C - -O $A/v1/files/shop-test-push-1.cf               # скачать, прерванное продолжит с места обрыва

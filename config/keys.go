@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -91,7 +92,11 @@ func keysOf(t reflect.Type) map[string]reflect.Type {
 // agents only what is set is there.
 func (c *Config) View() map[string]any {
 	view := viewOf(reflect.ValueOf(c).Elem(), true).(map[string]any)
-	view["timeout"] = c.Timeout.String()
+	for key, v := range map[string]time.Duration{
+		"timeout": c.Timeout, "agent-wait": c.AgentWait, "tab-wait": c.TabWait,
+	} {
+		view[key] = v.String()
+	}
 	return view
 }
 

@@ -21,6 +21,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -180,7 +181,7 @@ func (s *Server) routes() []route {
 		{"POST", "/v1/ops", "", "запустить операцию: {op, base, args, preview, verbose}", s.startOp},
 		{"GET", "/v1/ops", ScopeRead, "операции: ?state=running&base=", s.listOps},
 		{"GET", "/v1/ops/{id}", ScopeRead, "статус операции", s.getOp},
-		{"GET", "/v1/ops/{id}/log", ScopeRead, "лог операции потоком, пока идет", s.opLog},
+		{"GET", "/v1/ops/{id}/log", ScopeRead, "лог операции потоком, пока идет; ?follow=false: только то, что уже есть", s.opLog},
 		{"DELETE", "/v1/ops/{id}", "", "отменить идущую операцию", s.cancelOp},
 		{"GET", "/v1/files", ScopeRead, "файлы результатов: .cf, .dt", s.listFiles},
 		{"GET", "/v1/files/{name}", ScopeRead, "скачать файл (с докачкой)", s.getFile},
@@ -567,7 +568,8 @@ func (s *Server) getOp(w http.ResponseWriter, r *http.Request, u *User) error {
 }
 
 // opLog streams the log: what there is, then what comes, until the
-// operation ends or the client goes.
+// operation ends or the client goes. With ?follow=false only what there is,
+// with its length: that is how a client tells it from a log that goes on.
 func (s *Server) opLog(w http.ResponseWriter, r *http.Request, u *User) error {
 	op, err := s.opFor(u, r.PathValue("id"))
 	if err != nil {
@@ -578,6 +580,12 @@ func (s *Server) opLog(w http.ResponseWriter, r *http.Request, u *User) error {
 	_ = rc.SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Query().Get("follow") == "false" {
+		text, _, _ := op.log.from(0)
+		w.Header().Set("Content-Length", strconv.Itoa(len(text)))
+		_, _ = w.Write(text) // an error: the client went
+		return nil
+	}
 	offset := 0
 	for {
 		chunk, closed, grow := op.log.from(offset)

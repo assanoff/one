@@ -103,7 +103,7 @@ check-modes из настроек, иначе по Configuration.xml: для о�
 
 func newCfgDumpCmd(a *app) *cobra.Command {
 	var base string
-	var db bool
+	var db, detach bool
 	c := &cobra.Command{
 		Use:   "dump <файл.cf>",
 		Short: "Выгрузка конфигурации базы в файл .cf",
@@ -113,13 +113,26 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 one release: только из коммита и со сверкой прав ролей.
 
 У базы через агента .cf выгружает агент (хватает права read), one скачивает его
-и на агенте удаляет.`,
+и на агенте удаляет. С -d файл не указывается: печатается номер операции, .cf
+остается на агенте, скачает его one job get, а с --rm и удалит там.`,
 		Example: `  one cfg dump C:\Temp\shop-one.cf
   one cfg dump -b shop C:\Temp\shop-data.cf
   one cfg dump -b shop --db C:\Temp\shop-db.cf
-  one cfg dump -b shop-prod shop.cf           через агента на сервере`,
-		Args: args(1, 1),
+  one cfg dump -b shop-prod shop.cf           через агента на сервере
+  one cfg dump -b shop-prod -d                в фоне; скачать: one job get <номер>`,
+		Args: func(c *cobra.Command, operands []string) error {
+			if detach && len(operands) > 0 {
+				return wrongCall(c, "с -d файл не указывается: его скачает one job get <номер> -o %s", operands[0])
+			}
+			if detach {
+				return nil
+			}
+			return args(1, 1)(c, operands)
+		},
 		RunE: func(c *cobra.Command, operands []string) error {
+			if detach {
+				return a.dumpBehind(c, base, db)
+			}
 			file, err := filepath.Abs(operands[0])
 			if err != nil {
 				return err
@@ -146,12 +159,36 @@ one release: только из коммита и со сверкой прав р
 	}
 	a.baseFlag(c, &base, anyConfig)
 	c.Flags().BoolVar(&db, "db", false, "конфигурация базы данных, а не основная")
+	detachFlag(c, &detach)
 	return c
+}
+
+// dumpBehind is one cfg dump -d: the agent dumps, one job get fetches. With
+// -n it is the plan of the dump.
+func (a *app) dumpBehind(c *cobra.Command, base string, db bool) error {
+	b, err := a.detachedBase(c, base)
+	if err != nil {
+		return err
+	}
+	cl, err := agentClient(b.Agent)
+	if err != nil {
+		return err
+	}
+	which := platform.MainCfg
+	if db {
+		which = platform.DBCfg
+	}
+	req := agent.OpRequest{Op: "cfg.dump", Args: map[string]any{"which": which}}
+	if a.background(c, true) {
+		return a.detach(c, b, cl, req)
+	}
+	_, err = a.agentOp(c, b, cl, req)
+	return err
 }
 
 func newCfgLoadCmd(a *app) *cobra.Command {
 	var base string
-	var updateDB bool
+	var updateDB, detach bool
 	c := &cobra.Command{
 		Use:   "load <файл.cf>",
 		Short: "Загрузка файла .cf в основную конфигурацию базы",
@@ -168,11 +205,19 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 конфигурация в .cf, сверка с git.`,
 		Example: `  one cfg load --update-db prod.cf     .cf прода в X-one
   one cfg load -b shop-test art.cf     через агента на сервере
+  one cfg load -b shop-test art.cf -d  в фоне, печатает номер операции
   one cfg load -b shop -n art.cf       что будет сделано`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
+			if detach {
+				b, err := a.detachedBase(c, base)
+				if err != nil {
+					return err
+				}
+				return a.agentLoad(c, b, operands[0], updateDB, true)
+			}
 			if b, err := a.resolve(base, config.KindDev); err == nil && base != "" && b.Agent != nil {
-				return a.agentLoad(c, b, operands[0], updateDB)
+				return a.agentLoad(c, b, operands[0], updateDB, false)
 			}
 			p, err := a.project(c, base, false)
 			if err != nil {
@@ -200,12 +245,13 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 	}
 	a.baseFlag(c, &base, notProd)
 	c.Flags().BoolVar(&updateDB, "update-db", false, "сразу обновить конфигурацию базы данных (не для базы через агента)")
+	detachFlag(c, &detach)
 	return c
 }
 
 func newCfgRollbackCmd(a *app) *cobra.Command {
 	var base string
-	var allowProd bool
+	var allowProd, detach bool
 	c := &cobra.Command{
 		Use:   "rollback -b <база>",
 		Short: "Возврат основной конфигурации к конфигурации базы данных",
@@ -221,7 +267,8 @@ one cfg load или сделанное в Конфигураторе. Снача
 allow-prod-writes, как у one push. Рабочая база не через агента не меняется.`,
 		Example: `  one cfg rollback -b shop-one
   one cfg rollback -b shop-prod --allow-prod     отмена one push
-  one cfg rollback -b shop-test -n               что будет сделано`,
+  one cfg rollback -b shop-test -n               что будет сделано
+  one cfg rollback -b shop-test -d               в фоне; что убрано: one job status <номер>`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if base == "" {
@@ -229,8 +276,16 @@ allow-prod-writes, как у one push. Рабочая база не через �
 			}
 			var res agent.RollbackResult
 			where := ""
+			if detach {
+				b, err := a.detachedBase(c, base)
+				if err != nil {
+					return err
+				}
+				_, err = a.agentRollback(c, b, allowProd, true, &res)
+				return err
+			}
 			if b, err := a.resolve(base, config.KindDev); err == nil && b.Agent != nil {
-				if where, err = a.agentRollback(c, b, allowProd, &res); err != nil {
+				if where, err = a.agentRollback(c, b, allowProd, false, &res); err != nil {
 					return err
 				}
 			} else if err := a.rollback(c, base, &res); err != nil {
@@ -250,6 +305,7 @@ allow-prod-writes, как у one push. Рабочая база не через �
 	}
 	a.baseFlag(c, &base, changeable)
 	allowProdFlag(c, &allowProd)
+	detachFlag(c, &detach)
 	return c
 }
 

@@ -32,6 +32,9 @@ const (
 	StateCanceled = "canceled"
 )
 
+// States are all of them, in the order an operation goes through.
+var States = []string{StateQueued, StateRunning, StateDone, StateFailed, StateCanceled}
+
 // OpRequest starts an operation: POST /v1/ops.
 type OpRequest struct {
 	Op      string         `json:"op"`

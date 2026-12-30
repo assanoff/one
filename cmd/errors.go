@@ -23,6 +23,7 @@ const (
 	ExitUsage     = 2   // a wrong command, flag or argument
 	ExitNotFound  = 4   // no such base, project or .cf
 	ExitRefused   = 5   // a precondition does not hold: a dirty tree, a conflict, a prod base
+	ExitWaited    = 124 // one job wait --for: the operation has not ended yet, as timeout(1) says it
 	ExitInterrupt = 130 // Ctrl-C
 )
 
@@ -55,6 +56,8 @@ func exitCode(err error) int {
 		return ExitNotFound
 	case errors.Is(err, config.ErrRefused):
 		return ExitRefused
+	case errors.Is(err, errStillRuns):
+		return ExitWaited
 	}
 	return ExitError
 }
@@ -62,7 +65,7 @@ func exitCode(err error) int {
 // codes name the exit codes in the JSON form of an error.
 var codes = map[int]string{
 	ExitError: "FAILED", ExitUsage: "USAGE", ExitNotFound: "NOT_FOUND",
-	ExitRefused: "REFUSED", ExitInterrupt: "INTERRUPTED",
+	ExitRefused: "REFUSED", ExitWaited: "STILL_RUNS", ExitInterrupt: "INTERRUPTED",
 }
 
 // Report prints the error ExecuteContextC returned, once, and gives the exit

@@ -80,17 +80,41 @@ func allowProdFlag(c *cobra.Command, p *bool) {
 	c.Flags().BoolVar(p, "allow-prod", false, "разрешить на рабочей базе (role: prod)")
 }
 
-// agentOp runs an operation on the agent: its log goes to stderr as it
-// grows, Ctrl-C cancels it there. One that does not end done is an error;
-// the operation comes with it, as it was last seen.
-func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
-	ctx := c.Context()
+// startOp starts an operation on the agent, which goes on with it whatever
+// becomes of the command.
+func (a *app) startOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
 	req.Base, req.Preview, req.Verbose = b.Name, a.preview, a.verbose
-	op, err := cl.Start(ctx, req)
+	op, err := cl.Start(c.Context(), req)
 	if err != nil {
 		return nil, err
 	}
 	say(a, c, "агент %s: %s %s, операция %s", b.Agent.Name, req.Op, b.Name, op.ID)
+	return op, nil
+}
+
+// lostError is an operation the command lost sight of: the connection broke
+// off, or the agent does not let it read on. The operation does not end by it.
+type lostError struct {
+	id  string
+	err error
+}
+
+func (e *lostError) Error() string {
+	return fmt.Sprintf("%v\nоперация %s этим не прервана; ее итог: one job wait %s", e.err, e.id, e.id)
+}
+
+func (e *lostError) Unwrap() error { return e.err }
+
+// agentOp runs an operation on the agent: its log goes to stderr as it
+// grows, Ctrl-C cancels it there. One that does not end done is an error;
+// the operation comes with it, as it was last seen. When the command loses
+// sight of it, the error is a lostError.
+func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
+	op, err := a.startOp(c, b, cl, req)
+	if err != nil {
+		return nil, err
+	}
+	ctx := c.Context()
 	done, err := cl.Follow(ctx, op.ID, a.progress(c))
 	if ctx.Err() != nil {
 		cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -99,9 +123,15 @@ func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req ag
 		return op, ctx.Err()
 	}
 	if err != nil {
-		return op, err
+		return op, &lostError{op.ID, err}
 	}
-	return done, done.Failure(fmt.Sprintf("агент %s: %s %s", b.Agent.Name, req.Op, b.Name))
+	return done, failure(b.Agent.Name, req.Op, b.Name, done)
+}
+
+// failure is how the operation what on the base ended, as an error; nil when
+// it is done.
+func failure(agentName, what, base string, done *agent.Op) error {
+	return done.Failure(fmt.Sprintf("агент %s: %s %s", agentName, what, base))
 }
 
 // agentFetch runs req on the base's agent and downloads the file it made as
@@ -111,7 +141,11 @@ func (a *app) agentFetch(c *cobra.Command, b *config.Base, cl *agent.Client, req
 	if err != nil || a.preview {
 		return err
 	}
-	return a.download(c, b, cl, done, file)
+	err = a.download(c, b, cl, done, file)
+	if err != nil && c.Context().Err() == nil && len(done.Files) > 0 {
+		return fmt.Errorf("%w\nфайл остался на агенте, забрать его: one job get %s", err, done.ID)
+	}
+	return err
 }
 
 // download saves the file the operation made as file.
@@ -134,6 +168,9 @@ func (a *app) agentCF(c *cobra.Command, b *config.Base, cl *agent.Client, which,
 		return "", err
 	}
 	defer a.dropDump(c, cl, done)
+	if lost, ok := errors.AsType[*lostError](err); ok {
+		err = fmt.Errorf("операция %s: %w", lost.id, lost.err) // dropDump ends it
+	}
 	if err != nil {
 		return "", err
 	}
@@ -189,17 +226,22 @@ func deleteDump(ctx context.Context, cl *agent.Client, name string) error {
 }
 
 // upload sends the local file to the agent's files as remote; with -n it
-// does nothing. The func it returns deletes the upload there again and
-// says left when that fails.
-func (a *app) upload(c *cobra.Command, cl *agent.Client, local, remote, left string) (func(), error) {
+// does nothing. The func it returns takes how the operation on the file ended:
+// it deletes the upload there again and says left when that fails. An
+// operation lost sight of may need the file yet: it stays.
+func (a *app) upload(c *cobra.Command, cl *agent.Client, local, remote, left string) (func(error), error) {
 	if a.preview {
-		return func() {}, nil
+		return func(error) {}, nil
 	}
 	ctx := c.Context()
 	if _, err := cl.Upload(ctx, local, remote); err != nil {
 		return nil, err
 	}
-	return func() {
+	return func(err error) {
+		if _, lost := errors.AsType[*lostError](err); lost {
+			say(a, c, "%s: %s, без файла операция не закончится", left, remote)
+			return
+		}
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		if err := cl.Delete(dctx, remote); err != nil {

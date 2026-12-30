@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -19,7 +18,7 @@ import (
 func newExecCmd(a *app) *cobra.Command {
 	var base string
 	var params []string
-	var rollback bool
+	var rollback, detach bool
 	c := &cobra.Command{
 		Use:   "exec <файл.bsl|->",
 		Short: "Выполнение кода 1С в базе (не на проде)",
@@ -42,12 +41,14 @@ func newExecCmd(a *app) *cobra.Command {
 баз (role: prod) и серверных баз без роли отказ.
 
 В базе через агента (agent: в настройках) код выполняет агент на сервере
-(операция data.exec, ключу нужно право act), на рабочей базе никогда.
+(операция data.exec, ключу нужно право act), на рабочей базе никогда. С -d one не
+ждет конца: сообщения и результат потом печатает one job wait.
 ` + dataLong,
 		Example: `  one exec --rollback проверка.bsl
   echo 'Результат = Справочники.Валюты.НайтиПоКоду("398");' | one exec -b shop-one --rollback -
   one exec -p Файл=C:\Temp\цены.xml -p 'Объекты:=[{"type":"CatalogRef.Номенклатура","id":"7f3c..."}]' загрузка.bsl
   one exec -b shop-test --rollback проверка.bsl   через агента на сервере
+  one exec -b shop-test -d пересчет.bsl           там же в фоне, печатает номер операции
   one exec -n --rollback проверка.bsl        что будет сделано`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -56,7 +57,7 @@ func newExecCmd(a *app) *cobra.Command {
 				return usageError{err}
 			}
 			// The base first: a refused one should not wait for the code on stdin.
-			b, cl, err := a.codeBase(c, base)
+			b, cl, err := a.codeBase(c, base, detach)
 			if err != nil {
 				return err
 			}
@@ -72,7 +73,7 @@ func newExecCmd(a *app) *cobra.Command {
 				if ps != nil {
 					req.Args["params"] = ps
 				}
-				return a.agentExec(c, b, cl, req)
+				return a.agentExec(c, b, cl, req, detach)
 			}
 			epf, err := a.execProcessor(c)
 			if err != nil {
@@ -98,11 +99,13 @@ func newExecCmd(a *app) *cobra.Command {
 	a.baseFlag(c, &base, notProd)
 	c.Flags().StringArrayVarP(&params, "param", "p", nil, "параметр кода (Параметры.Имя): Имя=строка или Имя:=JSON")
 	c.Flags().BoolVar(&rollback, "rollback", false, "в транзакции с откатом: данные базы не изменятся")
+	detachFlag(c, &detach)
 	return c
 }
 
 func newCallCmd(a *app) *cobra.Command {
 	var base string
+	var detach bool
 	c := &cobra.Command{
 		Use:   "call <Модуль.Функция> [аргумент...]",
 		Short: "Вызов экспортной функции модуля (не на проде)",
@@ -115,7 +118,8 @@ JSON, сообщения (Сообщить()) печатаются строка�
 true, false, null, ссылка или дата {"type": "...", "id": "..."}, список массивом.
 Вызов идет без транзакции: изменения, которые сделала функция, остаются. Для
 рабочих баз (role: prod) и серверных баз без роли отказ. В базе через агента
-функцию вызывает агент на сервере (операция data.call, ключу нужно право act).
+функцию вызывает агент на сервере (операция data.call, ключу нужно право act). С
+-d one не ждет конца: сообщения и результат потом печатает one job wait.
 ` + dataLong,
 		Example: `  one call ОбщегоНазначения.ТекущаяДатаСеанса
   one call -b shop-one Справочники.Валюты.НайтиПоКоду '"398"'
@@ -131,13 +135,13 @@ true, false, null, ссылка или дата {"type": "...", "id": "..."}, с
 				}
 				callArgs = append(callArgs, v)
 			}
-			b, cl, err := a.codeBase(c, base)
+			b, cl, err := a.codeBase(c, base, detach)
 			if err != nil {
 				return err
 			}
 			if cl != nil {
 				req := agent.OpRequest{Op: "data.call", Args: map[string]any{"function": operands[0], "args": callArgs}}
-				return a.agentExec(c, b, cl, req)
+				return a.agentExec(c, b, cl, req, detach)
 			}
 			if a.preview {
 				say(a, c, "вызвать %s(%s) в %s\n    (--preview: не запускалось)",
@@ -156,16 +160,20 @@ true, false, null, ссылка или дата {"type": "...", "id": "..."}, с
 		},
 	}
 	a.baseFlag(c, &base, notProd)
+	detachFlag(c, &detach)
 	return c
 }
 
 // codeBase is the base exec and call run code on, as dataBase says, and
 // the client of its agent when that reaches it: then the code runs there,
 // as an operation, and a prod base is refused here already, as the agent
-// refuses it. A base here has no client.
-func (a *app) codeBase(c *cobra.Command, name string) (*config.Base, *agent.Client, error) {
+// refuses it. A base here has no client and takes no -d.
+func (a *app) codeBase(c *cobra.Command, name string, detach bool) (*config.Base, *agent.Client, error) {
 	b, err := a.resolve(name, config.KindData)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := notDetached(b, detach); err != nil {
 		return nil, nil, err
 	}
 	if b.Agent == nil {
@@ -189,20 +197,16 @@ func (a *app) codeBase(c *cobra.Command, name string) (*config.Base, *agent.Clie
 
 // agentExec runs data.exec or data.call on the agent and prints what the
 // code said and returned, as a run here does: messages and the result to
-// stdout, the log of the operation to stderr.
-func (a *app) agentExec(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) error {
+// stdout, the log of the operation to stderr. With detach it leaves it there.
+func (a *app) agentExec(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest, detach bool) error {
+	if a.background(c, detach) {
+		return a.detach(c, b, cl, req)
+	}
 	done, err := a.agentOp(c, b, cl, req)
-	if done == nil || done.Result == nil || a.preview {
+	if a.preview {
 		return err
 	}
-	var out data.ExecResult
-	if derr := done.Decode(&out); derr != nil {
-		return errors.Join(err, derr)
-	}
-	if perr := a.printExec(c, &out); err == nil {
-		err = perr
-	}
-	return err
+	return a.opResult(c, done, err)
 }
 
 func yesNo(b bool) string {

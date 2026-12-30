@@ -151,6 +151,8 @@ func newConfigCmd(a *app) *cobra.Command {
   prod-dir   каталог .cf рабочих баз без агента       ONE_PROD_DIR   нет; --prod-dir
   platform   версия платформы, --platform             ONE_PLATFORM   самая новая
   timeout    предел запуска платформы, --timeout      ONE_TIMEOUT    2h
+  agent-wait сколько one job ждет ответа агента       ONE_AGENT_WAIT 5s
+  tab-wait   сколько Tab ждет агентов                 ONE_TAB_WAIT   1s
   bases, projects, agents                             только в файле
 
 Файл не обязателен, но если он назван в --config или $ONE_CONFIG, он должен

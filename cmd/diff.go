@@ -31,7 +31,7 @@ type cfgDiff struct {
 
 // diffOptions are the flags of one cfg diff.
 type diffOptions struct {
-	db, full, names, byName bool
+	db, full, names, byName, detach bool
 }
 
 func newCfgDiffCmd(a *app) *cobra.Command {
@@ -67,7 +67,11 @@ cfg.compare, хватает права read).
 Изредка платформа теряет часть отличий или все, поэтому one сравнивает дважды и
 верит отчету, который повторился.
 
-Код 0 и при отличиях, в --json есть признак same.`,
+Код 0 и при отличиях, в --json есть признак same.
+
+С -d сравнивает агент, а one сразу выходит, напечатав номер операции; отчет потом
+печатает one job wait. Так сравнивается только одна база через агента: две
+конфигурации сравнивает one на этой машине.`,
 		Example: `  one cfg diff                                 непринятые правки X-one
   one cfg diff shop-prod --full                что изменит F7 на рабочей базе
   one cfg diff shop-old.cf shop-new.cf         два файла
@@ -82,6 +86,8 @@ cfg.compare, хватает права read).
 			case base != "" && len(names) == 1 && !strings.EqualFold(base, names[0]):
 				return wrongCall(c, "база названа дважды: %s и -b %s; сравнить их между собой: one cfg diff %[2]s %[1]s",
 					names[0], base)
+			case len(names) == 2 && o.detach:
+				return wrongCall(c, "-d работает для одной базы через агента: две конфигурации one сравнивает на этой машине")
 			case len(names) == 2:
 				return a.diffTwo(c, names, o)
 			case len(names) == 1:
@@ -97,7 +103,9 @@ cfg.compare, хватает права read).
 	f.BoolVar(&o.full, "full", false, "и значения свойств, и тексты модулей")
 	f.BoolVar(&o.names, "objects", false, "только имена отличающихся объектов, по одному в строке")
 	f.BoolVar(&o.byName, "by-name", false, "для двух: сопоставлять и по именам, конфигурации разного происхождения")
+	detachFlag(c, &o.detach)
 	exclusive(c, "full", "objects")
+	exclusive(c, "objects", "detach")
 	return c
 }
 
@@ -114,12 +122,17 @@ func (a *app) diffOne(c *cobra.Command, name string, o diffOptions) error {
 	}
 	b, err := a.resolve(name, config.KindDev)
 	named := name != "" && err == nil // else a.project has the error or the base
+	if o.detach && (err != nil || b.CF == "") {
+		if _, err := a.detachedBase(c, name); err != nil {
+			return err
+		}
+	}
 	var res *platform.Comparison
 	switch {
 	case named && b.CF != "":
 		return wrongCall(c, "%s: это файл .cf, нужна и вторая конфигурация, например one cfg diff shop-one vendor.cf", name)
 	case named && b.Agent != nil:
-		res, err = a.agentCompare(c, b, o.full)
+		res, err = a.agentCompare(c, b, o.full, o.detach)
 	default:
 		var p *project.Project
 		if p, err = a.project(c, name, false); err != nil {
@@ -127,7 +140,7 @@ func (a *app) diffOne(c *cobra.Command, name string, o diffOptions) error {
 		}
 		res, err = p.Runner.Compare(c.Context(), p.Conn, "diff", platform.DBCfg, platform.MainCfg, o.full)
 	}
-	if err != nil || a.preview {
+	if err != nil || a.preview || o.detach {
 		return err
 	}
 	return a.printDiff(c, cfgDiff{First: res.First, Second: res.Second}, res, o, true)

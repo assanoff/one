@@ -32,7 +32,7 @@ import (
 func newPushCmd(a *app) *cobra.Command {
 	var base, cf string
 	var merge []string
-	var overwrite, dropRights, allowProd bool
+	var overwrite, dropRights, allowProd, detach bool
 	c := &cobra.Command{
 		Use:   "push [база]",
 		Short: "Доставка .cf на базу через агента и сверка с git",
@@ -75,12 +75,18 @@ allow-prod-writes.
 вошли, печатаются.
 
 --overwrite доставляет поверх правок обоих видов, не попавших в git и не
-принятых, и печатает, что именно затирает.`,
+принятых, и печатает, что именно затирает.
+
+С -d сверка до доставки проходит как обычно, .cf передается агенту, печатается
+номер операции, и one выходит. Сверки после доставки нет: ее потом делает one
+diff, когда новую конфигурацию примут (F7), а до F7 one cfg diff <база> <файл.cf>
+сравнит с этим .cf основную конфигурацию. Ход и итог доставки: one job.`,
 		Example: `  one push --allow-prod                          HEAD в shop-prod
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
   one push shop-test --merge Role.Кладовщик --drop-rights
   one push -b shop-test                          то же, что one push shop-test
-  one push -n --allow-prod                       план, ничего не меняя`,
+  one push -n --allow-prod                       план, ничего не меняя
+  one push --allow-prod -d                       доставка в фоне, печатает номер операции`,
 		Args:              args(0, 1),
 		ValidArgsFunction: operands(a.completeBase(viaAgent)),
 		RunE: func(c *cobra.Command, names []string) error {
@@ -100,6 +106,10 @@ allow-prod-writes.
 			}
 			if dropRights && len(merge) == 0 {
 				return wrongCall(c, "--drop-rights работает только с --merge: целиком .cf приносит и роли, и все, на что они дают права")
+			}
+			if dropRights && detach {
+				return wrongCall(c, "--drop-rights не работает с -d: какие права не вошли, one запоминает после доставки, "+
+					"иначе one diff и one pull примут урезанную роль за правку базы")
 			}
 			if cf != "" && !fileflow.Exists(cf) {
 				return config.NotFound("нет файла %s", cf)
@@ -176,8 +186,16 @@ allow-prod-writes.
 			if err != nil {
 				return err
 			}
-			defer drop()
+			if a.background(c, detach) {
+				check := fmt.Sprintf("с git результат не сверяется; основную конфигурацию с этим .cf сравнит one cfg diff %s %s",
+					b.Name, cf)
+				if b.Name == cp.Prod {
+					check += "; после F7 с git сверит one diff"
+				}
+				return a.detachWith(c, b, cl, req, remote, drop, check)
+			}
 			done, err := a.agentOp(c, b, cl, req)
+			drop(err)
 			if err != nil || a.preview {
 				return err
 			}
@@ -225,6 +243,7 @@ allow-prod-writes.
 	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы: не попавшие в git и не принятые (F7)")
 	f.BoolVar(&dropRights, "drop-rights", false, "с --merge: доставить роли без прав на то, чего в базе нет")
 	f.BoolVar(&allowProd, "allow-prod", false, "доставить на рабочую базу (role: prod)")
+	detachFlag(c, &detach)
 	return c
 }
 
@@ -572,7 +591,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 // agent's files, cfg.load loads it there, and the upload is deleted after.
 // Prod takes one push, with its checks. The agent never updates the
 // configuration of a database: that is F7, a person's.
-func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB bool) error {
+func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB, detach bool) error {
 	if updateDB {
 		return config.Refused("база %s доступна через агента: конфигурацию базы данных агент не обновляет, загруженное "+
 			"принимает человек в Конфигураторе, F7. Загрузить: one cfg load без --update-db", b.Name)
@@ -601,20 +620,27 @@ func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB bo
 	if err != nil {
 		return err
 	}
-	defer drop()
 	req := agent.OpRequest{Op: "cfg.load", Args: map[string]any{"file": remote}}
+	if a.background(c, detach) {
+		return a.detachWith(c, b, cl, req, remote, drop)
+	}
 	_, err = a.agentOp(c, b, cl, req)
+	drop(err)
 	return err
 }
 
 // agentCompare is one cfg diff of one base reached through its agent: what
-// F7 will change there.
-func (a *app) agentCompare(c *cobra.Command, b *config.Base, full bool) (*platform.Comparison, error) {
+// F7 will change there. With detach the agent compares on its own and there is
+// nothing to return.
+func (a *app) agentCompare(c *cobra.Command, b *config.Base, full, detach bool) (*platform.Comparison, error) {
 	cl, err := agentClient(b.Agent)
 	if err != nil {
 		return nil, err
 	}
 	req := agent.OpRequest{Op: "cfg.compare", Args: map[string]any{"with": platform.MainCfg, "full": full}}
+	if a.background(c, detach) {
+		return nil, a.detach(c, b, cl, req)
+	}
 	done, err := a.agentOp(c, b, cl, req)
 	if err != nil || a.preview {
 		return nil, err
@@ -627,8 +653,8 @@ func (a *app) agentCompare(c *cobra.Command, b *config.Base, full bool) (*platfo
 }
 
 // agentRollback is one cfg rollback of a base reached through its agent;
-// it returns where the .cf saved is.
-func (a *app) agentRollback(c *cobra.Command, b *config.Base, allowProd bool, res *agent.RollbackResult) (string, error) {
+// it returns where the .cf saved is, "" with detach.
+func (a *app) agentRollback(c *cobra.Command, b *config.Base, allowProd, detach bool, res *agent.RollbackResult) (string, error) {
 	if b.Role == config.RoleProd && !allowProd {
 		return "", config.Refused("база %s рабочая (role: prod): возврат на ней только с --allow-prod", b.Name)
 	}
@@ -636,7 +662,11 @@ func (a *app) agentRollback(c *cobra.Command, b *config.Base, allowProd bool, re
 	if err != nil {
 		return "", err
 	}
-	done, err := a.agentOp(c, b, cl, agent.OpRequest{Op: "cfg.rollback"})
+	req := agent.OpRequest{Op: "cfg.rollback"}
+	if a.background(c, detach) {
+		return "", a.detach(c, b, cl, req)
+	}
+	done, err := a.agentOp(c, b, cl, req)
 	if err != nil || a.preview {
 		return "", err
 	}

@@ -150,8 +150,11 @@ func (op *Op) Failure(prefix string) error {
 		return nil
 	}
 	msg := op.State
-	if op.Error != nil {
+	switch {
+	case op.Error != nil:
 		msg = *op.Error
+	case op.State == StateCanceled:
+		msg = "операция прервана"
 	}
 	return codeError(op.Code, prefix+": "+msg)
 }
@@ -301,6 +304,14 @@ func (c *Client) Start(ctx context.Context, req OpRequest) (*Op, error) {
 	return &out, err
 }
 
+// Ops are the operations the agent remembers, the newest first: in the state
+// and of the base given, "" for any.
+func (c *Client) Ops(ctx context.Context, state, base string) ([]Op, error) {
+	var out []Op
+	q := url.Values{"state": {state}, "base": {base}}
+	return out, c.call(ctx, http.MethodGet, "/v1/ops?"+q.Encode(), nil, &out)
+}
+
 // Op is an operation's state.
 func (c *Client) Op(ctx context.Context, id string) (*Op, error) {
 	var out Op
@@ -329,11 +340,21 @@ func (c *Client) Follow(ctx context.Context, id string, w io.Writer) (*Op, error
 		return nil, err
 	}
 	_, err = io.Copy(w, resp.Body)
-	err = errors.Join(err, resp.Body.Close())
-	if err != nil {
-		return nil, err
+	if err = errors.Join(err, resp.Body.Close()); err != nil {
+		return nil, fmt.Errorf("агент %s: связь прервалась: %w", c.name, err)
 	}
 	return c.Op(ctx, id)
+}
+
+// Log is an operation's log as far as it goes. An agent older than this call
+// does not know where to stop: whole is false then, and the log goes on until
+// the operation ends.
+func (c *Client) Log(ctx context.Context, id string) (log io.ReadCloser, whole bool, err error) {
+	resp, err := c.request(ctx, http.MethodGet, "/v1/ops/"+url.PathEscape(id)+"/log?follow=false", nil)
+	if err != nil {
+		return nil, false, err
+	}
+	return resp.Body, resp.ContentLength >= 0, nil // a log that goes on has no length
 }
 
 // Upload sends the local file path to the agent's files under name: the
@@ -368,6 +389,12 @@ func (c *Client) Upload(ctx context.Context, path, name string) (*Upload, error)
 	defer resp.Body.Close() //nolint:errcheck // read only
 	var out Upload
 	return &out, json.NewDecoder(resp.Body).Decode(&out)
+}
+
+// Files are the files of the agent of the bases the key sees.
+func (c *Client) Files(ctx context.Context) ([]FileInfo, error) {
+	var out []FileInfo
+	return out, c.call(ctx, http.MethodGet, "/v1/files", nil, &out)
 }
 
 // Delete removes a file of the agent's.
