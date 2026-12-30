@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# What a release puts on the releases page: an archive for each system with one,
+# the licences and README, and the checksums. The tag itself is cut by rel
+# (.rel.yaml); .github/workflows/release.yml runs goreleaser on it.
+# Try it here, nothing is published: goreleaser release --snapshot --clean
+version: 2
+
+project_name: one
+
+before:
+  hooks:
+    # In bin: goreleaser wants dist empty when it starts.
+    - go run ./tools/licenses -o bin/THIRD_PARTY_LICENSES.txt
+
+builds:
+  - binary: one
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X github.com/assanoff/one/cmd.Version=v{{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    # The same list is in tools/licenses: the libraries differ by system.
+    targets:
+      - windows_amd64
+      - linux_amd64
+      - linux_arm64
+      - darwin_amd64
+      - darwin_arm64
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+      - src: bin/THIRD_PARTY_LICENSES.txt
+        strip_parent: true
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  use: git
+  sort: asc
+  filters:
+    exclude: ['^(docs|test|chore|style|refactor|ci|build)(\(.+\))?:']
+  groups:
+    - title: Breaking changes
+      regexp: '^.*?\w+(\(.+\))?!:.*$'
+      order: 0
+    - title: Features
+      regexp: '^.*?feat(\(.+\))?:.*$'
+      order: 1
+    - title: Fixes
+      regexp: '^.*?fix(\(.+\))?:.*$'
+      order: 2
+    - title: Other
+      order: 3
+
+release:
+  prerelease: auto

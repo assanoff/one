@@ -90,8 +90,17 @@ rel auto             # тег и push
 - с v2 путь модуля оканчивается на `/vN`;
 - `make check` проходит (`verify` в `.rel.yaml`).
 
-По тегу GitHub Actions собирает `one.exe` и кладет его с контрольной суммой на страницу выпусков:
-[release.yml](../.github/workflows/release.yml). Тем, у кого есть Go, сборка не нужна:
+По тегу GitHub Actions запускает [goreleaser](https://goreleaser.com): [release.yml](../.github/workflows/release.yml),
+настройки в [.goreleaser.yaml](../.goreleaser.yaml). На странице выпусков появляются:
+
+- архивы для Windows, Linux и macOS: программа, `LICENSE`, `README.md` и `THIRD_PARTY_LICENSES.txt`, тексты лицензий
+  библиотек, вошедших в программу. Их собирает `go run ./tools/licenses`;
+- контрольные суммы `checksums.txt`;
+- список изменений: коммиты `feat`, `fix` и несовместимые, остальные в него не входят.
+
+Собрать то же самое у себя, ничего не публикуя: `goreleaser release --snapshot --clean`, результат в `dist`.
+
+Тем, у кого есть Go, архив не нужен:
 `go install github.com/assanoff/one@vX.Y.Z`, и `one version` печатает `vX.Y.Z`.
 
 Сборка из рабочей копии с версией: `make build VERSION=vX.Y.Z` или `make install VERSION=vX.Y.Z`. Без

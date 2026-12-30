@@ -1,6 +1,9 @@
 # `make build` puts the binary here.
 /bin/
 
+# What goreleaser builds.
+/dist/
+
 # A build by hand in the module root drops one.exe next to the source.
 *.exe
 

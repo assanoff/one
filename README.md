@@ -45,14 +45,15 @@ one cluster session list -b shop-prod        # сеансы рабочей ба�
 
 ## Установка
 
-Готовый `one.exe`: [страница выпусков](https://github.com/assanoff/one/releases). Через Go:
+Готовая программа: архив для вашей системы на [странице выпусков](https://github.com/assanoff/one/releases). Через Go:
 
 ```sh
 go install github.com/assanoff/one@latest
 one doctor                       # проверка окружения
 ```
 
-Требования: Windows, git, платформа 1С с Конфигуратором, для `go install` еще Go 1.27.
+Требования: Windows, git, платформа 1С с Конфигуратором, для `go install` еще Go 1.27. В Linux и macOS платформу
+one пока не запускает: там работают только команды для баз через [агента](docs/agent.md).
 Дополнение команд и имен баз по Tab: [настройка](docs/settings.md#дополнение-по-tab).
 
 ## Быстрый старт
