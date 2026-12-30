@@ -254,19 +254,19 @@ shop-prod-20261227-010321.dt
 > one push --allow-prod -d
 ==> shop: сверка прода с git (shop-prod через агента srv1)
 ==> затирать нечего: все, что заменит доставка, есть в git
-==> агент srv1: push shop-prod, операция op_AGRMOT6YSG5JOGRN
+==> агент srv1: push shop-prod, операция op_06HCEJUOI6T9E6HD
 ==> переданный файл остается на агенте: shop-prod-push-20261230-191708-2180c3c.cf; удаляется по сроку limits.keep-files или на странице Файлы
 ==> с git результат не сверяется; основную конфигурацию с этим .cf сравнит one cfg diff shop-prod C:\1C\artifacts\shop-20261230-191653-2180c3c.cf; после F7 с git сверит one diff
-==> журнал: one job log op_AGRMOT6YSG5JOGRN -f; дождаться: one job wait op_AGRMOT6YSG5JOGRN
-op_AGRMOT6YSG5JOGRN
+==> журнал: one job log op_06HCEJUOI6T9E6HD -f; дождаться: one job wait op_06HCEJUOI6T9E6HD
+op_06HCEJUOI6T9E6HD
 
 > one job list -b shop-prod
-op_AGRMOT6YSG5JOGRN  push      shop-prod  running  30.12 19:17:08  6s  alice  srv1
-op_AGRMOT6ESOQL25EC  cfg.dump  shop-prod  done     30.12 19:17:03  1s  alice  srv1
+op_06HCEJUOI6T9E6HD  push      shop-prod  running  30.12 19:17:08  6s  alice  srv1
+op_06HCEJU4IEGBQT42  cfg.dump  shop-prod  done     30.12 19:17:03  1s  alice  srv1
 
-> one job wait op_AGRMOT6YSG5JOGRN
+> one job wait op_06HCEJUOI6T9E6HD
 ==> агент srv1: push shop-prod: выполнено за 9s
-==> файлы на агенте: shop-prod-20261230-191708-before-push.cf, shop-prod-20261230-191708-after-push.cf; скачать: one job get op_AGRMOT6YSG5JOGRN
+==> файлы на агенте: shop-prod-20261230-191708-before-push.cf, shop-prod-20261230-191708-after-push.cf; скачать: one job get op_06HCEJUOI6T9E6HD
 ==> осталось принять: Конфигуратор, F7. Передумали: one cfg rollback -b shop-prod --allow-prod
 ```
 
@@ -353,7 +353,7 @@ notify:
 {
   "version": 1,
   "event": "waiting",
-  "id": "op_AGRMOT6YSG5JOGRN",
+  "id": "op_06HCEJUOI6T9E6HD",
   "op": "push",
   "base": "shop-prod",
   "agent": "srv1",

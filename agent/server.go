@@ -69,6 +69,7 @@ type Server struct {
 	clusterClient *cluster.Client
 
 	running   sync.WaitGroup // the operations under way
+	stateMu   sync.Mutex     // state.json
 	leaveWait time.Duration  // how long base.dump waits for connections to close
 	linger    time.Duration  // how long it serves on after the last operation
 
@@ -708,7 +709,11 @@ type AgentState struct {
 	Ops     []Op                 `json:"ops"`
 }
 
+// saveState writes it, one at a time: an older state must not come after a
+// newer one.
 func (s *Server) saveState() {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 	st := AgentState{
 		PID: os.Getpid(), Version: s.version, Listen: s.cfg.Listen, Started: s.started.Truncate(time.Second),
 		Updated: time.Now().Truncate(time.Second), Conns: map[string]ConnState{},
@@ -721,12 +726,19 @@ func (s *Server) saveState() {
 		st.Ops = st.Ops[:10]
 	}
 	data, err := json.MarshalIndent(st, "", "  ")
-	if err == nil {
-		err = fileflow.ReplaceBytes(s.cfg.Path(StateFile), data, 0o600)
-	}
 	if err != nil {
 		s.log.Warn("state", "err", err)
+		return
 	}
+	// Windows does not replace a file somebody reads, as one agent status does
+	// for a moment.
+	for range 10 {
+		if err = fileflow.ReplaceBytes(s.cfg.Path(StateFile), data, 0o600); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.log.Warn("state", "err", err)
 }
 
 // ReadState reads the state file of a running agent.

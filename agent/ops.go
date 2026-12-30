@@ -203,12 +203,13 @@ func (o *ops) set(op *Op, f func(*Op)) {
 	f(op)
 }
 
-// newOpID is time-ordered: op_<time><random>, base32.
+// newOpID is op_<time><random>. In the hex alphabet of base32 the digits come
+// before the letters, as they do in text: the numbers sort by time.
 func newOpID() string {
 	var b [10]byte
 	binary.BigEndian.PutUint64(b[:8], uint64(time.Now().UnixMilli())<<16)
 	_, _ = rand.Read(b[6:])
-	return "op_" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:])
+	return "op_" + base32.HexEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:])
 }
 
 // opLog is an operation's log: written by the platform runner, read while

@@ -55,7 +55,7 @@ func (s *stand) idle(t *testing.T) {
 	t.Error("операции агента не кончились за 10 с")
 }
 
-var opNumber = regexp.MustCompile(`^op_[A-Z2-7]+\n$`)
+var opNumber = regexp.MustCompile(`^op_[0-9A-V]+\n$`)
 
 // detached runs a command with -d and gives the number it prints: nothing
 // else goes to stdout.

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/spf13/fileflow"
@@ -1266,4 +1267,19 @@ func TestExecArgs(t *testing.T) {
 	if err := op.Decode(&out); err != nil || out.Result != json.Number("12345678901234567890") {
 		t.Errorf("Decode lost the number: %v %v", out.Result, err)
 	}
+}
+
+// TestOpNumbers: the numbers of operations sort by the time they began.
+func TestOpNumbers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		last := ""
+		for range 2000 { // every letter and digit at the end of the time
+			id := newOpID()
+			if id <= last {
+				t.Fatalf("%s after %s", id, last)
+			}
+			last = id
+			time.Sleep(time.Millisecond)
+		}
+	})
 }

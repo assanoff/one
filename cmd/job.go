@@ -415,8 +415,8 @@ func newJobStatusCmd(a *app) *cobra.Command {
 оставила на агенте (их скачивает one job get), ошибку и результат: сообщения и
 значение кода, отчет о сравнении, что изменит F7 после доставки. Код 0 и тогда,
 когда операция кончилась ошибкой: ее код дает one job wait.`,
-		Example: `  one job status op_AGLJ2K4QZ3BEXAMP
-  one job status op_AGLJ2K4QZ3BEXAMP --json`,
+		Example: `  one job status op_06B9QASGPR14N0CF
+  one job status op_06B9QASGPR14N0CF --json`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			j, _, err := a.findJob(c.Context(), c, agentName, operands[0])
@@ -553,8 +553,8 @@ func newJobLogCmd(a *app) *cobra.Command {
 
 С --json журнал печатается целиком: {"id", "agent", "state", "log"}, с -f после
 конца операции.`,
-		Example: `  one job log op_AGLJ2K4QZ3BEXAMP
-  one job log op_AGLJ2K4QZ3BEXAMP -f`,
+		Example: `  one job log op_06B9QASGPR14N0CF
+  one job log op_06B9QASGPR14N0CF -f`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])
@@ -639,8 +639,8 @@ cfg diff. Файлы операции скачивает one job get. Доста
 Так бывает, когда за срок --for операция не кончилась и когда связи с агентом нет
 дольше link-wait (файл настроек, 5m). Код 4: агент ответил, что операции не
 знает: его перезапустили.`,
-		Example: `  one job wait op_AGLJ2K4QZ3BEXAMP
-  one job wait op_AGLJ2K4QZ3BEXAMP --for 10m
+		Example: `  one job wait op_06B9QASGPR14N0CF
+  one job wait op_06B9QASGPR14N0CF --for 10m
   id=$(one push --allow-prod -d) && one job wait $id`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -743,9 +743,9 @@ dump, основную конфигурацию до и после one push. П�
 На агенте файлы остаются, пока не выйдет срок limits.keep-files (считается с
 записи файла) или их не удалят на странице Файлы. --rm удаляет их там после
 скачивания; ключу с правом read можно удалить только .cf своей операции cfg dump.`,
-		Example: `  one job get op_AGLJ2K4QZ3BEXAMP
-  one job get op_AGLJ2K4QZ3BEXAMP -o C:\Temp\shop.dt
-  one job get op_AGLJ2K4QZ3BEXAMP -o C:\Temp\ --rm`,
+		Example: `  one job get op_06B9QASGPR14N0CF
+  one job get op_06B9QASGPR14N0CF -o C:\Temp\shop.dt
+  one job get op_06B9QASGPR14N0CF -o C:\Temp\ --rm`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])
@@ -838,8 +838,8 @@ act на ее базу. --allow-prod и для рабочей базы не ну
 могла изменить основную конфигурацию: это покажет one cfg diff <база>.
 
 Если операция уже кончилась, отказ (код 5).`,
-		Example: `  one job cancel op_AGLJ2K4QZ3BEXAMP
-  one job cancel op_AGLJ2K4QZ3BEXAMP -n   что будет остановлено`,
+		Example: `  one job cancel op_06B9QASGPR14N0CF
+  one job cancel op_06B9QASGPR14N0CF -n   что будет остановлено`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])
