@@ -20,6 +20,8 @@ var otherWords = map[string][]string{
 	// Names of variables that one ext build looks for in the modules people
 	// have already written: the page must give them letter by letter.
 	"docs/extensions.md": {"Разреш\u0451нныеПользователи", "Разреш\u0451нныеРоли"},
+	// A licence is given word for word.
+	"agent/ui/htmx.LICENSE": {"\u201cAS IS\u201d"},
 }
 
 // TestKeyboardOnly holds every text of the repository to what a Russian
