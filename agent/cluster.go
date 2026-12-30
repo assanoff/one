@@ -19,22 +19,6 @@ import (
 	"github.com/assanoff/one/platform"
 )
 
-// cluster is the agent's client of the cluster, made at its first use.
-func (s *Server) cluster() (*cluster.Client, error) {
-	s.clusterMu.Lock()
-	defer s.clusterMu.Unlock()
-	if s.clusterClient != nil {
-		return s.clusterClient, nil
-	}
-	c := s.cfg.Cluster
-	pw, err := s.cfg.Secret(c.Password)
-	if err != nil {
-		return nil, fmt.Errorf("cluster.password: %w", err)
-	}
-	s.clusterClient = cluster.New(cluster.Options{Agent: c.Agent, Cluster: c.Name, User: c.User, Password: pw})
-	return s.clusterClient, nil
-}
-
 func fileBase(b *Base) error {
 	return config.Refused("база %s файловая, кластера у нее нет", b.Name)
 }
@@ -48,9 +32,9 @@ func (s *Server) account(b *Base) (cluster.Auth, error) {
 	}
 	pw, err := s.cfg.Secret(acc.Password)
 	if err != nil {
-		return cluster.Auth{}, fmt.Errorf("база %s, пользователь %s: %w", b.Name, acc.name(), err)
+		return cluster.Auth{}, fmt.Errorf("база %s, пользователь %s: %w", b.Name, acc.Name(), err)
 	}
-	return cluster.Auth{User: acc.name(), Password: pw}, nil
+	return cluster.Auth{User: acc.Name(), Password: pw}, nil
 }
 
 // infobase is the cluster and the name of b in it.
@@ -58,12 +42,8 @@ func (s *Server) infobase(ctx context.Context, b *Base) (*cluster.Client, string
 	if b.File != "" {
 		return nil, "", fileBase(b)
 	}
-	c, err := s.cluster()
-	if err != nil {
-		return nil, "", err
-	}
-	id, err := c.Infobase(ctx, b.Ref)
-	return c, id, err
+	id, err := s.clusterClient.Infobase(ctx, b.Ref)
+	return s.clusterClient, id, err
 }
 
 // lockWait is how long the Designer's start waits for the cluster to tell
@@ -143,11 +123,7 @@ func (s *Server) clusterBases(ctx context.Context, u *User, name string) (*clust
 	if len(refs) == 0 {
 		return nil, map[string]string{}, nil
 	}
-	c, err := s.cluster()
-	if err != nil {
-		return nil, nil, err
-	}
-	ids, err := c.Infobases(ctx)
+	ids, err := s.clusterClient.Infobases(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -157,7 +133,7 @@ func (s *Server) clusterBases(ctx context.Context, u *User, name string) (*clust
 			out[id] = b.Name
 		}
 	}
-	return c, out, nil
+	return s.clusterClient, out, nil
 }
 
 // one is the only key of m, "" when there are more: the whole cluster is
@@ -294,11 +270,7 @@ func (s *Server) clusterConnections(w http.ResponseWriter, r *http.Request, u *U
 }
 
 func (s *Server) clusterProcesses(w http.ResponseWriter, r *http.Request, _ *User) error {
-	c, err := s.cluster()
-	if err != nil {
-		return err
-	}
-	ps, err := c.Processes(r.Context())
+	ps, err := s.clusterClient.Processes(r.Context())
 	if err != nil {
 		return err
 	}

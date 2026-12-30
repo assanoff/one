@@ -147,7 +147,7 @@ func TestNotifyTest(t *testing.T) {
 		}
 	}
 	code, out, _ = run(t, "agent", "doctor")
-	if want := "внимание\tпароли\tnotify off, url: "; !strings.Contains(out, want) {
+	if want := "внимание\tпароли\tnotify.off.url: "; !strings.Contains(out, want) {
 		t.Errorf("doctor = %d, no %q in\n%s", code, want, out)
 	}
 	path := filepath.Join(s.agentDir, agent.ConfigFile)

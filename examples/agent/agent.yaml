@@ -1,6 +1,8 @@
-# Настройки агента: C:\ProgramData\one\agent.yaml на сервере 1С. Заготовку пишет one agent init.
+# Настройки агента: C:\ProgramData\one\agent.yaml на сервере 1С. Заготовку пишет one agent init, меняют
+# one agent base и one agent config, можно и в редакторе.
 # Здесь все ключи; обязательны только allow-from и bases. С опечаткой в ключе агент не запустится.
-# Пароли и секреты задают только ссылками: file:ПУТЬ (от каталога агента) или env:ИМЯ.
+# Пароли и секреты задают только ссылками: secret:ИМЯ (значения спросит one agent config set), file:ПУТЬ (от
+# каталога агента) или env:ИМЯ.
 
 listen: :3230                            # адрес и порт HTTPS
 allow-from:                              # откуда принимать запросы: сеть или один адрес
@@ -14,7 +16,7 @@ cluster:                                 # сеансы и запрет вход
   agent: localhost:1540                  # агент сервера 1С (ragent)
   name: Локальный кластер                # если кластеров на сервере несколько
   user: admin                            # администратор кластера, если он есть
-  password: file:secrets\cluster.txt
+  password: secret:cluster.password
 
 limits:
   connections: 1                         # COM-соединений на базу; пока только 1
@@ -36,10 +38,10 @@ bases:                                   # агент обслуживает т�
     role: prod                           # без роли база считается prod
     data:                                # кем читать данные; по умолчанию ro
       user: ro
-      password: file:secrets\ro.txt
+      password: secret:bases.shop-prod.data.password
     admin:                               # кем запускать Конфигуратор и запрещать вход
       user: admin
-      password: file:secrets\shop-admin.txt
+      password: secret:bases.shop-prod.admin.password
 
   shop-test:                             # серверная база без пользователей 1С
     ref: shop_test
@@ -53,7 +55,7 @@ bases:                                   # агент обслуживает т�
 notify:                                  # кому сообщать, чем кончилась операция; проверка: one agent notify test ИМЯ
   ops-chat:                              # бот Telegram
     type: telegram
-    token: file:secrets\bot.txt          # токен бота
+    token: secret:bot                    # токен бота
     chat: "-1001234567890"               # номер чата или "@канал"
     on: [failed, waiting]                # done, failed, canceled, waiting; без on все
     ops: [push, cfg.rollback]            # без ops все операции
@@ -62,9 +64,9 @@ notify:                                  # кому сообщать, чем к�
   ci:                                    # POST с JSON события
     type: http
     url: https://ci.example.com/hooks/one
-    secret: file:secrets\ci-hook.txt     # чем подписывать запрос; без него подписи нет
+    secret: file:secrets\ci-hook.txt     # чем подписывать запрос, здесь из файла; без него подписи нет
 
   slack:                                 # свое тело запроса
     type: http
-    url: file:secrets\slack-url.txt      # адрес, который сам по себе секрет
+    url: env:SLACK_URL                   # адрес, который сам по себе секрет, здесь из переменной
     body: '{"text": {{json .Text}}}'

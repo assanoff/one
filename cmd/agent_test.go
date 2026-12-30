@@ -70,11 +70,11 @@ func TestSetAgent(t *testing.T) {
 func TestAgentExitCodes(t *testing.T) {
 	h := emptyHome(t)
 	dir := filepath.Join(h, "agent")
-	code, out, errOut := run(t, "agent", "init", "--agent-dir", dir)
+	code, out, errOut := run(t, "agent", "init", "--no-encryption", "--agent-dir", dir)
 	if code != ExitOK || len(strings.TrimSpace(out)) != 95 {
 		t.Fatalf("init = %d, %q, %s", code, out, errOut)
 	}
-	if !strings.Contains(errOut, "one agent serve") || strings.Contains(errOut, "install") {
+	if !strings.Contains(errOut, "дальше: one agent base add") {
 		t.Errorf("what to do after init: %s", errOut)
 	}
 	if code, out, errOut := run(t, "agent", "status", "--agent-dir", dir); code != ExitOK ||
@@ -145,7 +145,7 @@ func TestDirIsGlobal(t *testing.T) {
 
 	h := emptyHome(t)
 	t.Chdir(h)
-	if code, out, stderr := run(t, "agent", "init", "-C", h, "--agent-dir", "srv"); code != ExitOK {
+	if code, out, stderr := run(t, "agent", "init", "--no-encryption", "-C", h, "--agent-dir", "srv"); code != ExitOK {
 		t.Fatalf("exit %d: %s%s", code, out, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(h, "srv", agent.ConfigFile)); err != nil {
@@ -158,12 +158,19 @@ func TestWindowAddr(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
+	named := &agent.Config{Dir: t.TempDir()}
+	if _, err := agent.OpenSecrets(named.Dir).Renew(t.Context(), "", false, []string{"1c.example.com", "192.0.2.10"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := windowAddr(named, "[::]:3230"); got != "https://1c.example.com:3230 (на всех адресах сервера)" {
+		t.Errorf("windowAddr of an agent that has a name = %s", got)
+	}
 	for in, want := range map[string]string{
 		"127.0.0.1:3230": "https://127.0.0.1:3230",
 		"[::]:3230":      "https://" + host + ":3230 (на всех адресах сервера)",
 		"0.0.0.0:3230":   "https://" + host + ":3230 (на всех адресах сервера)",
 	} {
-		if got := windowAddr(in); got != want {
+		if got := windowAddr(&agent.Config{Dir: t.TempDir()}, in); got != want {
 			t.Errorf("windowAddr(%s) = %s, want %s", in, got, want)
 		}
 	}

@@ -176,7 +176,7 @@ func (s *Users) List() ([]*User, error) {
 
 // Add makes a user and returns the key: shown once, kept nowhere.
 func (s *Users) Add(ctx context.Context, name string, scopes, bases []string, expires *time.Time) (string, error) {
-	if err := checkName(name); err != nil {
+	if err := CheckName("пользователя", name); err != nil {
 		return "", err
 	}
 	if len(scopes) == 0 {
@@ -236,35 +236,41 @@ func (s *Users) Rotate(ctx context.Context, name string) (string, error) {
 	return key, err
 }
 
-// change edits the file under a lock: two user commands at once do not
-// lose each other's change. The write is atomic: the server reads either
-// the old file or the new one.
+// change writes what f makes of the users.
 func (s *Users) change(ctx context.Context, f func(map[string]*User) error) error {
-	l, err := lock.Acquire(ctx, s.path+".lock")
-	if err != nil {
-		return fmt.Errorf("блокировка %s: %w", s.path, err)
-	}
-	defer l.Unlock() //nolint:errcheck // the lock file goes with the process
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.users = nil // read it again: another process may have changed it
-	if err := s.load(); err != nil {
-		return err
+	const head = "# one agent: пользователи. Менять только командами one agent user ...;\n" +
+		"# хранятся отпечатки ключей (SHA-256), не ключи.\n"
+	return rewrite(ctx, s.path, head, func() (any, error) {
+		s.users = nil // read it again: another process may have changed it
+		if err := s.load(); err != nil {
+			return nil, err
+		}
+		users := s.users
+		s.users = nil
+		return usersFile{Users: users}, f(users)
+	})
+}
+
+// rewrite replaces a file of the agent with what next makes of it, under a
+// lock: two commands at once do not lose each other's change. The write is
+// atomic: the server reads either the old file or the new one.
+func rewrite(ctx context.Context, path, head string, next func() (any, error)) error {
+	l, err := lock.Acquire(ctx, path+".lock")
+	if err != nil {
+		return fmt.Errorf("блокировка %s: %w", path, err)
 	}
-	if err := f(s.users); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(usersFile{Users: s.users})
+	defer l.Unlock() //nolint:errcheck // the lock file goes with the process
+	v, err := next()
 	if err != nil {
 		return err
 	}
-	head := []byte("# one agent: пользователи. Менять только командами one agent user ...;\n" +
-		"# хранятся отпечатки ключей (SHA-256), не ключи.\n")
-	if err := fileflow.ReplaceBytes(s.path, append(head, data...), 0o600); err != nil {
+	data, err := yaml.Marshal(v)
+	if err != nil {
 		return err
 	}
-	s.users = nil
-	return nil
+	return fileflow.ReplaceBytes(path, append([]byte(head), data...), 0o600)
 }
 
 // InputError is a wrong name, right or pattern: the caller's mistake.
@@ -272,13 +278,17 @@ type InputError struct{ msg string }
 
 func (e *InputError) Error() string { return e.msg }
 
+// Usage makes it a usage error of the command.
+func (e *InputError) Usage() bool { return true }
+
 func badInput(format string, a ...any) error {
 	return &InputError{fmt.Sprintf(format, a...)}
 }
 
-func checkName(name string) error {
+// CheckName says what is wrong with a name: of a user, a base, an agent.
+func CheckName(of, name string) error {
 	if name == "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-_.") != "" {
-		return badInput("имя пользователя %q: только латинские строчные буквы, цифры, точка, - и _", name)
+		return badInput("имя %s %q: только латинские строчные буквы, цифры, точка, - и _", of, name)
 	}
 	return nil
 }

@@ -381,7 +381,7 @@ func (a *app) checkBase(d *checkup, b *config.Base, replies map[string]*agentRep
 		d.fail(what, "нет файловой базы "+b.File+" ("+b.Source+")", fix)
 	case b.Unstated() != nil:
 		d.warn(what, "серверная, а роль не указана: может быть рабочей, и one ее не меняет",
-			"добавьте role: prod, data, dev или scratch")
+			"добавьте role: "+strings.Join(config.Roles, ", "))
 	case b.Server != "":
 		where += ", на сервере, doctor к ней не подключается"
 	}

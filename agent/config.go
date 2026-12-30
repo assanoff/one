@@ -11,6 +11,7 @@ package agent
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -38,9 +40,12 @@ const (
 	AuditFile  = "audit.jsonl"
 	StateFile  = "state.json"
 	CertFile   = "tls/cert.pem"
-	KeyFile    = "tls/key.pem"
 	FilesDir   = "files"
-	SecretsDir = "secrets"
+
+	SecretsFile = "secrets.yaml" // secret:NAME
+	EnvFile     = ".env"         // the master password, when it is left on the disk
+	KeyFile     = "tls/key.pem"  // the key of the certificate, until the secrets are encrypted
+	SecretsDir  = "secrets"      // file:PATH, where people put them
 )
 
 // DefaultListen is the port the agent listens on: in the range 3210-3240
@@ -63,9 +68,12 @@ type Config struct {
 
 	Notify map[string]*Recipient `yaml:"notify"`
 
-	Dir   string         `yaml:"-"` // the agent's folder: agent.yaml, users, audit, files
-	nets  []netip.Prefix `yaml:"-"`
-	order []string       `yaml:"-"` // base names, sorted
+	Dir     string            `yaml:"-"` // the agent's folder: agent.yaml, users, audit, files
+	Text    []byte            `yaml:"-"` // agent.yaml as it was read
+	Secrets *Secrets          `yaml:"-"`
+	env     map[string]string `yaml:"-"` // the variables env:NAME names, see takeEnv
+	nets    []netip.Prefix    `yaml:"-"`
+	order   []string          `yaml:"-"` // base names, sorted
 }
 
 // Cluster is how the agent reaches the cluster: the server's own agent
@@ -74,7 +82,7 @@ type Cluster struct {
 	Agent    string `yaml:"agent,omitempty"`    // host:port of ragent, localhost:1540
 	Name     string `yaml:"name,omitempty"`     // the cluster's name, when the server has several
 	User     string `yaml:"user,omitempty"`     // the cluster's administrator, if it has one
-	Password string `yaml:"password,omitempty"` // file:PATH or env:NAME
+	Password string `yaml:"password,omitempty"` // a reference, as everywhere: secret:NAME, file:PATH, env:NAME
 }
 
 // Limits keep the agent from holding the bases' licenses and sessions.
@@ -115,6 +123,9 @@ func (a *Age) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+// MarshalYAML writes it as it is read.
+func (a Age) MarshalYAML() (any, error) { return a.String(), nil }
+
 func (a Age) String() string {
 	d := time.Duration(a)
 	if day := 24 * time.Hour; d >= day && d%day == 0 {
@@ -134,6 +145,14 @@ type Base struct {
 	Name   string      `yaml:"-"`
 }
 
+// Where is the place of the base: ref@server or the folder of a file base.
+func (b *Base) Where() string {
+	if b.File != "" {
+		return b.File
+	}
+	return b.Ref + "@" + b.Server
+}
+
 // same reports whether x is the same infobase: agent.yaml may have one under
 // two names.
 func (b *Base) same(x *Base) bool {
@@ -146,11 +165,11 @@ func (b *Base) same(x *Base) bool {
 // Account is a 1C user and a reference to the password.
 type Account struct {
 	User     *string `yaml:"user,omitempty"`     // nil: not said; "": the base has no users
-	Password string  `yaml:"password,omitempty"` // file:PATH (from the agent's folder) or env:NAME
+	Password string  `yaml:"password,omitempty"` // secret:NAME, file:PATH (from the agent's folder) or env:NAME
 }
 
-// name is the user's name, "" for none.
-func (a Account) name() string {
+// Name is the user's name, "" for none.
+func (a Account) Name() string {
 	if a.User == nil {
 		return ""
 	}
@@ -186,7 +205,13 @@ func ReadConfig(dir string) (*Config, []error) {
 	if err != nil {
 		return nil, []error{err}
 	}
-	c := &Config{Dir: dir}
+	return ParseConfig(dir, data)
+}
+
+// ParseConfig is ReadConfig of a text that may not be in the file yet.
+func ParseConfig(dir string, data []byte) (*Config, []error) {
+	path := filepath.Join(dir, ConfigFile)
+	c := &Config{Dir: dir, Text: data, Secrets: OpenSecrets(dir)}
 	var wrong []error
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -255,23 +280,19 @@ func (c *Config) fill() (wrong []error) {
 		bad("allow-from пуст: перечислите сети, с которых можно к агенту (VPN, офис)")
 	}
 	for _, a := range c.AllowFrom {
-		p, err := netip.ParsePrefix(a)
+		p, err := ParseNet(a)
 		if err != nil {
-			addr, aerr := netip.ParseAddr(a)
-			if aerr != nil {
-				bad("allow-from %q: ни сеть, ни адрес", a)
-				continue
-			}
-			p = netip.PrefixFrom(addr, addr.BitLen())
+			wrong = append(wrong, err)
+			continue
 		}
-		c.nets = append(c.nets, p.Masked())
+		c.nets = append(c.nets, p)
+	}
+	if err := CheckListen(c.Listen); err != nil {
+		wrong = append(wrong, err)
 	}
 	c.Cluster.Agent = cmp.Or(c.Cluster.Agent, cluster.DefaultAgent)
 	if _, _, err := net.SplitHostPort(c.Cluster.Agent); err != nil {
 		bad("cluster.agent %q: нужен адрес host:port, например %s", c.Cluster.Agent, cluster.DefaultAgent)
-	}
-	if p := c.Cluster.Password; p != "" && !config.IsSecretRef(p) {
-		bad("cluster.password: только ссылка file:ПУТЬ или env:ИМЯ")
 	}
 	l := &c.Limits
 	l.Connections = cmp.Or(l.Connections, 1)
@@ -322,6 +343,15 @@ func (c *Config) fill() (wrong []error) {
 		}
 		wrong = append(wrong, r.fill(name, c.Bases)...)
 	}
+	for _, r := range c.SecretKeys() {
+		if r.Ref == SecretRef+TLSSecret {
+			bad("%s: имя %s занято ключом сертификата, возьмите другое", r.Key, r.Ref)
+		}
+		if r.Bare() { // the value is not repeated
+			bad("%s: только ссылкой secret:ИМЯ, file:ПУТЬ или env:ИМЯ; "+
+				"само значение спросит и запишет one agent config set %s", r.Key, r.Key)
+		}
+	}
 	return wrong
 }
 
@@ -341,12 +371,40 @@ func (b *Base) fill(name string) error {
 		}
 	}
 	b.Role = cmp.Or(b.Role, config.RoleProd) // unknown means it may be prod
-	for _, p := range []string{b.Data.Password, b.Admin.Password} {
-		if p != "" && !config.IsSecretRef(p) {
-			return fmt.Errorf("база %s: пароль задают только ссылкой file:ПУТЬ или env:ИМЯ", name)
-		}
+	if err := b.Role.Check(); err != nil {
+		return fmt.Errorf("база %s: %w", name, err)
 	}
 	return nil
+}
+
+// isRef reports whether s names a secret and is not one itself.
+func isRef(s string) bool {
+	return strings.HasPrefix(s, SecretRef) || config.IsSecretRef(s)
+}
+
+// CheckListen says why an agent cannot listen on an address.
+func CheckListen(s string) error {
+	_, port, err := net.SplitHostPort(s)
+	if err == nil {
+		_, err = strconv.ParseUint(port, 10, 16)
+	}
+	if err != nil {
+		return fmt.Errorf("listen %q: нужен порт или адрес с портом, например %s", s, DefaultListen)
+	}
+	return nil
+}
+
+// ParseNet reads what allow-from lists: a network or one address.
+func ParseNet(s string) (netip.Prefix, error) {
+	p, err := netip.ParsePrefix(s)
+	if err != nil {
+		addr, err := netip.ParseAddr(s)
+		if err != nil {
+			return p, fmt.Errorf("allow-from %q: ни сеть, ни адрес, нужно как 192.0.2.0/24", s)
+		}
+		p = netip.PrefixFrom(addr, addr.BitLen())
+	}
+	return p.Masked(), nil
 }
 
 // Allowed reports whether a request from addr may reach the agent.
@@ -363,13 +421,127 @@ func (c *Config) Allowed(addr netip.Addr) bool {
 // Names lists the bases, sorted.
 func (c *Config) Names() []string { return c.order }
 
+// Ref is the reference to a secret under key, "" when there is none.
+func (c *Config) Ref(key string) string {
+	for _, r := range c.Refs() {
+		if r.Key == key {
+			return r.Ref
+		}
+	}
+	return ""
+}
+
 // Secret is the value a password reference names: file: paths go from the
 // agent's folder.
 func (c *Config) Secret(ref string) (string, error) {
-	if rest, ok := strings.CutPrefix(ref, "file:"); ok && !filepath.IsAbs(rest) {
-		ref = "file:" + filepath.Join(c.Dir, rest)
+	kind, name, _ := strings.Cut(ref, ":")
+	switch kind {
+	case "secret":
+		return c.Secrets.Get(name)
+	case "env":
+		if v, ok := c.env[name]; ok {
+			return v, nil
+		}
+	case "file":
+		if !filepath.IsAbs(name) {
+			ref = "file:" + filepath.Join(c.Dir, name)
+		}
 	}
 	return config.SecretRef(ref).Value()
+}
+
+// takeEnv moves the variables that hold secrets out of the environment of the
+// process: 1cv8 and COM are not to have them.
+func (c *Config) takeEnv() {
+	c.env = map[string]string{}
+	for _, r := range c.Refs() {
+		name, isEnv := strings.CutPrefix(r.Ref, "env:")
+		if v, ok := os.LookupEnv(name); isEnv && ok {
+			c.env[name] = v
+		}
+	}
+	for name := range c.env {
+		_ = os.Unsetenv(name) // it was there: its name is right
+	}
+}
+
+// Ref is a key of agent.yaml with a reference to a secret.
+type Ref struct{ Key, Ref string } // both as in agent.yaml: bases.shop-prod.admin.password
+
+// Bare reports whether the secret itself stands where a reference must. An
+// address may stand so: the recipient checks it.
+func (r Ref) Bare() bool {
+	return r.Ref != "" && !isRef(r.Ref) && !strings.HasSuffix(r.Key, ".url")
+}
+
+// SecretKeys are the keys of agent.yaml that hold a secret, with what stands
+// there: a reference, nothing, or what must not.
+func (c *Config) SecretKeys() []Ref {
+	keys := []Ref{{"cluster.password", c.Cluster.Password}}
+	for _, name := range c.Names() {
+		b, at := c.Bases[name], "bases."+name
+		keys = append(keys, Ref{at + ".data.password", b.Data.Password}, Ref{at + ".admin.password", b.Admin.Password})
+	}
+	for _, name := range c.Recipients() {
+		if r, at := c.Notify[name], "notify."+name; r != nil {
+			keys = append(keys, Ref{at + ".token", r.Token}, Ref{at + ".secret", r.Secret}, Ref{at + ".url", r.URL})
+		}
+	}
+	return keys
+}
+
+// Refs are the references to secrets in agent.yaml.
+func (c *Config) Refs() []Ref {
+	return slices.DeleteFunc(c.SecretKeys(), func(r Ref) bool {
+		return !isRef(r.Ref)
+	})
+}
+
+// Keys are the keys of agent.yaml that hold a value, not other keys: those
+// not in the file too, and those of the bases and recipients it describes.
+func (c *Config) Keys() []string {
+	var keys []string
+	var walk func(v reflect.Value, at string)
+	walk = func(v reflect.Value, at string) {
+		if v.Kind() == reflect.Pointer && v.Type().Elem().Kind() == reflect.Struct {
+			v = v.Elem() // no value at all for nil
+		}
+		switch v.Kind() {
+		case reflect.Struct:
+			for f, field := range v.Fields() {
+				if key, _, _ := strings.Cut(f.Tag.Get("yaml"), ","); key != "" && key != "-" {
+					walk(field, at+key+".")
+				}
+			}
+		case reflect.Map:
+			for name, each := range v.Seq2() {
+				walk(each, at+name.String()+".")
+			}
+		case reflect.Invalid:
+		default:
+			keys = append(keys, strings.TrimSuffix(at, "."))
+		}
+	}
+	walk(reflect.ValueOf(c), "")
+	return keys
+}
+
+// SignIn opens a COM connection to b as the user, and closes it.
+func (c *Config) SignIn(ctx context.Context, b *Base, user, password string) error {
+	ctx, cancel := context.WithTimeout(ctx, c.Limits.Timeout)
+	defer cancel()
+	conn := data.New(data.Options{
+		Connection: func() (string, error) {
+			return b.connString(user, password)
+		},
+	})
+	defer conn.Close() //nolint:errcheck // the answer is there already
+	_, err := conn.Info(ctx)
+	return err
+}
+
+func (b *Base) connString(user, password string) (string, error) {
+	return data.ConnString(b.File, b.Server, b.Ref, user, password)
 }
 
 // connection is the COM connection string of b for its data user.
@@ -378,7 +550,23 @@ func (c *Config) connection(b *Base) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("база %s: %w", b.Name, err)
 	}
-	return data.ConnString(b.File, b.Server, b.Ref, b.Data.name(), pw)
+	return b.connString(b.Data.Name(), pw)
+}
+
+// ClusterOptions are how the agent reaches the cluster; the password is read
+// at every visit.
+func (c *Config) ClusterOptions() cluster.Options {
+	k := c.Cluster
+	return cluster.Options{
+		Agent: k.Agent, Cluster: k.Name, User: k.User,
+		Password: func() (string, error) {
+			pw, err := c.Secret(c.Cluster.Password)
+			if err != nil {
+				return "", fmt.Errorf("cluster.password: %w", err)
+			}
+			return pw, nil
+		},
+	}
 }
 
 // Path is a file of the agent's folder.
@@ -394,33 +582,9 @@ func DefaultDir() string {
 	return "/var/lib/one"
 }
 
-// ConfigTemplate is the agent.yaml init writes; %s is listen.
-const ConfigTemplate = `# one agent: настройки. Пароли задают только ссылками: file:secrets\имя.txt (от этого
-# каталога) или env:ИМЯ; каталог secrets доступен только администраторам и учетке службы.
+// ConfigTemplate is the agent.yaml init writes: listen and allow-from.
+const ConfigTemplate = `# Настройки one agent. Базы пишет one agent base add, остальное one agent config set, можно и в редакторе.
+# Умолчания показывает one agent config view. Паролей здесь нет, только ссылки на них.
 listen: %s
-# С каких адресов принимать запросы: сети VPN и офиса. Пока это только сама машина.
-allow-from: [127.0.0.1/32, "::1/128"]
-# platform: 8.3.25.1336            # по умолчанию самая новая с Конфигуратором
-allow-prod-writes: false           # изменения прод-баз выключены
-# Сеансы и запрет входа идут через COM-коннектор, его версия равна версии сервера (one platform com).
-cluster: {agent: "localhost:1540"} # агент сервера 1С (ragent)
-# cluster: {agent: "localhost:1540", name: "Локальный кластер", user: admin, password: file:secrets\cluster.txt}
-# keep-files: сколько хранить .cf и .dt в files\, например 30d или 720h; 0 отключает удаление.
-limits: {connections: 1, idle-close: 5m, queue-wait: 30s, rows: 1000, timeout: 60s, keep-files: 0}
-bases: {}
-# bases:                           # агент обслуживает только перечисленные базы
-#   shop-prod:
-#     ref: shop                    # имя в кластере (server: localhost по умолчанию)
-#     role: prod
-#     data: {user: ro, password: file:secrets\ro.txt}             # чтение данных
-#     admin: {user: Админ, password: file:secrets\shop-admin.txt} # Конфигуратор, запрет входа
-#   shop-copy:
-#     file: C:\1C\bases\shop-copy                                  # или файловая база
-#     role: data
-# notify:                          # кому сообщать, чем кончилась операция; проверка: one agent notify test ops-chat
-#   ops-chat:
-#     type: telegram
-#     token: file:secrets\bot.txt
-#     chat: "-1001234567890"
-#     on: [failed, waiting]        # done, failed, canceled, waiting; без on все
+allow-from: [%s]
 `

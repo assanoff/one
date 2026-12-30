@@ -6,7 +6,6 @@ package agent
 
 import (
 	"crypto/sha256"
-	"crypto/x509"
 	"embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -187,16 +186,12 @@ func (s *Server) page(r *http.Request, u *User, title, name string) page {
 // certPins are the certificate's SHA-256 and its public key's: what trust
 // compares and what curl pins; "" when the file is not a certificate.
 func certPins(certFile string) (fp, pin string) {
-	der, err := certDER(certFile)
-	if err != nil {
-		return "", ""
-	}
-	cert, err := x509.ParseCertificate(der)
+	cert, err := ReadCert(certFile)
 	if err != nil {
 		return "", ""
 	}
 	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-	return Fingerprint(der), base64.StdEncoding.EncodeToString(sum[:])
+	return Fingerprint(cert.Raw), base64.StdEncoding.EncodeToString(sum[:])
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, p any) {

@@ -30,11 +30,11 @@ const callTimeout = 30 * time.Second
 
 // Options say how to reach the cluster.
 type Options struct {
-	Agent    string        // host:port of the server's agent; DefaultAgent when empty
-	Cluster  string        // the cluster's name, when the agent has several
-	User     string        // the cluster's administrator; "" when it has none
-	Password string        // the value, read from a reference
-	Pause    time.Duration // between the rounds of Terminate; 2s when 0
+	Agent    string                 // host:port of the server's agent; DefaultAgent when empty
+	Cluster  string                 // the cluster's name, when the agent has several
+	User     string                 // the cluster's administrator; "" when it has none
+	Password func() (string, error) // asked at every visit: it may have changed since
+	Pause    time.Duration          // between the rounds of Terminate; 2s when 0
 
 	// Dial opens the administration in place of the COM connector: for tests.
 	Dial func(Options) (Admin, error)

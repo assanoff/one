@@ -33,8 +33,9 @@ var ErrClosed = errors.New("соединение с базой закрыто")
 
 // Options say how to reach a base.
 type Options struct {
-	// Connection is the connection string: File="...";Usr="...";Pwd="...";
-	Connection string
+	// Connection gives the connection string, File="...";Usr="...";Pwd="...";
+	// it is asked at every connect: a password may have changed since.
+	Connection func() (string, error)
 	// IdleClose closes the connection after this long without calls, to
 	// give the session and its license back; the next call opens it again.
 	// 0 keeps it open until Close.
@@ -180,14 +181,18 @@ func (c *Conn) run(of call, f func(*session) error) (err error) {
 }
 
 func (c *Conn) connect() error {
-	base := trace.Hide(c.opts.Connection)
+	cs, err := c.opts.Connection()
+	if err != nil {
+		return err
+	}
+	base := trace.Hide(cs)
 	c.log.Debug("подключение", "база", base)
 	connector, err := com.Connector()
 	if err != nil {
 		return err
 	}
 	start := time.Now()
-	v, err := com.Call(connector, "Connect", c.opts.Connection)
+	v, err := com.Call(connector, "Connect", cs)
 	c.log.Log(context.Background(), trace.Level, "COM: Connect", append([]any{"база", base}, trace.Took(start, err)...)...)
 	if err != nil {
 		connector.Release()

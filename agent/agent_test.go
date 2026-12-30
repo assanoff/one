@@ -7,8 +7,10 @@ package agent
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -112,11 +114,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("Names = %s", got)
 	}
 	prod, dev := cfg.Bases["shop-prod"], cfg.Bases["shop-one"]
-	if prod.Server != "localhost" || prod.Data.name() != "ro" {
-		t.Errorf("prod defaults: server %q, data user %q", prod.Server, prod.Data.name())
+	if prod.Server != "localhost" || prod.Data.Name() != "ro" {
+		t.Errorf("prod defaults: server %q, data user %q", prod.Server, prod.Data.Name())
 	}
 	if dev.Data.User != nil {
-		t.Errorf("a file base got data user %q: it may have no users", dev.Data.name())
+		t.Errorf("a file base got data user %q: it may have no users", dev.Data.Name())
 	}
 	if l := cfg.Limits; l.Rows != 1000 || l.Timeout != time.Minute || l.IdleClose != 5*time.Minute {
 		t.Errorf("limits = %+v", l)
@@ -535,11 +537,12 @@ func TestPinnedTLS(t *testing.T) {
 
 func TestMakeCert(t *testing.T) {
 	dir := t.TempDir()
-	cert, key := filepath.Join(dir, CertFile), filepath.Join(dir, KeyFile)
-	fp, err := MakeCert(cert, key, []string{"192.0.2.10", "srv1"})
+	cfg := &Config{Dir: dir, Secrets: OpenSecrets(dir)}
+	fp, err := cfg.Secrets.Renew(t.Context(), "", false, []string{"192.0.2.10", "srv1"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	cert, key := cfg.Path(CertFile), cfg.Path(SecretsFile)
 	got, err := CertFingerprint(cert)
 	if err != nil || !SameFingerprint(got, fp) {
 		t.Errorf("CertFingerprint = %s, %v; MakeCert said %s", got, err, fp)
@@ -550,9 +553,28 @@ func TestMakeCert(t *testing.T) {
 	if ufp, pin := certPins(key); ufp != "" || pin != "" {
 		t.Errorf("a key is no certificate: %s %s", ufp, pin)
 	}
-	pair, err := tls.LoadX509KeyPair(cert, key)
+	pair, err := cfg.Certificate()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if hosts := CertHosts(cert); !slices.Equal(hosts, []string{"srv1", "192.0.2.10"}) {
+		t.Errorf("CertHosts = %v", hosts)
+	}
+	// The folder has moved here from another machine.
+	name, _ := os.Hostname()
+	der := *pair.Leaf
+	der.RawSubject, der.Subject.CommonName = nil, certOf+"old"
+	der.DNSNames = []string{"old", "localhost", name}
+	raw, err := x509.CreateCertificate(rand.Reader, &der, &der, pair.Leaf.PublicKey, pair.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(t.TempDir(), "cert.pem")
+	if err := os.WriteFile(moved, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if hosts := CertHosts(moved); !slices.Equal(hosts, []string{name, "192.0.2.10"}) {
+		t.Errorf("CertHosts of a moved folder = %v", hosts)
 	}
 	if pair.Leaf == nil || !strings.Contains(strings.Join(pair.Leaf.DNSNames, " "), "srv1") || len(pair.Leaf.IPAddresses) < 2 {
 		t.Errorf("names = %v %v", pair.Leaf.DNSNames, pair.Leaf.IPAddresses)
@@ -706,7 +728,7 @@ func TestAsRef(t *testing.T) {
 func TestRunStops(t *testing.T) {
 	ta := newTestAgent(t)
 	cfg := ta.s.cfg
-	if _, err := MakeCert(cfg.Path(CertFile), cfg.Path(KeyFile), nil); err != nil {
+	if _, err := cfg.Secrets.Renew(t.Context(), "", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

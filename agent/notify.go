@@ -122,11 +122,11 @@ const DefaultTelegram = "https://api.telegram.org"
 type Recipient struct {
 	Type string `yaml:"type"` // http or telegram
 
-	URL    string `yaml:"url,omitempty"`    // http: an address, or env:NAME, file:PATH with one
-	Secret string `yaml:"secret,omitempty"` // http: the key of the signature, env:NAME or file:PATH
+	URL    string `yaml:"url,omitempty"`    // http: an address, or a reference to one
+	Secret string `yaml:"secret,omitempty"` // http: the key of the signature, a reference
 	Body   string `yaml:"body,omitempty"`   // http: a template of the body; the JSON of the notice without it
 
-	Token string `yaml:"token,omitempty"` // telegram: of the bot, env:NAME or file:PATH
+	Token string `yaml:"token,omitempty"` // telegram: of the bot, a reference
 	Chat  string `yaml:"chat,omitempty"`  // telegram: the number of the chat or @channel
 	API   string `yaml:"api,omitempty"`   // telegram: another address of the API of bots
 
@@ -145,11 +145,6 @@ func (r *Recipient) fill(name string, bases map[string]*Base) (wrong []error) {
 	bad := func(format string, args ...any) {
 		wrong = append(wrong, fmt.Errorf("notify %s: %w", name, fmt.Errorf(format, args...)))
 	}
-	ref := func(key, v string) {
-		if v != "" && !config.IsSecretRef(v) {
-			bad("%s: только ссылка file:ПУТЬ или env:ИМЯ", key)
-		}
-	}
 	only := func(kind string, keys map[string]string) {
 		for _, key := range slices.Sorted(maps.Keys(keys)) {
 			if keys[key] != "" && r.Type != kind {
@@ -162,10 +157,9 @@ func (r *Recipient) fill(name string, bases map[string]*Base) (wrong []error) {
 		only(recipientTelegram, map[string]string{"token": r.Token, "chat": r.Chat, "api": r.API})
 		if r.URL == "" {
 			bad("нужен url, адрес получателя")
-		} else if _, err := parseURL(r.URL); err != nil && !config.IsSecretRef(r.URL) {
-			bad("url: %v, или ссылка на него: file:ПУТЬ, env:ИМЯ", err)
+		} else if _, err := parseURL(r.URL); err != nil && !isRef(r.URL) {
+			bad("url: %v, или ссылка на него: secret:ИМЯ, file:ПУТЬ, env:ИМЯ", err)
 		}
-		ref("secret", r.Secret)
 		var err error
 		if r.body, err = parseBody(r.Body); err != nil {
 			bad("body: %v", err)
@@ -175,7 +169,6 @@ func (r *Recipient) fill(name string, bases map[string]*Base) (wrong []error) {
 		if r.Token == "" {
 			bad("нужен token, токен бота")
 		}
-		ref("token", r.Token)
 		if r.Chat == "" {
 			bad("нужен chat, номер чата или @канал")
 		}
@@ -289,7 +282,7 @@ func (c *Config) target(r *Recipient) (*target, error) {
 		_, key, _ := strings.Cut(token, ":")
 		t.hidden = []string{token, key}
 	}
-	if config.IsSecretRef(address) {
+	if isRef(address) {
 		var err error
 		if address, err = read("url", address); err != nil {
 			return nil, err
@@ -299,7 +292,7 @@ func (c *Config) target(r *Recipient) (*target, error) {
 	if t.url, err = parseURL(address); err != nil {
 		return nil, fmt.Errorf("url: %w", err)
 	}
-	if config.IsSecretRef(r.URL) { // every part of the address is a secret then
+	if isRef(r.URL) { // every part of the address is a secret then
 		u := t.url
 		t.hidden = []string{address, u.Host, u.Hostname(), u.Path, u.EscapedPath(), u.RawQuery}
 	}

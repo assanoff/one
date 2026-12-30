@@ -24,17 +24,21 @@ type Role string
 // The roles of a base.
 const (
 	RoleProd    Role = "prod"    // a working base: read only
+	RoleTest    Role = "test"    // a base people test in
 	RoleData    Role = "data"    // a local copy of prod's data
 	RoleDev     Role = "dev"     // a build base: configuration only
 	RoleScratch Role = "scratch" // made and removed by one itself
 )
 
-func (r Role) valid() bool {
-	switch r {
-	case "", RoleProd, RoleData, RoleDev, RoleScratch:
-		return true
+// Roles lists them, for people.
+var Roles = []string{string(RoleProd), string(RoleTest), string(RoleDev), string(RoleData), string(RoleScratch)}
+
+// Check says that r is none of them; "" is a role nobody stated.
+func (r Role) Check() error {
+	if r == "" || slices.Contains(Roles, string(r)) {
+		return nil
 	}
-	return false
+	return fmt.Errorf("неизвестная роль %q (%s)", string(r), strings.Join(Roles, ", "))
 }
 
 // Base is a resolved base: everything a command needs to reach it.
@@ -99,7 +103,7 @@ func (b *Base) Unstated() error {
 		return nil
 	}
 	return Refused("база %s серверная, а ее роль не указана (может быть рабочей): "+
-		"опишите ее в файле настроек с role: data, dev или scratch", b.Name)
+		"опишите ее в файле настроек, role: %s", b.Name, strings.Join(Roles[1:], ", "))
 }
 
 // Secret is a password by reference: env:NAME, file:PATH, or a value read
@@ -117,6 +121,18 @@ func SecretRef(ref string) Secret { return Secret{ref: ref} }
 // the secret itself.
 func IsSecretRef(s string) bool {
 	return strings.HasPrefix(s, "env:") || strings.HasPrefix(s, "file:")
+}
+
+// CheckRef says why s is not a reference one takes on this machine, nil when
+// it is. The value is not repeated: it may be the secret itself.
+func CheckRef(s string) error {
+	switch {
+	case IsSecretRef(s):
+		return nil
+	case strings.HasPrefix(s, "secret:"):
+		return errors.New("secret:ИМЯ бывает только в agent.yaml на сервере с агентом, здесь env:ИМЯ или file:ПУТЬ")
+	}
+	return errors.New("нужна ссылка env:ИМЯ или file:ПУТЬ, а не само значение")
 }
 
 // secretValue makes a secret from a value already read.
@@ -144,25 +160,29 @@ func (s Secret) Value() (string, error) {
 	return "", fmt.Errorf("пароль: непонятная ссылка %q", s.ref)
 }
 
-// fileSecret reads a password or a key from a file as people write one on
-// Windows: UTF-8 with a BOM or without (Notepad, Set-Content -Encoding utf8)
-// or UTF-16 with one (> and Out-File of PowerShell 5.1), a line end and
-// spaces after it. An empty file is an error, not a login without a
-// password; so is text that is not UTF-8 (Set-Content without -Encoding
-// writes the ANSI code page), which 1C would only answer "не
-// идентифицирован" to.
 func fileSecret(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("пароль: %w", err)
 	}
+	return DecodeSecret(data, "файл "+path)
+}
+
+// DecodeSecret reads a password or a key as people write one on Windows:
+// UTF-8 with a BOM or without (Notepad, Set-Content -Encoding utf8) or UTF-16
+// with one (> and Out-File of PowerShell 5.1), a line end and spaces after
+// it. An empty one is an error, not a login without a password; so is text
+// that is not UTF-8 (Set-Content without -Encoding writes the ANSI code
+// page), which 1C would only answer "не идентифицирован" to. from is where
+// the data comes from, for the errors.
+func DecodeSecret(data []byte, from string) (string, error) {
 	var s string
 	switch {
 	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
 		s = string(data[3:])
 	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}), bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
 		if len(data)%2 != 0 {
-			return "", fmt.Errorf("пароль: файл %s в UTF-16 обрезан", path)
+			return "", fmt.Errorf("пароль: %s в UTF-16 обрезан", from)
 		}
 		order := binary.ByteOrder(binary.LittleEndian)
 		if data[0] == 0xFE {
@@ -177,12 +197,12 @@ func fileSecret(path string) (string, error) {
 		s = string(data)
 	}
 	if !utf8.ValidString(s) {
-		return "", fmt.Errorf("пароль: файл %s не в UTF-8, сохраните его в UTF-8 "+
-			"(Блокнот: Сохранить как, UTF-8; PowerShell: Set-Content -Encoding utf8)", path)
+		return "", fmt.Errorf("пароль: %s не в UTF-8, сохраните его в UTF-8 "+
+			"(Блокнот: Сохранить как, UTF-8; PowerShell: Set-Content -Encoding utf8)", from)
 	}
 	s = strings.TrimRight(s, " \t\r\n")
 	if s == "" {
-		return "", fmt.Errorf("пароль: файл %s пуст", path)
+		return "", fmt.Errorf("пароль: %s пуст", from)
 	}
 	return s, nil
 }

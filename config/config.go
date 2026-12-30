@@ -52,7 +52,7 @@ type BaseSpec struct {
 	Ref        string   `mapstructure:"ref"`      // and its name in the cluster
 	User       string   `mapstructure:"user"`     // the 1C user
 	Password   string   `mapstructure:"password"` // env:NAME or file:PATH, never the password
-	Role       Role     `mapstructure:"role"`     // prod, data, dev or scratch
+	Role       Role     `mapstructure:"role"`     // one of Roles
 	Platform   string   `mapstructure:"platform"` // its own platform version
 	CF         string   `mapstructure:"cf"`       // its .cf: a path, or a name in prod-dir
 	CheckModes []string `mapstructure:"check-modes"`
@@ -173,8 +173,9 @@ func (a *AgentSpec) Check() error {
 		return fmt.Errorf("url %q: нужен https://сервер:порт", a.URL)
 	case a.Fingerprint == "":
 		return errors.New("нет fingerprint: one agent trust сверит и запишет его")
-	case !IsSecretRef(a.Key):
-		return errors.New("в key нужна ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")
+	}
+	if err := CheckRef(a.Key); err != nil {
+		return fmt.Errorf("key: %w", err)
 	}
 	return nil
 }
@@ -193,12 +194,14 @@ func (b *BaseSpec) Check() error {
 	case b.Agent == "" && b.File == "" && b.Server == "" && b.CF == "":
 		return errors.New("нужен file, server и ref, agent или cf")
 	}
-	if !b.Role.valid() {
-		return fmt.Errorf("неизвестная роль %q (prod, data, dev, scratch)", b.Role)
+	if err := b.Role.Check(); err != nil {
+		return err
 	}
-	p := b.Password
-	if p != "" && !IsSecretRef(p) {
-		return errors.New("в password нужна ссылка env:ИМЯ или file:ПУТЬ, не сам пароль")
+	if b.Password == "" {
+		return nil
+	}
+	if err := CheckRef(b.Password); err != nil {
+		return fmt.Errorf("password: %w", err)
 	}
 	return nil
 }

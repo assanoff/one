@@ -16,64 +16,61 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"net"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/spf13/fileflow"
+	"github.com/assanoff/one/config"
 )
 
-// MakeCert writes a self-signed certificate for the agent and its key into
-// certFile and keyFile, for the host names and addresses given plus this
-// machine's name and localhost. Clients do not trust it by a CA: they keep
-// its fingerprint (one agent trust) and compare it at every connection.
-func MakeCert(certFile, keyFile string, hosts []string) (fingerprint string, err error) {
+// MakeCert makes a self-signed certificate for the agent and its key, both in
+// PEM, for the host names and addresses given plus this machine's name and
+// localhost. Clients do not trust it by a CA: they keep its fingerprint (one
+// agent trust) and compare it at every connection.
+func MakeCert(hosts []string) (certPEM, keyPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	name, _ := os.Hostname()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "one agent " + name},
+		Subject:               pkix.Name{CommonName: certOf + name},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().AddDate(10, 0, 0),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 	}
-	for _, h := range append([]string{name, "localhost", "127.0.0.1", "::1"}, hosts...) {
+	hosts = append(ownHosts(name), hosts...)
+	for i, h := range hosts {
+		if h == "" || slices.Contains(hosts[:i], h) {
+			continue
+		}
 		if ip := net.ParseIP(h); ip != nil {
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
-		} else if h != "" {
+		} else {
 			tmpl.DNSNames = append(tmpl.DNSNames, h)
 		}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(certFile), 0o700); err != nil {
-		return "", err
-	}
-	if err := fileflow.ReplaceBytes(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
-		return "", err
-	}
-	if err := fileflow.ReplaceBytes(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
-		return "", err
-	}
-	return Fingerprint(der), nil
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), nil
 }
 
 // Fingerprint is the SHA-256 of a certificate, as hex pairs: AB:CD and so on.
@@ -110,14 +107,59 @@ func CertFingerprint(certFile string) (string, error) {
 	return Fingerprint(der), nil
 }
 
-// CertExpires is the time the agent's certificate is good until; an error
-// when it, or the key that goes with it, is not to be used.
-func CertExpires(certFile, keyFile string) (time.Time, error) {
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+// ReadCert is the certificate of a PEM file.
+func ReadCert(certFile string) (*x509.Certificate, error) {
+	der, err := certDER(certFile)
 	if err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
-	return cert.Leaf.NotAfter, nil
+	return x509.ParseCertificate(der)
+}
+
+// certOf begins the name in a certificate; the machine it was made on follows.
+const certOf = "one agent "
+
+// ownHosts are what every certificate is for: the machine it was made on.
+func ownHosts(name string) []string {
+	return []string{name, "localhost", "127.0.0.1", "::1"}
+}
+
+// CertHosts are the names and then the addresses given to init --host for the
+// certificate; none when there is no certificate. The name of the machine it
+// was made on is not among them: the folder may have moved to another.
+func CertHosts(certFile string) []string {
+	cert, err := ReadCert(certFile)
+	if err != nil {
+		return nil
+	}
+	hosts := cert.DNSNames
+	for _, ip := range cert.IPAddresses {
+		hosts = append(hosts, ip.String())
+	}
+	own := ownHosts(strings.TrimPrefix(cert.Subject.CommonName, certOf))
+	return slices.DeleteFunc(hosts, func(h string) bool {
+		return slices.Contains(own, h)
+	})
+}
+
+// Certificate is the agent's certificate with its key: of KeyFile, or a
+// secret once they are encrypted.
+func (c *Config) Certificate() (tls.Certificate, error) {
+	cert, err := os.ReadFile(c.Path(CertFile))
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	key, err := os.ReadFile(c.Path(KeyFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		secret, serr := c.Secrets.Get(TLSSecret)
+		if !errors.Is(serr, config.ErrNotFound) {
+			key, err = []byte(secret), serr
+		}
+	}
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.X509KeyPair(cert, key)
 }
 
 // certDER is the certificate of a PEM file.

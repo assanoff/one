@@ -39,7 +39,8 @@ func newAgentDoctorCmd(a *app) *cobra.Command {
 		Long: `Показывает, что с агентом не так и как исправить; текущее состояние показывает
 one agent status. Запускается на сервере, лучше от имени администратора.
 
-Проверяет: agent.yaml (ключи, базы, получатели, ссылки на пароли и секреты);
+Проверяет: agent.yaml (ключи, базы, получатели, ссылки на пароли и секреты, для
+зашифрованных спросит мастер-пароль, без него скажет, что они не проверены);
 кто читает каталог агента; срок сертификата; порт (слушает ли его сам агент или
 занял другой); платформу и COM-коннектор; отвечает ли кластер и есть ли в нем
 базы агента (только чтение); место на диске; действующие ключи пользователей.
@@ -51,7 +52,9 @@ one agent status. Запускается на сервере, лучше от и
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			d := &checkup{}
-			checkServer(c.Context(), d, dir)
+			if err := checkServer(c, d, dir); err != nil {
+				return err
+			}
 			return a.printCheckup(c, d)
 		},
 	}
@@ -59,20 +62,32 @@ one agent status. Запускается на сервере, лучше от и
 	return c
 }
 
-func checkServer(ctx context.Context, d *checkup, dir string) {
+// checkServer fails only when a person does not give the master password:
+// what is wrong with the server is in d.
+func checkServer(c *cobra.Command, d *checkup, dir string) error {
+	ctx := c.Context()
 	d.ok("one", version())
 	cfg, wrong := agent.ReadConfig(dir)
 	for _, err := range wrong {
 		d.fail(agent.ConfigFile, err.Error(), "")
 	}
 	if cfg == nil { // nothing to check by
-		return
+		return nil
+	}
+	switch err := cfg.Secrets.Unlock(person(c)); {
+	case err == nil:
+	case errors.Is(err, agent.ErrLocked):
+		d.warn("секреты", "не проверены, нужен мастер-пароль", "запустите в терминале или задайте "+agent.PasswordEnv)
+	case errors.Is(err, config.ErrRefused), errors.Is(err, context.Canceled):
+		return err
+	default:
+		d.fail(agent.SecretsFile, err.Error(), "")
 	}
 	if len(wrong) == 0 {
 		d.ok(agent.ConfigFile, fmt.Sprintf("%s, баз %d", cfg.Path(agent.ConfigFile), len(cfg.Names())))
 	}
 	if len(cfg.Names()) == 0 {
-		d.warn("базы", "в agent.yaml ни одной: агенту нечего отдавать", "опишите их в bases")
+		d.warn("базы", "в agent.yaml ни одной: агенту нечего отдавать", "one agent base add")
 	}
 	checkAccess(d, cfg)
 	checkSecrets(d, cfg)
@@ -83,6 +98,7 @@ func checkServer(ctx context.Context, d *checkup, dir string) {
 	checkCluster(ctx, d, cfg)
 	checkDisk(d, cfg)
 	checkUsers(d, cfg)
+	return nil
 }
 
 // checkAccess tells who may read the folder and the secrets in it: a file
@@ -90,7 +106,9 @@ func checkServer(ctx context.Context, d *checkup, dir string) {
 func checkAccess(d *checkup, cfg *agent.Config) {
 	const what = "права на каталог"
 	var who []string
-	for _, path := range []string{cfg.Dir, cfg.Path(agent.SecretsDir), cfg.Path(agent.KeyFile)} {
+	for _, path := range []string{
+		cfg.Dir, cfg.Path(agent.SecretsFile), cfg.Path(agent.EnvFile), cfg.Path(agent.SecretsDir), cfg.Path(agent.KeyFile),
+	} {
 		open, named, err := agent.Access(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -114,50 +132,44 @@ func checkAccess(d *checkup, cfg *agent.Config) {
 // nothing of it.
 func checkSecrets(d *checkup, cfg *agent.Config) {
 	const what = "пароли"
-	read, bad := 0, false
-	check := func(of, ref string) {
-		if ref == "" || !config.IsSecretRef(ref) { // ReadConfig has told of the second
-			return
-		}
-		_, err := cfg.Secret(ref)
-		switch {
+	refs := cfg.Refs()
+	read := 0
+	for _, r := range refs {
+		_, err := cfg.Secret(r.Ref)
+		switch kind, _, _ := strings.Cut(r.Ref, ":"); {
 		case err == nil:
 			read++
-			return
-		case strings.HasPrefix(ref, "env:"):
-			d.warn(what, of+": "+err.Error()+" в этом окне; у службы окружение свое", "проще файл: file:secrets\\имя.txt")
+		case errors.Is(err, agent.ErrLocked): // told once, for all
+		case kind == "env":
+			d.warn(what, r.Key+": "+err.Error()+" в этом окне; у службы окружение свое", "проще секрет: one agent config set "+r.Key)
+		case kind == "file":
+			d.fail(what, r.Key+": "+err.Error(), "положите пароль в этот файл или исправьте ссылку")
 		default:
-			d.fail(what, of+": "+err.Error(), "положите пароль в этот файл или исправьте ссылку")
-		}
-		bad = true
-	}
-	check("cluster", cfg.Cluster.Password)
-	for _, name := range cfg.Names() {
-		b := cfg.Bases[name]
-		check("база "+name+", data", b.Data.Password)
-		check("база "+name+", admin", b.Admin.Password)
-	}
-	for _, name := range cfg.Recipients() {
-		if r := cfg.Notify[name]; r != nil {
-			check("notify "+name+", token", r.Token)
-			check("notify "+name+", url", r.URL)
-			check("notify "+name+", secret", r.Secret)
+			d.fail(what, r.Key+": "+err.Error(), "one agent config set "+r.Key)
 		}
 	}
-	if !bad {
+	if read == len(refs) {
 		d.ok(what, fmt.Sprintf("ссылок %d, все читаются", read))
 	}
 }
 
 func checkCert(d *checkup, cfg *agent.Config) {
 	const what = "сертификат"
-	const fix = "новый: one agent init --agent-dir <пустой каталог>, перенесите из него tls сюда, " +
+	const fix = "новый: one agent init --no-encryption --agent-dir <пустой каталог>, перенесите из него tls сюда, " +
 		"перезапустите агента и повторите one agent trust на своих машинах"
-	until, err := agent.CertExpires(cfg.Path(agent.CertFile), cfg.Path(agent.KeyFile))
+	cert, err := agent.ReadCert(cfg.Path(agent.CertFile))
+	if err == nil {
+		if _, err = cfg.Certificate(); errors.Is(err, agent.ErrLocked) {
+			err = nil
+		}
+	}
+	if err != nil {
+		d.fail(what, err.Error(), fix)
+		return
+	}
+	until := cert.NotAfter
 	date := until.Local().Format("02.01.2006")
 	switch {
-	case err != nil:
-		d.fail(what, err.Error(), fix)
 	case time.Now().After(until):
 		d.fail(what, "истек "+date, fix)
 	case time.Until(until) < soon:
@@ -215,7 +227,7 @@ func checkCluster(ctx context.Context, d *checkup, cfg *agent.Config) {
 		case b.Ref != "":
 			refs = append(refs, b)
 		case b.File != "" && !ib.IsBase(b.File):
-			d.fail("база "+name, "нет файловой базы "+b.File, "исправьте file в agent.yaml")
+			d.fail("база "+name, "нет файловой базы "+b.File, "one agent config set bases."+name+".file КАТАЛОГ")
 		case b.File != "":
 			d.ok("база "+name, string(b.Role)+", "+b.File)
 		}
@@ -225,15 +237,14 @@ func checkCluster(ctx context.Context, d *checkup, cfg *agent.Config) {
 		d.ok(what, "не нужен: серверных баз в agent.yaml нет")
 		return
 	}
-	k := cfg.Cluster
-	pw, err := cfg.Secret(k.Password)
-	if err != nil {
+	k := cfg.ClusterOptions()
+	if _, err := k.Password(); err != nil {
 		d.warn(what, "не проверен: пароль администратора кластера не читается", "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, clusterLimit)
 	defer cancel()
-	have, err := infobases(ctx, cluster.Options{Agent: k.Agent, Cluster: k.Name, User: k.User, Password: pw})
+	have, err := infobases(ctx, k)
 	if err != nil {
 		d.fail(what, k.Agent+": "+err.Error(), "проверьте, что сервер 1С работает, его адрес в cluster.agent, а версия COM-коннектора равна версии сервера")
 		return
@@ -243,7 +254,7 @@ func checkCluster(ctx context.Context, d *checkup, cfg *agent.Config) {
 		if _, ok := have[strings.ToLower(b.Ref)]; ok {
 			d.ok("база "+b.Name, string(b.Role)+", в кластере "+b.Ref)
 		} else {
-			d.fail("база "+b.Name, "в кластере нет базы "+b.Ref, "исправьте ref в agent.yaml")
+			d.fail("база "+b.Name, "в кластере нет базы "+b.Ref, "one agent config set bases."+b.Name+".ref ИМЯ")
 		}
 	}
 }

@@ -30,8 +30,8 @@ func newAgentNotifyTestCmd(a *app) *cobra.Command {
 		Long: `Шлет получателю из notify одно пробное оповещение (event: test) с этой машины и
 говорит, принято ли оно. Отборы on, ops и bases не смотрит, повторов не делает.
 Агент для этого не нужен: команда читает agent.yaml сама, и правку проверяют до
-перезапуска агента. Ссылки env: берутся из окружения этого окна, у службы оно
-свое.
+перезапуска агента. Если секреты зашифрованы, нужен мастер-пароль. Ссылки env:
+берутся из окружения этого окна, у службы оно свое.
 
 Код 0, если получатель принял оповещение, 1, если нет, 4, если такого получателя
 нет в agent.yaml.`,
@@ -44,9 +44,14 @@ func newAgentNotifyTestCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if r := cfg.Notify[name]; a.preview && r != nil {
-				say(a, c, "отправить пробное оповещение %s (%s)", name, r.Type)
-				return nil
+			if r := cfg.Notify[name]; r != nil {
+				if a.preview {
+					say(a, c, "отправить пробное оповещение %s (%s)", name, r.Type)
+					return nil
+				}
+				if err := cfg.Secrets.Unlock(person(c)); err != nil {
+					return err
+				}
 			}
 			n, err := cfg.TestNotify(c.Context(), name, version())
 			if err != nil {

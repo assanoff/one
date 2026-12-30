@@ -192,12 +192,12 @@ one release. У prod-dir умолчания нет, команда, которо
 					view.Content[i+1].LineComment = "# по умолчанию"
 				}
 			}
-			enc := yaml.NewEncoder(c.OutOrStdout())
-			enc.SetIndent(2)
-			if err := enc.Encode(&view); err != nil {
+			text, err := encodeYAML(&view)
+			if err != nil {
 				return err
 			}
-			return enc.Close()
+			_, err = c.OutOrStdout().Write(text)
+			return err
 		},
 	}
 	c.AddCommand(view)

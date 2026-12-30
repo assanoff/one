@@ -27,6 +27,7 @@ import (
 // object it takes is kept in held until Close.
 type comAdmin struct {
 	o         Options
+	password  string // of the cluster's administrator
 	connector *ole.IDispatch
 	agent     *ole.IDispatch
 	cluster   *ole.IDispatch
@@ -36,10 +37,14 @@ type comAdmin struct {
 
 // dial opens the administration of the cluster o names, on this thread.
 func dial(o Options) (Admin, error) {
+	password, err := o.Password()
+	if err != nil {
+		return nil, err
+	}
 	if err := com.Init(); err != nil {
 		return nil, fmt.Errorf("CoInitializeEx: %w", err)
 	}
-	a := &comAdmin{o: o}
+	a := &comAdmin{o: o, password: password}
 	if err := a.open(); err != nil {
 		a.Close()
 		return nil, err
@@ -90,7 +95,7 @@ func (a *comAdmin) open() error {
 	a.cluster = clusters[i]
 	// Without an administrator in the cluster the empty name passes, and
 	// it takes the call all the same.
-	if err := a.do(a.agent, "Authenticate", a.cluster, a.o.User, a.o.Password); err != nil {
+	if err := a.do(a.agent, "Authenticate", a.cluster, a.o.User, a.password); err != nil {
 		return fmt.Errorf("администратор кластера %s (cluster.user): %w", cmp.Or(a.o.User, "не задан"), err)
 	}
 	return nil
@@ -282,7 +287,7 @@ func (a *comAdmin) process(u Auth) (*ole.IDispatch, error) {
 			continue
 		}
 		if a.o.User != "" {
-			if err := a.do(wp, "AuthenticateAdmin", a.o.User, a.o.Password); err != nil {
+			if err := a.do(wp, "AuthenticateAdmin", a.o.User, a.password); err != nil {
 				return nil, fmt.Errorf("администратор кластера %s: %w", a.o.User, err)
 			}
 		}

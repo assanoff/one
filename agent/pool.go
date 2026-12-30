@@ -71,13 +71,10 @@ func (p *pool) newConn(name string) (*data.Conn, error) {
 	if !ok {
 		return nil, fmt.Errorf("нет базы %s", name)
 	}
-	cs, err := p.cfg.connection(b)
-	if err != nil {
-		return nil, err
-	}
 	return data.New(data.Options{
-		Connection: cs, IdleClose: p.cfg.Limits.IdleClose,
-		Logger: p.log.With("base", name),
+		Connection: func() (string, error) { return p.cfg.connection(b) },
+		IdleClose:  p.cfg.Limits.IdleClose,
+		Logger:     p.log.With("base", name),
 	}), nil
 }
 

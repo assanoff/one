@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"bufio"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -59,29 +58,6 @@ func (a *app) existing(name string, kind config.Kind) (*config.Base, error) {
 		return nil, a.cfg.NoBase(b)
 	}
 	return b, nil
-}
-
-// confirm asks before what cannot be undone (cli-style #20): --yes says
-// yes; at a terminal the person is asked; otherwise it is a usage error
-// that names --yes, since nobody is there to answer.
-func (a *app) confirm(c *cobra.Command, yes bool, format string, args ...any) error {
-	if yes || a.preview {
-		return nil
-	}
-	question := fmt.Sprintf(format, args...)
-	if !isTerminal(c.InOrStdin()) || !isTerminal(c.ErrOrStderr()) {
-		return usageError{fmt.Errorf("%s Подтвердите флагом --yes", question)}
-	}
-	_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s [y/N] ", question)
-	answer, err := bufio.NewReader(c.InOrStdin()).ReadString('\n')
-	if err != nil && answer == "" {
-		return config.Refused("не подтверждено")
-	}
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes", "д", "да":
-		return nil
-	}
-	return config.Refused("не подтверждено")
 }
 
 func newBaseCreateCmd(a *app) *cobra.Command {

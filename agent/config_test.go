@@ -28,6 +28,8 @@ bases:
   both: {ref: a, file: b}
   good: {ref: good}
   open: {ref: open, data: {password: s3cret}}
+  key: {ref: key, admin: {password: "secret:tls"}}
+listen: "3230"
 `
 	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
@@ -39,13 +41,14 @@ bases:
 	all := errors.Join(wrong...).Error()
 	for _, want := range []string{
 		"строка 2: неизвестный ключ bogus", "строка 3: значение не того вида", `allow-from "vpn"`,
-		"база both: file и ref вместе", "база open: пароль задают только ссылкой",
+		"база both: file и ref вместе", "bases.open.data.password: только ссылкой",
+		"bases.key.admin.password: имя secret:tls занято", `listen "3230": нужен порт`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no %q in\n%s", want, all)
 		}
 	}
-	if len(wrong) != 5 || strings.Contains(all, "s3cret") {
+	if len(wrong) != 7 || strings.Contains(all, "s3cret") {
 		t.Errorf("%d errors:\n%s", len(wrong), all)
 	}
 }

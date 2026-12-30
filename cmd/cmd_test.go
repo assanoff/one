@@ -63,8 +63,15 @@ func noUserHome(t *testing.T) {
 // stdout and stderr.
 func run(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
+	return runIn(t, "", args...)
+}
+
+// runIn is run with text on standard input.
+func runIn(t *testing.T, text string, args ...string) (int, string, string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	root := NewRootCmd()
+	root.SetIn(strings.NewReader(text))
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)

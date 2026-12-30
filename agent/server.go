@@ -66,8 +66,7 @@ type Server struct {
 	mcpMu   sync.Mutex
 	mcpBase map[string]*mcp.Server
 
-	clusterMu     sync.Mutex
-	clusterClient *cluster.Client // made at the first call of the cluster
+	clusterClient *cluster.Client
 
 	running   sync.WaitGroup // the operations under way
 	leaveWait time.Duration  // how long base.dump waits for connections to close
@@ -85,7 +84,7 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 		cfg: cfg, users: OpenUsers(cfg.Path(UsersFile)), audit: OpenAudit(cfg.Path(AuditFile)),
 		pool: newPool(cfg, log), ops: &ops{}, log: log, version: version, started: time.Now(),
 		ctx: context.Background(), sessions: newSessions(), limiter: newLimiter(), metrics: newMetrics(),
-		mcpBase:   map[string]*mcp.Server{},
+		mcpBase: map[string]*mcp.Server{}, clusterClient: cluster.New(cfg.ClusterOptions()),
 		leaveWait: leaveWait, linger: linger,
 		cert: sync.OnceValues(func() (string, string) {
 			return certPins(cfg.Path(CertFile))
@@ -99,9 +98,10 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 // under way or waits for them (see Stopping), lets the requests and the
 // notices finish and closes the COM connections.
 func (s *Server) Run(ctx context.Context) error {
-	cert, err := tls.LoadX509KeyPair(s.cfg.Path(CertFile), s.cfg.Path(KeyFile))
+	s.cfg.takeEnv()
+	cert, err := s.cfg.Certificate()
 	if err != nil {
-		return fmt.Errorf("сертификат агента: %w; создать: one agent init", err)
+		return fmt.Errorf("сертификат агента: %w", err)
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.cfg.Listen)
 	if err != nil {
@@ -464,10 +464,7 @@ type BaseInfo struct {
 }
 
 func (s *Server) baseInfo(b *Base, files []FileInfo) BaseInfo {
-	bi := BaseInfo{Name: b.Name, Role: string(b.Role), Where: b.File, Conn: s.pool.state(b.Name)}
-	if b.Ref != "" {
-		bi.Where = b.Ref + "@" + b.Server
-	}
+	bi := BaseInfo{Name: b.Name, Role: string(b.Role), Where: b.Where(), Conn: s.pool.state(b.Name)}
 	for i := range files {
 		f := &files[i]
 		if f.Base == b.Name && dumpedCf(f) && (bi.Cf == nil || f.Modified.After(bi.Cf.Modified)) {

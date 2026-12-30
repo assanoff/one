@@ -17,14 +17,10 @@
 
 ```sh
 one base create C:/1C/bases/shop-test --from "$(one release)"
-one agent init --agent-dir C:/1C/agent-try --listen 127.0.0.1:3230
-cat > C:/1C/agent-try/agent.yaml <<'YAML'
-listen: 127.0.0.1:3230
-allow-from: [127.0.0.1/32]
-bases:
-  shop-test: {file: 'C:\1C\bases\shop-test', role: dev}
-YAML
-export ONE_AGENT_KEY_TRY=$(one agent user add me --scope read,act --bases '*' --agent-dir C:/1C/agent-try)
+export ONE_AGENT_DIR=C:/1C/agent-try
+one agent init --listen 127.0.0.1:3230 --no-encryption
+one agent base add shop-test --file C:/1C/bases/shop-test --role dev --data-user= --admin-user=
+export ONE_AGENT_KEY_TRY=$(one agent user add me --scope read,act --bases '*')
 ```
 
 Запустите агента в другом окне и не закрывайте его:

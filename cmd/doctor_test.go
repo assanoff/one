@@ -204,8 +204,7 @@ func TestDoctorPin(t *testing.T) {
 
 func TestAgentDoctor(t *testing.T) {
 	s := newStand(t)
-	if _, err := agent.MakeCert(filepath.Join(s.agentDir, "tls", "cert.pem"),
-		filepath.Join(s.agentDir, "tls", "key.pem"), nil); err != nil {
+	if _, err := agent.OpenSecrets(s.agentDir).Renew(t.Context(), "", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := agent.Protect(s.agentDir); err != nil {
@@ -250,8 +249,8 @@ bases:
 		t.Errorf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
-		"ошибка\tagent.yaml\tстрока 3: неизвестный ключ bogus\n", `allow-from "vpn"`, "база plain: пароль задают только ссылкой",
-		"ошибка\tпароли\tбаза shop, data:", "внимание\tпароли\tбаза crm, admin:", "в порядке\tкластер\tsrv:1540",
+		"ошибка\tagent.yaml\tстрока 3: неизвестный ключ bogus\n", `allow-from "vpn"`, "bases.plain.data.password: только ссылкой",
+		"ошибка\tпароли\tbases.shop.data.password:", "внимание\tпароли\tbases.crm.admin.password:", "в порядке\tкластер\tsrv:1540",
 		"в порядке\tбаза shop\t", "ошибка\tбаза crm\tв кластере нет базы crm", "ошибка\tбаза plain\tнет файловой базы",
 		"внимание\tпользователи\t",
 	} {

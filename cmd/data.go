@@ -86,7 +86,11 @@ func open(b *config.Base, idle time.Duration, log *slog.Logger) (*data.Conn, err
 	if err != nil {
 		return nil, err
 	}
-	return data.New(data.Options{Connection: cs, IdleClose: idle, Logger: log}), nil
+	return data.New(data.Options{
+		Connection: func() (string, error) { return cs, nil },
+		IdleClose:  idle,
+		Logger:     log,
+	}), nil
 }
 
 // logger is where the connection and the MCP server say what they do: on
@@ -276,17 +280,6 @@ func (a *app) readCode(c *cobra.Command, arg string) (string, error) {
 		return "", err
 	}
 	return strings.TrimPrefix(string(b), "\xef\xbb\xbf"), nil
-}
-
-// isTerminal reports whether a stream is a console rather than a pipe or a
-// file.
-func isTerminal(stream any) bool {
-	f, ok := stream.(*os.File)
-	if !ok {
-		return false
-	}
-	st, err := f.Stat()
-	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
 
 // printExec writes what code left behind: its messages, one a line, then

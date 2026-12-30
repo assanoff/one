@@ -106,9 +106,7 @@ func (v *clusterView) read(ctx context.Context, s *Server, u *User) {
 		v.LockErr = asAPI(err).msg
 	}
 	v.Connections, _ = s.connectionsFor(ctx, u, v.Base)
-	if c, err := s.cluster(); err == nil {
-		v.Processes, _ = c.Processes(ctx)
-	}
+	v.Processes, _ = s.clusterClient.Processes(ctx)
 }
 
 // opView is an operation on a page: its state and, once it ends, what it
@@ -239,7 +237,7 @@ func indent(depth int) string {
 // roleWord is the role of a base for people.
 func roleWord(role string) string {
 	return map[config.Role]string{
-		config.RoleProd: "рабочая", config.RoleData: "копия с данными",
+		config.RoleProd: "рабочая", config.RoleTest: "тестовая", config.RoleData: "копия с данными",
 		config.RoleDev: "база разработки", config.RoleScratch: "временная",
 	}[config.Role(role)]
 }

@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -41,8 +40,8 @@ one agents.<имя>: url, fingerprint и key, ссылку на ключ, а н�
 		Args: args(2, 2),
 		RunE: func(c *cobra.Command, argv []string) error {
 			name, raw := argv[0], argv[1]
-			if err := agentName(name); err != nil {
-				return usageError{err}
+			if err := agent.CheckName("агента", name); err != nil {
+				return err
 			}
 			u, err := agentURL(raw)
 			if err != nil {
@@ -51,8 +50,8 @@ one agents.<имя>: url, fingerprint и key, ссылку на ключ, а н�
 			if key == "" {
 				key = "env:ONE_AGENT_KEY_" + strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
 			}
-			if !config.IsSecretRef(key) {
-				return usageError{errors.New("в --key нужна ссылка env:ИМЯ или file:ПУТЬ, не сам ключ")}
+			if err := config.CheckRef(key); err != nil {
+				return usageError{fmt.Errorf("--key: %w", err)}
 			}
 			got, ver, err := peek(c.Context(), u)
 			if err != nil {
@@ -87,13 +86,6 @@ one agents.<имя>: url, fingerprint и key, ссылку на ключ, а н�
 	f.StringVar(&key, "key", "", "ссылка на ключ (по умолчанию env:ONE_AGENT_KEY_<ИМЯ>)")
 	f.BoolVarP(&yes, "yes", "y", false, "без вопроса: отпечаток уже сверен")
 	return c
-}
-
-func agentName(name string) error {
-	if name == "" || strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-_.") != "" {
-		return fmt.Errorf("имя агента %q: только латинские строчные буквы, цифры, точка, - и _", name)
-	}
-	return nil
 }
 
 // agentURL checks the agent's address: https, a host, the port 3230 if
@@ -155,65 +147,21 @@ func setAgent(file, name, u, fingerprint, key string) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	var doc yaml.Node
-	if len(bytes.TrimSpace(raw)) > 0 {
-		if err := yaml.Unmarshal(raw, &doc); err != nil {
-			return fmt.Errorf("%s: %w", file, err)
+	text, err := editYAML(raw, func(root *yaml.Node) error {
+		ag := mapping(mapping(root, "agents"), name)
+		ag.Style = 0
+		for _, kv := range [][2]string{{"url", u}, {"fingerprint", fingerprint}, {"key", key}} {
+			put(ag, kv[0], textNode(kv[1]))
 		}
-	}
-	if doc.Kind == 0 {
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
-	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return fmt.Errorf("%s: не словарь YAML", file)
-	}
-	ag := mapping(mapping(root, "agents"), name)
-	ag.Style = 0
-	for _, kv := range [][2]string{{"url", u}, {"fingerprint", fingerprint}, {"key", key}} {
-		set(ag, kv[0], kv[1])
-	}
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return err
-	}
-	if err := enc.Close(); err != nil {
-		return err
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
-	return fileflow.ReplaceBytes(file, out.Bytes(), 0o600)
-}
-
-// mapping is the mapping under key in m, made if missing.
-func mapping(m *yaml.Node, key string) *yaml.Node {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			v := m.Content[i+1]
-			if v.Kind != yaml.MappingNode {
-				*v = yaml.Node{Kind: yaml.MappingNode}
-			}
-			return v
-		}
-	}
-	v := &yaml.Node{Kind: yaml.MappingNode}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, v)
-	return v
-}
-
-// set puts key: value into m.
-func set(m *yaml.Node, key, value string) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content[i+1].Kind, m.Content[i+1].Tag, m.Content[i+1].Value = yaml.ScalarNode, "!!str", value
-			return
-		}
-	}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key},
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value})
+	return fileflow.ReplaceBytes(file, text, 0o600)
 }
 
 // agentDump has the base's agent save its .cf and downloads it as file:

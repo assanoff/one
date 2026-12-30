@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,16 +42,17 @@ func newAgentCmd(a *app) *cobra.Command {
 клиент 1С (one exec, call, run), показывает и меняет кластер. Доступ по HTTPS с
 ключом; ключи выдаются только на сервере.
 
-Команды init, user, serve, install, status, doctor, notify, uninstall выполняются
-на сервере, trust на машине разработчика. Там же базы, которые отдает агент,
-показывает one ls --agent <имя>.`,
-		Example: `  one agent init                          настройки и сертификат в C:\ProgramData\one
+Все команды, кроме trust, выполняются на сервере, trust на машине разработчика.
+Там же базы, которые отдает агент, показывает one ls --agent <имя>.`,
+		Example: `  one agent init --host 1c.example.com    настройки и сертификат в C:\ProgramData\one
+  one agent base add shop-prod            какую базу отдавать
   one agent user add alice --scope read --bases '*'
   one agent serve                         запуск в текущем окне
   one agent trust srv1 https://1c.example.com:3230   на машине разработчика`,
 	}
-	c.AddCommand(newAgentInitCmd(a), newAgentUserCmd(a), newAgentServeCmd(a), newAgentInstallCmd(a),
-		newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentNotifyCmd(a), newAgentUninstallCmd(a), newAgentTrustCmd(a))
+	c.AddCommand(newAgentInitCmd(a), newAgentBaseCmd(a), newAgentConfigCmd(a), newAgentPasswdCmd(a), newAgentUserCmd(a),
+		newAgentServeCmd(a), newAgentInstallCmd(a), newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentNotifyCmd(a),
+		newAgentUninstallCmd(a), newAgentTrustCmd(a))
 	return c
 }
 
@@ -71,27 +73,55 @@ func agentDir(c *cobra.Command, dir *string) {
 
 func newAgentInitCmd(a *app) *cobra.Command {
 	var dir, listen string
-	var hosts []string
+	var hosts, nets []string
+	var open bool
 	c := &cobra.Command{
 		Use:   "init",
 		Short: "Создание настроек агента и сертификата HTTPS",
-		Long: `Создает каталог агента: agent.yaml с примерами, сертификат HTTPS (свой, на 10
-лет), каталоги files и secrets. Права на каталог только у SYSTEM,
+		Long: `Создает каталог агента: agent.yaml с примерами, secrets.yaml для паролей и
+сертификат HTTPS (свой, на 10 лет). Права на каталог только у SYSTEM,
 администраторов и текущего пользователя. Печатает отпечаток сертификата: с ним
-сверяется one agent trust на машине разработчика.`,
-		Example: `  one agent init
-  one agent init --listen :3230 --host 1c.example.com --host 192.0.2.10`,
+сверяется one agent trust на машине разработчика.
+
+Спрашивает мастер-пароль, которым шифруются секреты (Enter: без шифрования),
+спрашивать ли его при каждом запуске агента и с каких сетей можно к агенту
+подключаться. Если пароль не спрашивать, он остается на диске, в файле .env
+каталога агента. Все это меняет one agent passwd.
+
+Из скрипта мастер-пароль задают в переменной ONE_AGENT_PASSWORD, на диск он тогда
+не пишется, или отказываются от него: --no-encryption.`,
+		Example: `  one agent init --host 1c.example.com
+  one agent init --host 1c.example.com --allow-from 192.0.2.0/24 --no-encryption`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			for _, f := range []string{agent.ConfigFile, agent.CertFile} {
 				if fileflow.Exists(filepath.Join(dir, filepath.FromSlash(f))) {
-					return config.Refused("агент в %s уже настроен (%s): правьте agent.yaml; "+
+					return config.Refused("агент в %s уже настроен (%s): меняйте его командами one agent config; "+
 						"отпечаток покажет one agent status", dir, f)
 				}
 			}
+			if err := errors.Join(agent.CheckListen(listen), checkNets(nets)); err != nil {
+				return usageError{err}
+			}
 			if a.preview {
-				say(a, c, "создать %s: agent.yaml, сертификат, files, secrets", dir)
+				say(a, c, "создать %s: agent.yaml, secrets.yaml, сертификат", dir)
 				return nil
+			}
+			ask, password, keep := person(c), "", false
+			if !open {
+				var err error
+				if password, keep, err = initPassword(ask); err != nil {
+					return err
+				}
+			}
+			if ask != nil && !c.Flags().Changed("allow-from") {
+				_, err := ask.until("кому можно подключаться, сети через запятую [только эта машина]", "", func(answer string) error {
+					nets = strings.Fields(strings.ReplaceAll(answer, ",", " "))
+					return checkNets(nets)
+				})
+				if err != nil {
+					return err
+				}
 			}
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return err
@@ -99,33 +129,40 @@ func newAgentInitCmd(a *app) *cobra.Command {
 			if err := agent.Protect(dir); err != nil {
 				return err
 			}
-			for _, d := range []string{agent.FilesDir, agent.SecretsDir} {
-				if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
-					return err
-				}
-			}
-			text := fmt.Sprintf(agent.ConfigTemplate, listen)
-			if err := fileflow.ReplaceBytes(filepath.Join(dir, agent.ConfigFile), []byte(text), 0o600); err != nil {
-				return err
-			}
-			fp, err := agent.MakeCert(filepath.Join(dir, filepath.FromSlash(agent.CertFile)),
-				filepath.Join(dir, filepath.FromSlash(agent.KeyFile)), hosts)
+			fp, err := agent.OpenSecrets(dir).Renew(c.Context(), password, keep, hosts)
 			if err != nil {
 				return err
 			}
-			if a.json {
-				return printJSON(c, map[string]string{"dir": dir, "fingerprint": fp})
+			from := make([]string, 0, len(nets)+2)
+			for _, n := range append([]string{"127.0.0.1/32", "::1/128"}, nets...) {
+				from = append(from, strconv.Quote(n))
+			}
+			text := fmt.Sprintf(agent.ConfigTemplate, listen, strings.Join(from, ", "))
+			if err := fileflow.ReplaceBytes(filepath.Join(dir, agent.ConfigFile), []byte(text), 0o600); err != nil {
+				return err
 			}
 			say(a, c, "агент настроен: %s", filepath.Join(dir, agent.ConfigFile))
-			say(a, c, "дальше: базы в agent.yaml, one agent user add, one agent serve")
-			_, err = fmt.Fprintln(c.OutOrStdout(), fp)
-			return err
+			say(a, c, "дальше: %s", agentLine(c, dir, "base add"))
+			return a.printFingerprint(c, dir, fp)
 		},
 	}
 	agentDir(c, &dir)
-	c.Flags().StringVar(&listen, "listen", agent.DefaultListen, "адрес и порт агента")
-	c.Flags().StringSliceVar(&hosts, "host", nil, "имена и адреса сервера для сертификата, кроме своего имени")
+	f := c.Flags()
+	f.StringVar(&listen, "listen", agent.DefaultListen, "адрес и порт агента")
+	f.StringSliceVar(&hosts, "host", nil, "имена и адреса сервера для сертификата, кроме своего имени")
+	f.StringSliceVar(&nets, "allow-from", nil, "сети, с которых можно к агенту, кроме этой машины")
+	f.BoolVar(&open, "no-encryption", false, "без мастер-пароля: секреты лежат открытым текстом")
 	return c
+}
+
+// checkNets says which of the networks for allow-from is not one.
+func checkNets(nets []string) error {
+	for _, n := range nets {
+		if _, err := agent.ParseNet(n); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func newAgentServeCmd(a *app) *cobra.Command {
@@ -134,6 +171,9 @@ func newAgentServeCmd(a *app) *cobra.Command {
 		Use:   "serve",
 		Short: "Запуск агента в текущем окне",
 		Long: `Слушает HTTPS и отвечает, пока его не остановят; служба запускает агента так же.
+Если секреты зашифрованы, а мастер-пароля нет ни в ONE_AGENT_PASSWORD, ни на
+диске, сначала спрашивает его.
+
 В окне печатаются адрес, отпечаток сертификата, каталог агента и базы, затем по
 строке на вызов: время, пользователь, операция, база, итог, длительность. У
 операции строк две: начало и итог. Подробный лог пишется в agent.log каталога
@@ -159,6 +199,9 @@ Windows (Приложение, источник one-agent): он доступе�
 			serve := func(ctx context.Context, log *slog.Logger, ready func(string)) error {
 				cfg, err := agent.LoadConfig(dir)
 				if err != nil {
+					return err
+				}
+				if err := cfg.Secrets.Unlock(nil); err != nil {
 					return err
 				}
 				if listen != "" {
@@ -197,6 +240,9 @@ Windows (Приложение, источник one-agent): он доступе�
 func (a *app) serveWindow(c *cobra.Command, dir, listen string) error {
 	cfg, err := agent.LoadConfig(dir)
 	if err != nil {
+		return err
+	}
+	if err := cfg.Secrets.Unlock(person(c)); err != nil {
 		return err
 	}
 	cfg.Listen = cmp.Or(listen, cfg.Listen)
@@ -274,26 +320,61 @@ func (w *window) ready(cfg *agent.Config, addr string) {
 		bases = append(bases, n)
 	}
 	if len(bases) == 0 {
-		bases = []string{"нет, опишите их в " + agent.ConfigFile}
+		bases = []string{"нет, добавьте: one agent base add"}
 	}
 	_, _ = fmt.Fprintf(w, "one agent %s\nадрес      %s\nотпечаток  %s\nкаталог    %s\nбазы       %s\n"+
-		"остановить: Ctrl+C\n\n", version(), windowAddr(addr), fp, cfg.Dir, strings.Join(bases, ", "))
+		"остановить: Ctrl+C\n\n", version(), windowAddr(cfg, addr), fp, cfg.Dir, strings.Join(bases, ", "))
 }
 
-// windowAddr is the address of the agent for those who call it; one that
-// listens on every address of the machine is called by the machine's name.
-func windowAddr(addr string) string {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return addr
+// calledBy splits the address an agent listens on. When that is every address
+// of the machine, the host is the first name given to init --host, "" for
+// none.
+func calledBy(cfg *agent.Config, listen string) (host, port string, every bool) {
+	host, port, _ = net.SplitHostPort(listen)
+	ip, err := netip.ParseAddr(host)
+	if every = host == "" || err == nil && ip.IsUnspecified(); every {
+		host = ""
+		if hosts := agent.CertHosts(cfg.Path(agent.CertFile)); len(hosts) > 0 {
+			host = hosts[0]
+		}
 	}
-	if ip, err := netip.ParseAddr(host); err != nil || !ip.IsUnspecified() {
+	return host, port, every
+}
+
+// windowAddr is the address of the agent for those who call it.
+func windowAddr(cfg *agent.Config, addr string) string {
+	host, port, every := calledBy(cfg, addr)
+	if !every {
 		return "https://" + addr
 	}
-	if host, err = os.Hostname(); err != nil {
-		host = "localhost"
+	name, _ := os.Hostname()
+	return "https://" + net.JoinHostPort(cmp.Or(host, name, "localhost"), port) + " (на всех адресах сервера)"
+}
+
+// agentLine is a command of the agent in dir, to be copied.
+func agentLine(c *cobra.Command, dir, words string) string {
+	words = "one agent " + words
+	if c.Flags().Changed("agent-dir") {
+		words += ` --agent-dir "` + dir + `"`
 	}
-	return "https://" + net.JoinHostPort(host, port) + " (на всех адресах сервера)"
+	return words
+}
+
+// next names the command that comes after this one on an agent that does not
+// run yet.
+func (a *app) next(c *cobra.Command, cfg *agent.Config) {
+	users, _ := agent.OpenUsers(cfg.Path(agent.UsersFile)).List()
+	active := func(u *agent.User) bool { return u.Active(time.Now()) }
+	words := "serve"
+	switch _, runs := probe(c.Context(), cfg); {
+	case runs:
+		return
+	case len(cfg.Names()) == 0:
+		words = "base add"
+	case !slices.ContainsFunc(users, active):
+		words = "user add ИМЯ --scope read,act --bases '*'"
+	}
+	say(a, c, "дальше: %s", agentLine(c, cfg.Dir, words))
 }
 
 // eventLine is a call as the window shows it.
@@ -351,13 +432,23 @@ func newAgentInstallCmd(a *app) *cobra.Command {
 а в ошибке ее события из журнала и конец agent.log.
 
 Нужен PowerShell от имени администратора. Учетная запись по умолчанию
-LocalSystem; другой (--account) нужен доступ к каталогу агента.`,
+LocalSystem; другой (--account) нужен доступ к каталогу агента. Если мастер-пароль
+спрашивается при запуске, службе ответить некому: сначала one agent passwd.`,
 		Example: `  one agent install
   one agent install --account "NT AUTHORITY\NetworkService"`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			if _, err := agent.LoadConfig(dir); err != nil {
+			cfg, err := agent.LoadConfig(dir)
+			if err != nil {
 				return err
+			}
+			mode, err := cfg.Secrets.Mode()
+			if err != nil {
+				return err
+			}
+			if mode == agent.ModeAsk {
+				return config.Refused("мастер-пароль спрашивается при запуске, а службе ответить некому: " +
+					"оставьте его на диске, one agent passwd, на вопрос о запуске ответьте N")
 			}
 			exe, err := os.Executable()
 			if err != nil {
@@ -408,6 +499,7 @@ type agentStatus struct {
 	Listen      string            `json:"listen"`
 	Fingerprint string            `json:"fingerprint"`
 	Bases       []string          `json:"bases"`
+	Secrets     agent.Mode        `json:"secrets"` // open, disk or ask
 	Users       int               `json:"users"`
 	Files       agent.Files       `json:"files"`      // what files\ takes
 	KeepFiles   string            `json:"keep_files"` // limits.keep-files; 0s: for good
@@ -442,6 +534,9 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 			if st.Fingerprint, err = agent.CertFingerprint(cfg.Path(agent.CertFile)); err != nil {
 				st.Errors["fingerprint"] = err.Error()
 			}
+			if st.Secrets, err = cfg.Secrets.Mode(); err != nil {
+				st.Errors["secrets"] = err.Error()
+			}
 			users, err := agent.OpenUsers(cfg.Path(agent.UsersFile)).List()
 			if err != nil {
 				st.Errors["users"] = err.Error()
@@ -454,7 +549,7 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 			if st.Files, err = agent.FilesUsage(cfg); err != nil {
 				st.Errors["files"] = err.Error()
 			}
-			st.Answers, st.Running = probe(c.Context(), cfg.Listen, st.Fingerprint)
+			st.Answers, st.Running = probe(c.Context(), cfg)
 			if s, err := agent.ReadState(cfg); err == nil {
 				st.State = s
 			}
@@ -473,12 +568,16 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 
 // probe asks the agent's /healthz on this machine, trusting only its own
 // certificate: what it says, and whether it runs.
-func probe(ctx context.Context, listen, fingerprint string) (string, bool) {
-	addr, err := localAddr(listen)
+func probe(ctx context.Context, cfg *agent.Config) (string, bool) {
+	addr, err := localAddr(cfg.Listen)
 	if err != nil {
 		return err.Error(), false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	fingerprint, err := agent.CertFingerprint(cfg.Path(agent.CertFile))
+	if err != nil {
+		return err.Error(), false
+	}
+	ctx, cancel := context.WithTimeout(ctx, agentLimit)
 	defer cancel()
 	h, err := agent.Healthz(ctx, "https://"+addr, agent.PinnedTLS(fingerprint))
 	switch {
@@ -513,6 +612,7 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 	row("служба", st.Service)
 	row("отпечаток", st.Fingerprint)
 	row("базы", strconv.Itoa(len(st.Bases))+": "+strings.Join(st.Bases, ", "))
+	row("секреты", modeText[st.Secrets])
 	row("пользователи", strconv.Itoa(st.Users)+" с действующим ключом")
 	keep := "не удаляются (limits.keep-files)"
 	if st.KeepFiles != "0s" {
@@ -597,10 +697,11 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
   one agent user add prometheus --scope metrics`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
-			users, err := agentUsers(dir)
+			cfg, err := toChange(dir)
 			if err != nil {
 				return err
 			}
+			users := agent.OpenUsers(cfg.Path(agent.UsersFile))
 			var until *time.Time
 			if expires != "" {
 				t, err := parseExpires(expires, time.Now())
@@ -614,13 +715,15 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 				return nil
 			}
 			key, err := users.Add(c.Context(), argv[0], scopes, bases, until)
-			if _, ok := errors.AsType[*agent.InputError](err); ok {
-				return usageError{err}
-			}
 			if err != nil {
 				return err
 			}
-			return a.printKey(c, argv[0], key)
+			if err := a.printKey(c, argv[0], key); err != nil {
+				return err
+			}
+			a.next(c, cfg)
+			a.sayTrust(c, cfg)
+			return nil
 		},
 	}
 	agentDir(c, &dir)
@@ -629,6 +732,25 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 	f.StringSliceVar(&bases, "bases", nil, "базы: имена и шаблоны ('*', '*-prod')")
 	f.StringVar(&expires, "expires", "", "срок ключа: 90d, 720h или дата 2027-03-01")
 	return c
+}
+
+// sayTrust prints how one gets to the agent from another machine; the address
+// only when init was told it or listen has it.
+func (a *app) sayTrust(c *cobra.Command, cfg *agent.Config) {
+	host, port, _ := calledBy(cfg, cfg.Listen)
+	if ip, err := netip.ParseAddr(host); host == "localhost" || err == nil && ip.IsLoopback() {
+		return // nobody comes from another machine
+	}
+	fp, err := agent.CertFingerprint(cfg.Path(agent.CertFile))
+	if err != nil || host == "" {
+		say(a, c, "на машине разработчика: one agent trust с адресом этого сервера, отпечаток покажет one agent status")
+		return
+	}
+	name := strings.ToLower(cfg.Name)
+	if agent.CheckName("агента", name) != nil {
+		name = "srv1"
+	}
+	say(a, c, "на машине разработчика: one agent trust %s https://%s --fingerprint %s", name, net.JoinHostPort(host, port), fp)
 }
 
 // parseExpires reads a term from now (90d, 720h) or a date.

@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: agent/server.go:675
+where: agent/server.go:672
 added: 2026-12-27
 ---
 

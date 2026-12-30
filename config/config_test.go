@@ -129,7 +129,7 @@ func TestBaseSpecCheck(t *testing.T) {
 		"file+server":  {File: `C:\b`, Server: "s", Ref: "r"},
 		"server alone": {Server: "s"},
 		"nothing":      {},
-		"a role":       {File: `C:\b`, Role: "test"},
+		"a role":       {File: `C:\b`, Role: "pord"},
 	} {
 		c := &Config{Home: t.TempDir(), Bases: map[string]*BaseSpec{"x": s}}
 		if err := c.Fill(); err == nil {
@@ -229,6 +229,31 @@ func TestFileSecret(t *testing.T) {
 			t.Errorf("%s: %q, %v; want %q", name, got, err, tc.want)
 		case tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)):
 			t.Errorf("%s: %q, %v; want an error with %q", name, got, err, tc.err)
+		}
+	}
+}
+
+// TestCheckRef: what is not a reference here is refused, the value unsaid;
+// secret: is explained, it is there on the server only.
+func TestCheckRef(t *testing.T) {
+	for ref, want := range map[string]string{
+		"env:SHOP_PW": "", `file:C:\keys\ro.txt`: "",
+		"secret:shop.ro": "только в agent.yaml на сервере", "s3cret": "нужна ссылка env:ИМЯ", "": "нужна ссылка env:ИМЯ",
+	} {
+		err := CheckRef(ref)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("CheckRef(%q) = %v, want %q", ref, err, want)
+		}
+		if err != nil && strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("the value is told: %v", err)
+		}
+	}
+	for what, err := range map[string]error{
+		"base":  (&BaseSpec{File: "x", Password: "secret:shop.ro"}).Check(),
+		"agent": (&AgentSpec{URL: "https://1c.example.com:3230", Fingerprint: "AB", Key: "secret:key"}).Check(),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "только в agent.yaml на сервере") {
+			t.Errorf("%s with secret: = %v", what, err)
 		}
 	}
 }

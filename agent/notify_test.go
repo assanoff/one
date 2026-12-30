@@ -28,6 +28,7 @@ import (
 
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/platform"
+	"github.com/assanoff/one/trace"
 )
 
 // notifyConfig writes agent.yaml with the bases of testConfig and notify,
@@ -49,8 +50,14 @@ func notifyAgent(t *testing.T, notify string) (*testAgent, *syncBuffer) {
 	if len(wrong) > 0 {
 		t.Fatal(errors.Join(wrong...))
 	}
+	return loggedAgent(t, cfg)
+}
+
+// loggedAgent is an agent over cfg, its user admin, and all it logs.
+func loggedAgent(t *testing.T, cfg *Config) (*testAgent, *syncBuffer) {
+	t.Helper()
 	log := &syncBuffer{}
-	s := New(cfg, "test", slog.New(slog.NewTextHandler(log, nil)))
+	s := New(cfg, "test", slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: trace.Level})))
 	key, err := s.users.Add(t.Context(), "admin", []string{ScopeRead, ScopeAct}, []string{"*"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -131,13 +138,13 @@ func TestNotifyConfig(t *testing.T) {
 		{"ci: {type: http, url: s3cret}", "notify ci: url: нужен адрес с https:// или http://, или ссылка"},
 		{"ci: {type: http, url: 'ftp://s3cret'}", "notify ci: url: нужен адрес"},
 		{"ci: {type: http, url: 'https://'}", "notify ci: url: нужен адрес"},
-		{"ci: {type: http, url: 'https://a.example.com', secret: s3cret}", "notify ci: secret: только ссылка"},
+		{"ci: {type: http, url: 'https://a.example.com', secret: s3cret}", "notify.ci.secret: только ссылкой"},
 		{"ci: {type: http, url: 'https://a.example.com', body: '{{'}", "notify ci: body: "},
 		{"ci: {type: http, url: 'https://a.example.com', body: '{{.Bogus}}'}", "notify ci: body: "},
 		{"ci: {type: http, url: 'https://a.example.com', body: '{{if eq .Event \"failed\"}}{{.Bogus}}{{end}}'}", "Bogus"},
 		{"ci: {type: http, url: 'https://a.example.com', chat: s3cret}", "notify ci: chat указывают только с type: telegram"},
 		{"tg: {type: telegram, chat: '1'}", "notify tg: нужен token"},
-		{"tg: {type: telegram, token: 's3cret:abc', chat: '1'}", "notify tg: token: только ссылка"},
+		{"tg: {type: telegram, token: 's3cret:abc', chat: '1'}", "notify.tg.token: только ссылкой"},
 		{"tg: {type: telegram, token: 'env:T'}", "notify tg: нужен chat"},
 		{"tg: {type: telegram, token: 'env:T', chat: '1', api: s3cret}", "notify tg: api: нужен адрес"},
 		{"tg: {type: telegram, token: 'env:T', chat: '1', url: s3cret}", "notify tg: url указывают только с type: http"},

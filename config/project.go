@@ -86,7 +86,7 @@ func conventional(name, dir string) *Project {
 // loadEnv reads the project's .env; its ONE_CHECK_MODES count when the
 // configuration gives no modes.
 func (p *Project) loadEnv() {
-	p.env, p.EnvErr = readEnv(filepath.Join(p.Dir, ".env"))
+	p.env, p.EnvErr = ReadEnv(filepath.Join(p.Dir, ".env"))
 	if len(p.CheckModes) == 0 {
 		p.CheckModes = strings.Fields(p.env["ONE_CHECK_MODES"])
 	}
@@ -219,8 +219,9 @@ func (c *Config) applyEnv(p *Project, b *Base) {
 	b.Source = filepath.Join(p.Dir, ".env")
 }
 
-// readEnv reads KEY=VALUE lines; nothing in the file is executed.
-func readEnv(path string) (map[string]string, error) {
+// ReadEnv reads KEY=VALUE lines of a .env, none when there is no file; nothing
+// in it is executed.
+func ReadEnv(path string) (map[string]string, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

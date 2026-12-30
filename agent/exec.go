@@ -117,12 +117,13 @@ func (s *Server) withAdmin(ctx context.Context, op *Op, f func(*data.Conn) (*dat
 	if err != nil {
 		return err
 	}
-	cs, err := data.ConnString(b.File, b.Server, b.Ref, acc.User, acc.Password)
-	if err != nil {
-		return err
-	}
 	say(op, "соединение с %s (%s)", op.Base, cmp.Or(acc.User, "без пользователя"))
-	conn := data.New(data.Options{Connection: cs, Logger: s.log.With("base", op.Base, "op", op.ID)})
+	conn := data.New(data.Options{
+		Connection: func() (string, error) {
+			return b.connString(acc.User, acc.Password)
+		},
+		Logger: s.log.With("base", op.Base, "op", op.ID),
+	})
 	out, err := f(conn)
 	if cerr := conn.Close(); err == nil {
 		err = cerr
