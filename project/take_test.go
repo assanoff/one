@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,10 +56,16 @@ func (c cfg) byID(id string) string {
 	return ""
 }
 
+// dumps counts the dumps of all tests.
+var dumps atomic.Int64
+
 // dump writes the configuration as files, those of the list only.
 func (c cfg) dump(t *testing.T, dir string, list ...string) {
 	t.Helper()
-	at := time.Now().Add(-time.Hour)
+	// Older than any stamp, and each dump by a second newer than the one before:
+	// git on Windows compares the times by seconds, and takes a file of the same
+	// size and an old time for the same one.
+	at := time.Now().Add(-time.Hour + time.Duration(dumps.Add(1))*time.Second)
 	names := slices.Sorted(maps.Keys(c))
 	if len(list) == 0 || slices.Contains(list, "Configuration") {
 		put(t, dir, "Configuration.xml", conf(append([]string{"Language.Русский"}, names...)...), at)
