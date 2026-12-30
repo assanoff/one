@@ -44,26 +44,27 @@ func newAgentCmd(a *app) *cobra.Command {
 
 Все команды, кроме trust, выполняются на сервере, trust на машине разработчика.
 Там же базы, которые отдает агент, показывает one ls --agent <имя>.`,
-		Example: `  one agent init --host 1c.example.com    настройки и сертификат в C:\ProgramData\one
+		Example: `  one agent init --host 1c.example.com    настройка по вопросам, до работающего агента
   one agent base add shop-prod            какую базу отдавать
   one agent user add alice --scope read --bases '*'
   one agent serve                         запуск в текущем окне
   one agent trust srv1 https://1c.example.com:3230   на машине разработчика`,
 	}
-	c.AddCommand(newAgentInitCmd(a), newAgentBaseCmd(a), newAgentConfigCmd(a), newAgentPasswdCmd(a), newAgentUserCmd(a),
-		newAgentServeCmd(a), newAgentInstallCmd(a), newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentNotifyCmd(a),
-		newAgentUninstallCmd(a), newAgentTrustCmd(a))
+	group(c, "first", "Начало:", newAgentInitCmd(a), newAgentBaseCmd(a), newAgentUserCmd(a), newAgentServeCmd(a), newAgentTrustCmd(a))
+	group(c, "later", "Потом:", newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentConfigCmd(a), newAgentPasswdCmd(a),
+		newAgentNotifyCmd(a), newAgentInstallCmd(a), newAgentUninstallCmd(a))
 	return c
+}
+
+// agentHome is the agent's folder unless a flag names another.
+func agentHome() string {
+	return cmp.Or(os.Getenv("ONE_AGENT_DIR"), agent.DefaultDir())
 }
 
 // agentDir adds --agent-dir, the agent's folder; the global -C/--dir is
 // another thing, the folder one works in.
 func agentDir(c *cobra.Command, dir *string) {
-	def := os.Getenv("ONE_AGENT_DIR")
-	if def == "" {
-		def = agent.DefaultDir()
-	}
-	c.Flags().StringVar(dir, "agent-dir", def, "каталог агента: agent.yaml, пользователи, аудит, файлы ($ONE_AGENT_DIR)")
+	c.Flags().StringVar(dir, "agent-dir", agentHome(), "каталог агента: agent.yaml, пользователи, аудит, файлы ($ONE_AGENT_DIR)")
 	c.PreRunE = func(*cobra.Command, []string) error {
 		var err error
 		*dir, err = filepath.Abs(*dir)
@@ -77,7 +78,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 	var open bool
 	c := &cobra.Command{
 		Use:   "init",
-		Short: "Создание настроек агента и сертификата HTTPS",
+		Short: "Настройка и первый запуск агента",
 		Long: `Создает каталог агента: agent.yaml с примерами, secrets.yaml для паролей и
 сертификат HTTPS (свой, на 10 лет). Права на каталог только у SYSTEM,
 администраторов и текущего пользователя. Печатает отпечаток сертификата: с ним
@@ -88,8 +89,14 @@ func newAgentInitCmd(a *app) *cobra.Command {
 подключаться. Если пароль не спрашивать, он остается на диске, в файле .env
 каталога агента. Все это меняет one agent passwd.
 
+Потом ведет до работающего агента: добавляет базы (one agent base add), выдает
+первый ключ (one agent user add) и запускает агента в этом окне (one agent
+serve). Каждый шаг можно пропустить. Ctrl+C прекращает вопросы: записанное
+остается, а следующая команда печатается.
+
 Из скрипта мастер-пароль задают в переменной ONE_AGENT_PASSWORD, на диск он тогда
-не пишется, или отказываются от него: --no-encryption.`,
+не пишется, или отказываются от него: --no-encryption. Если задан и --allow-from,
+вопросов нет и в терминале.`,
 		Example: `  one agent init --host 1c.example.com
   one agent init --host 1c.example.com --allow-from 192.0.2.0/24 --no-encryption`,
 		Args: args(0, 0),
@@ -108,6 +115,8 @@ func newAgentInitCmd(a *app) *cobra.Command {
 				return nil
 			}
 			ask, password, keep := person(c), "", false
+			// A call that has it all is a script's, be it run at a terminal.
+			told := (open || os.Getenv(agent.PasswordEnv) != "") && c.Flags().Changed("allow-from")
 			if !open {
 				var err error
 				if password, keep, err = initPassword(ask); err != nil {
@@ -116,7 +125,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 			}
 			if ask != nil && !c.Flags().Changed("allow-from") {
 				_, err := ask.until("кому можно подключаться, сети через запятую [только эта машина]", "", func(answer string) error {
-					nets = strings.Fields(strings.ReplaceAll(answer, ",", " "))
+					nets = commaList(answer)
 					return checkNets(nets)
 				})
 				if err != nil {
@@ -142,8 +151,14 @@ func newAgentInitCmd(a *app) *cobra.Command {
 				return err
 			}
 			say(a, c, "агент настроен: %s", filepath.Join(dir, agent.ConfigFile))
-			say(a, c, "дальше: %s", agentLine(c, dir, "base add"))
-			return a.printFingerprint(c, dir, fp)
+			if ask == nil || a.json || told {
+				say(a, c, "дальше: %s", agentLine(c, dir, "base add"))
+				return a.printFingerprint(c, dir, fp)
+			}
+			if err := a.printFingerprint(c, dir, fp); err != nil {
+				return err
+			}
+			return a.setUp(c, ask, dir, password)
 		},
 	}
 	agentDir(c, &dir)
@@ -153,6 +168,11 @@ func newAgentInitCmd(a *app) *cobra.Command {
 	f.StringSliceVar(&nets, "allow-from", nil, "сети, с которых можно к агенту, кроме этой машины")
 	f.BoolVar(&open, "no-encryption", false, "без мастер-пароля: секреты лежат открытым текстом")
 	return c
+}
+
+// commaList are the words of a list a person types, with commas or spaces.
+func commaList(answer string) []string {
+	return strings.Fields(strings.ReplaceAll(answer, ",", " "))
 }
 
 // checkNets says which of the networks for allow-from is not one.
@@ -226,7 +246,7 @@ Windows (Приложение, источник one-agent): он доступе�
 			if service {
 				return err
 			}
-			return a.serveWindow(c, dir, listen)
+			return a.serveWindow(c, person(c), dir, listen)
 		},
 	}
 	agentDir(c, &dir)
@@ -236,13 +256,14 @@ Windows (Приложение, источник one-agent): он доступе�
 
 // serveWindow runs the agent in a terminal: where it answers and for which
 // bases, then a line for every call. Its log goes to agent.log, as the
-// service's does; the window has the errors of it, with -v all.
-func (a *app) serveWindow(c *cobra.Command, dir, listen string) error {
+// service's does; the window has the errors of it, with -v all. ask is asked
+// for the master password.
+func (a *app) serveWindow(c *cobra.Command, ask asker, dir, listen string) error {
 	cfg, err := agent.LoadConfig(dir)
 	if err != nil {
 		return err
 	}
-	if err := cfg.Secrets.Unlock(person(c)); err != nil {
+	if err := cfg.Secrets.Unlock(ask); err != nil {
 		return err
 	}
 	cfg.Listen = cmp.Or(listen, cfg.Listen)
@@ -526,44 +547,50 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			st := agentStatus{
-				Dir: dir, Listen: cfg.Listen, Bases: cfg.Names(), Service: agent.ServiceState(),
-				KeepFiles: cfg.Limits.KeepFiles.String(),
-				Errors:    map[string]string{},
-			}
-			if st.Fingerprint, err = agent.CertFingerprint(cfg.Path(agent.CertFile)); err != nil {
-				st.Errors["fingerprint"] = err.Error()
-			}
-			if st.Secrets, err = cfg.Secrets.Mode(); err != nil {
-				st.Errors["secrets"] = err.Error()
-			}
-			users, err := agent.OpenUsers(cfg.Path(agent.UsersFile)).List()
-			if err != nil {
-				st.Errors["users"] = err.Error()
-			}
-			for _, u := range users {
-				if u.Active(time.Now()) {
-					st.Users++
-				}
-			}
-			if st.Files, err = agent.FilesUsage(cfg); err != nil {
-				st.Errors["files"] = err.Error()
-			}
-			st.Answers, st.Running = probe(c.Context(), cfg)
-			if s, err := agent.ReadState(cfg); err == nil {
-				st.State = s
-			}
-			if len(st.Errors) == 0 {
-				st.Errors = nil
-			}
-			if a.json {
-				return printJSON(c, st)
-			}
-			return printAgentStatus(c.OutOrStdout(), st)
+			return a.showAgent(c, cfg)
 		},
 	}
 	agentDir(c, &dir)
 	return c
+}
+
+// showAgent prints the state of the agent on this machine.
+func (a *app) showAgent(c *cobra.Command, cfg *agent.Config) error {
+	st := agentStatus{
+		Dir: cfg.Dir, Listen: cfg.Listen, Bases: cfg.Names(), Service: agent.ServiceState(),
+		KeepFiles: cfg.Limits.KeepFiles.String(),
+		Errors:    map[string]string{},
+	}
+	var err error
+	if st.Fingerprint, err = agent.CertFingerprint(cfg.Path(agent.CertFile)); err != nil {
+		st.Errors["fingerprint"] = err.Error()
+	}
+	if st.Secrets, err = cfg.Secrets.Mode(); err != nil {
+		st.Errors["secrets"] = err.Error()
+	}
+	users, err := agent.OpenUsers(cfg.Path(agent.UsersFile)).List()
+	if err != nil {
+		st.Errors["users"] = err.Error()
+	}
+	for _, u := range users {
+		if u.Active(time.Now()) {
+			st.Users++
+		}
+	}
+	if st.Files, err = agent.FilesUsage(cfg); err != nil {
+		st.Errors["files"] = err.Error()
+	}
+	st.Answers, st.Running = probe(c.Context(), cfg)
+	if s, err := agent.ReadState(cfg); err == nil {
+		st.State = s
+	}
+	if len(st.Errors) == 0 {
+		st.Errors = nil
+	}
+	if a.json {
+		return printJSON(c, st)
+	}
+	return printAgentStatus(c.OutOrStdout(), st)
 }
 
 // probe asks the agent's /healthz on this machine, trusting only its own
@@ -691,17 +718,23 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 		Use:   "add <имя>",
 		Short: "Создание пользователя и его ключа",
 		Long: `Создает пользователя с правами --scope на базы --bases и печатает его ключ. Ключ
-печатается один раз.`,
+печатается один раз. Без имени в терминале спрашивает имя и то из прав и баз,
+чего нет во флагах.`,
 		Example: `  one agent user add alice --scope read,act --bases '*'
   one agent user add bot --scope read --bases '*-prod' --expires 90d
   one agent user add prometheus --scope metrics`,
-		Args: args(1, 1),
+		Args: func(c *cobra.Command, argv []string) error {
+			if len(argv) == 0 && a.whom(c) != nil {
+				return nil
+			}
+			return args(1, 1)(c, argv)
+		},
 		RunE: func(c *cobra.Command, argv []string) error {
 			cfg, err := toChange(dir)
 			if err != nil {
 				return err
 			}
-			users := agent.OpenUsers(cfg.Path(agent.UsersFile))
+			name := strings.Join(argv, "")
 			var until *time.Time
 			if expires != "" {
 				t, err := parseExpires(expires, time.Now())
@@ -710,15 +743,29 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 				}
 				until = &t
 			}
+			if len(argv) == 0 {
+				ask, given := a.whom(c), c.Flags().Changed
+				if name, err = askUser(ask, cfg, "кому выдать ключ, имя", false); err != nil {
+					return err
+				}
+				if !given("scope") {
+					if scopes, err = askScopes(ask); err != nil {
+						return err
+					}
+				}
+				if !given("bases") {
+					list, err := ask.until("базы, имена и шаблоны через запятую", "*", nil)
+					if err != nil {
+						return err
+					}
+					bases = commaList(list)
+				}
+			}
 			if a.preview {
-				say(a, c, "пользователь %s: права %s, базы %s", argv[0], strings.Join(scopes, ","), strings.Join(bases, " "))
+				say(a, c, "пользователь %s: права %s, базы %s", name, strings.Join(scopes, ","), strings.Join(bases, " "))
 				return nil
 			}
-			key, err := users.Add(c.Context(), argv[0], scopes, bases, until)
-			if err != nil {
-				return err
-			}
-			if err := a.printKey(c, argv[0], key); err != nil {
+			if err := a.addUser(c, cfg, name, scopes, bases, until); err != nil {
 				return err
 			}
 			a.next(c, cfg)
@@ -732,6 +779,15 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 	f.StringSliceVar(&bases, "bases", nil, "базы: имена и шаблоны ('*', '*-prod')")
 	f.StringVar(&expires, "expires", "", "срок ключа: 90d, 720h или дата 2027-03-01")
 	return c
+}
+
+// addUser adds a user and prints the key.
+func (a *app) addUser(c *cobra.Command, cfg *agent.Config, name string, scopes, bases []string, until *time.Time) error {
+	key, err := agent.OpenUsers(cfg.Path(agent.UsersFile)).Add(c.Context(), name, scopes, bases, until)
+	if err != nil {
+		return err
+	}
+	return a.printKey(c, name, key)
 }
 
 // sayTrust prints how one gets to the agent from another machine; the address
@@ -836,6 +892,17 @@ func newAgentUserListCmd(a *app) *cobra.Command {
 	return c
 }
 
+// userNames are the users of the agent, those without a key too: rotate gives
+// them a new one.
+func userNames(cfg *agent.Config) []string {
+	users, _ := agent.OpenUsers(cfg.Path(agent.UsersFile)).List()
+	var names []string
+	for _, u := range users {
+		names = append(names, u.Name)
+	}
+	return names
+}
+
 func newAgentUserRevokeCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
@@ -862,6 +929,7 @@ func newAgentUserRevokeCmd(a *app) *cobra.Command {
 		},
 	}
 	agentDir(c, &dir)
+	c.ValidArgsFunction = operands(completeSettings(&dir, userNames))
 	return c
 }
 
@@ -892,5 +960,6 @@ func newAgentUserRotateCmd(a *app) *cobra.Command {
 		},
 	}
 	agentDir(c, &dir)
+	c.ValidArgsFunction = operands(completeSettings(&dir, userNames))
 	return c
 }

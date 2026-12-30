@@ -22,9 +22,8 @@ import (
 
 func newClusterCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
-		Use:     "cluster",
-		Short:   "Сеансы и запрет входа в базу через агента",
-		GroupID: "srv",
+		Use:   "cluster",
+		Short: "Сеансы и запрет входа в базу через агента",
 		Long: `Кластер читает и меняет one agent на сервере 1С (через COM-коннектор), поэтому
 база должна быть описана с агентом: bases.<имя>.agent в config.yaml.
 
@@ -64,7 +63,7 @@ func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) 
 // too.
 func (a *app) clusterBase(c *cobra.Command, name, what string, allowProd bool) (*config.Base, *agent.Client, error) {
 	if name == "" {
-		return nil, nil, wrongCall(c, "не названа база: нужен -b <база>")
+		return nil, nil, noBaseNamed(c)
 	}
 	b, cl, err := a.agentBase(name, what)
 	if err != nil {

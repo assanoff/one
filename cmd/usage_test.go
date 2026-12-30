@@ -209,17 +209,29 @@ func TestHelpStyle(t *testing.T) {
 	walk(NewRootCmd())
 }
 
-// TestHelpOrder: the commands of a project are listed in the order of the
-// work with it.
+// TestHelpOrder: the help and Tab begin with the commands of every day, and
+// those of one agent with the ones that set it up.
 func TestHelpOrder(t *testing.T) {
-	var flow []string
-	for _, c := range NewRootCmd().Commands() {
-		if c.GroupID == "flow" {
-			flow = append(flow, c.Name())
-		}
+	root := NewRootCmd()
+	ag, _, err := root.Find([]string{"agent"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if want := "init status diff pull deploy release push"; strings.Join(flow, " ") != want {
-		t.Errorf("the commands of a project: %s, want %s", strings.Join(flow, " "), want)
+	for _, tc := range []struct {
+		c     *cobra.Command
+		title string
+		want  string
+	}{
+		{root, "Каждый день:", "status deploy release push query ls init diff pull"},
+		{ag, "Начало:", "init base user serve trust status doctor"},
+	} {
+		var got []string
+		for _, c := range tc.c.Commands() {
+			got = append(got, c.Name())
+		}
+		if all := strings.Join(got, " "); !strings.HasPrefix(all, tc.want+" ") || tc.c.Groups()[0].Title != tc.title {
+			t.Errorf("%s: %s\nwant %s", tc.c.Groups()[0].Title, all, tc.want)
+		}
 	}
 }
 

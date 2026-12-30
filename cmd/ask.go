@@ -8,8 +8,10 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -103,14 +105,79 @@ func (ask asker) until(question, ready string, check func(answer string) error) 
 	}
 }
 
-// yes asks a question that No is the common answer to.
-func (ask asker) yes(question string) (bool, error) {
-	answer, err := ask(question+" [y/N] ", false)
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes", "д", "да":
-		return true, err
+// listed is how many of the words a question lists.
+const listed = 20
+
+// choose asks which of the words it is, each as Tab has it: a name and, after
+// a tab, what is said of it. The answer is a number of the list, a name or a
+// beginning that only one name has; ready is what Enter means, the only word
+// when there is one.
+func (ask asker) choose(what, question, ready string, words []cobra.Completion) (chosen string, err error) {
+	names, list := make([]string, len(words)), make([]string, len(words))
+	for i, w := range words {
+		name, about, _ := strings.Cut(w, "\t")
+		names[i], list[i] = name, strconv.Itoa(i+1)+" "+name
+		if about != "" {
+			list[i] += " (" + about + ")"
+		}
 	}
-	return false, err
+	if len(names) == 1 {
+		ready = names[0]
+	}
+	if more := len(list) - listed; more > 0 {
+		list = append(list[:listed], fmt.Sprintf("еще %d, введите начало имени", more))
+	}
+	_, err = ask.until(what+": "+strings.Join(list, ", ")+"\n"+question, ready, func(answer string) (err error) {
+		chosen, err = oneOf(names, answer)
+		return err
+	})
+	return chosen, err
+}
+
+// oneOf is the name an answer to choose means.
+func oneOf(names []string, answer string) (string, error) {
+	if answer == "" {
+		return "", errors.New("нужен номер или имя")
+	}
+	if n, err := strconv.Atoi(answer); err == nil && 1 <= n && n <= min(len(names), listed) {
+		return names[n-1], nil
+	}
+	var like []string
+	for _, name := range names {
+		if strings.EqualFold(name, answer) {
+			return name, nil
+		}
+		if strings.HasPrefix(strings.ToLower(name), strings.ToLower(answer)) {
+			like = append(like, name)
+		}
+	}
+	switch len(like) {
+	case 0:
+		return "", fmt.Errorf("%s: такого нет", answer)
+	case 1:
+		return like[0], nil
+	}
+	return "", fmt.Errorf("с %s начинаются: %s", answer, strings.Join(firstN(like, listed), ", "))
+}
+
+// yes asks a question that is answered with yes or no; ready is what Enter
+// means, and any other word is no.
+func (ask asker) yes(question string, ready bool) (bool, error) {
+	mark := " [y/N] "
+	if ready {
+		mark = " [Y/n] "
+	}
+	answer, err := ask(question+mark, false)
+	if err != nil {
+		return false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "":
+		return ready, nil
+	case "y", "yes", "д", "да":
+		return true, nil
+	}
+	return false, nil
 }
 
 // confirm asks before what cannot be undone (cli-style #20): --yes says
@@ -125,7 +192,7 @@ func (a *app) confirm(c *cobra.Command, yes bool, format string, args ...any) er
 	if ask == nil {
 		return usageError{fmt.Errorf("%s Подтвердите флагом --yes", question)}
 	}
-	ok, err := ask.yes(question)
+	ok, err := ask.yes(question, false)
 	if err == nil && !ok {
 		err = config.Refused("не подтверждено")
 	}

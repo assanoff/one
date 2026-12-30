@@ -75,6 +75,7 @@ func runIn(t *testing.T, text string, args ...string) (int, string, string) {
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)
+	os.Args = append([]string{"one"}, args...)
 	c, err := root.ExecuteContextC(t.Context())
 	code := Report(c, err, args)
 	return code, out.String(), errOut.String()

@@ -13,6 +13,7 @@ import (
 
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/git"
+	"github.com/assanoff/one/ib"
 	"github.com/assanoff/one/prod"
 	"github.com/assanoff/one/project"
 )
@@ -25,11 +26,14 @@ type projectStatus struct {
 	Dirty   []string   `json:"dirty"` // git status --porcelain
 	Dev     devStatus  `json:"dev"`
 	Prod    prodStatus `json:"prod"`
+	Next    string     `json:"next,omitempty"` // the command that comes next, "" when there is nothing to do
 }
 
 type devStatus struct {
 	Base    string   `json:"base"`
-	Owner   string   `json:"owner,omitempty"` // the folder of another project of this name, whose base it is
+	Owner   string   `json:"owner,omitempty"`   // the folder of another project of this name, whose base it is
+	Missing bool     `json:"missing,omitempty"` // no file base there
+	create  string   // what one base create makes it by: the name, or the folder when the name means another
 	Synced  bool     `json:"synced"`          // the base has the working tree
 	Full    string   `json:"full,omitempty"`  // why the next deploy loads everything
 	Merge   string   `json:"merge,omitempty"` // why it goes through a scratch base
@@ -42,6 +46,7 @@ type prodStatus struct {
 	Agent   bool           `json:"agent"`   // the prod base is reached through an agent
 	Report  *prod.Report   `json:"report,omitempty"`
 	Counts  map[string]int `json:"counts,omitempty"`
+	none    bool           // no agent and no .cf: nothing to compare with
 }
 
 func newStatusCmd(a *app) *cobra.Command {
@@ -55,7 +60,8 @@ func newStatusCmd(a *app) *cobra.Command {
 (one diff, one pull или one push до доставки) и не обновился ли с тех пор .cf
 прода. Если прод через агента, вместо этого время сверки: к агенту status не
 обращается. Ничего не запускает и не меняет. Без аргументов проект текущего
-каталога, вне проекта все проекты.`,
+каталога, вне проекта все проекты. Для одного проекта последняя строка называет
+следующую команду; делать нечего, нет и строки.`,
 		Example: `  one status                  текущий проект или все
   one status shop crm
   one status --all --json`,
@@ -67,25 +73,73 @@ func newStatusCmd(a *app) *cobra.Command {
 				return err
 			}
 			a.sayNoProjects(c, ps)
-			list := []projectStatus{}
-			for _, cp := range ps {
-				s, err := a.status(c, cp)
-				if err != nil {
-					return fmt.Errorf("%s: %w", cp.Name, err)
-				}
-				if !a.json {
-					printStatus(c.OutOrStdout(), s)
-				}
-				list = append(list, s)
-			}
-			if a.json {
-				return printJSON(c, list)
-			}
-			return nil
+			return a.showStatus(c, ps)
 		},
 	}
 	c.Flags().BoolVar(&all, "all", false, "все проекты")
 	return c
+}
+
+// showStatus prints the status of the projects, and of one alone what comes
+// next.
+func (a *app) showStatus(c *cobra.Command, ps []*config.Project) error {
+	list := []projectStatus{}
+	for _, cp := range ps {
+		s, err := a.status(c, cp)
+		if err != nil {
+			return fmt.Errorf("%s: %w", cp.Name, err)
+		}
+		s.Next = nextStep(s)
+		if !a.json {
+			printStatus(c.OutOrStdout(), s)
+		}
+		list = append(list, s)
+	}
+	if a.json {
+		return printJSON(c, list)
+	}
+	if len(list) != 1 || list[0].Next == "" {
+		return nil
+	}
+	where := ""
+	if here, err := a.cfg.FindProject("."); err != nil || here == nil || here.Name != ps[0].Name {
+		where = " (в каталоге " + ps[0].Dir + ")"
+	}
+	_, err := fmt.Fprintf(c.OutOrStdout(), "    дальше: %s%s\n", list[0].Next, where)
+	return err
+}
+
+// nextStep is the command that comes next for a project, "" when there is
+// none: the base first, then git, then prod.
+func nextStep(s projectStatus) string {
+	r := s.Prod.Report
+	switch {
+	case s.Dev.Owner != "":
+		return "" // the line of the base says what to do
+	case s.Dev.Missing:
+		return "one base create " + quoted(s.Dev.create)
+	case !s.Dev.Synced:
+		return "one deploy"
+	case len(s.Dirty) > 0:
+		return "git commit"
+	case s.Head == "", s.Prod.none:
+		return ""
+	case !s.Prod.Checked, s.Prod.Stale:
+		return "one diff"
+	case len(r.Prod)+len(r.Conflicts) > 0:
+		return "one pull"
+	case !r.Same(), !sameCommit(s.Head, r.Base):
+		return "one release"
+	}
+	return ""
+}
+
+// sameCommit compares commits described as "<hash> <date> <subject>": git may
+// cut the hash of one to another length in another store.
+func sameCommit(a, b string) bool {
+	a, _, _ = strings.Cut(a, " ")
+	b, _, _ = strings.Cut(b, " ")
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
 func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error) {
@@ -127,20 +181,27 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 	if s.Dev.Objects == nil {
 		s.Dev.Objects = []string{}
 	}
+	s.Dev.Missing = dev.File != "" && !remote(dev.File) && !ib.IsBase(dev.File)
+	s.Dev.create = dev.Name
+	if named, err := a.cfg.Resolve(dev.Name, ".", config.KindDev); err != nil || named.File != dev.File {
+		s.Dev.create = dev.File
+	}
 
 	s.Prod.Agent = a.viaAgent(cp)
+	src, noFile := a.fileSource(cp)
+	s.Prod.none = !s.Prod.Agent && noFile != nil
 	r, err := prod.LastReport(cp.Dir)
 	if err != nil {
 		return s, nil // never compared
 	}
-	s.Prod = prodStatus{Checked: true, Agent: s.Prod.Agent, Report: r, Counts: map[string]int{
+	s.Prod = prodStatus{Checked: true, Agent: s.Prod.Agent, none: s.Prod.none, Report: r, Counts: map[string]int{
 		"prod": len(r.Prod), "old": len(r.Old), "conflicts": len(r.Conflicts),
 		"merged": len(r.Merged), "ours": len(r.Ours), "noise": len(r.Noise),
 	}}
 	if s.Prod.Agent {
 		return s, nil // the base itself has no time to compare with
 	}
-	if src, err := a.fileSource(cp); err == nil {
+	if noFile == nil {
 		s.Prod.Stale = prod.Stale(cp.Dir, src.Path)
 	}
 	return s, nil
@@ -160,6 +221,8 @@ func printStatus(w io.Writer, s projectStatus) {
 	switch {
 	case s.Dev.Owner != "":
 		_, _ = fmt.Fprintf(w, "    %s: база проекта %s, у этого своей нет (ONE_IB_PATH в .env)\n", s.Dev.Base, s.Dev.Owner)
+	case s.Dev.Missing:
+		_, _ = fmt.Fprintf(w, "    %s: базы нет\n", s.Dev.Base)
 	case s.Dev.Synced:
 		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; правку мимо one увидит one deploy)\n", s.Dev.Base)
 	case s.Dev.Full != "":

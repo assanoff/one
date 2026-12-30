@@ -97,6 +97,8 @@ func text(t *testing.T, path string) string {
 // to a script that gives too little.
 func TestAgentInit(t *testing.T) {
 	const pw, again, every, nets = "мастер-пароль (Enter: без шифрования)", "еще раз", "при каждом запуске", "кому можно"
+	const base, key, start = "добавить базу сейчас? [Y/n]", "кому выдать ключ, имя (Enter: никому)", "запустить агента сейчас? [Y/n]"
+	enough := []answer{{base, "n"}, {key, ""}, {start, "n"}}
 	for _, tc := range []struct {
 		name string
 		env  string
@@ -108,18 +110,26 @@ func TestAgentInit(t *testing.T) {
 		from string // the networks in agent.yaml
 	}{
 		{
-			name: "asked at start", asks: []answer{{pw, "a b"}, {again, "a b"}, {every, "y"}, {nets, "192.0.2.0/24, 198.51.100.7"}},
+			name: "asked at start",
+			asks: append([]answer{{pw, "a b"}, {again, "a b"}, {every, "y"}, {nets, "192.0.2.0/24, 198.51.100.7"}}, enough...),
 			mode: agent.ModeAsk, from: `"127.0.0.1/32", "::1/128", "192.0.2.0/24", "198.51.100.7"`,
 		},
 		{
-			name: "on the disk", asks: []answer{{pw, "a"}, {again, "b"}, {"не совпали", "a"}, {again, "a"}, {every, ""}, {nets, "x"}, {"\"x\": ни сеть, ни адрес", ""}},
+			name: "on the disk",
+			asks: append([]answer{
+				{pw, "a"}, {again, "b"}, {"не совпали", "a"}, {again, "a"}, {every, ""}, {nets, "x"}, {"\"x\": ни сеть, ни адрес", ""},
+			}, enough...),
 			mode: agent.ModeDisk, from: `"127.0.0.1/32", "::1/128"`,
 		},
 		{
-			name: "not encrypted", args: []string{"--allow-from", "192.0.2.0/24"}, asks: []answer{{pw, ""}},
+			name: "not encrypted", args: []string{"--allow-from", "192.0.2.0/24"}, asks: append([]answer{{pw, ""}}, enough...),
 			mode: agent.ModeOpen, from: `"127.0.0.1/32", "::1/128", "192.0.2.0/24"`,
 		},
-		{name: "a script", env: "a", mode: agent.ModeAsk, from: `"127.0.0.1/32", "::1/128"`},
+		{
+			name: "with all of it", args: []string{"--no-encryption", "--allow-from", "192.0.2.0/24"}, asks: []answer{},
+			mode: agent.ModeOpen, from: `"127.0.0.1/32", "::1/128", "192.0.2.0/24"`, says: "==> дальше: one agent base add",
+		},
+		{name: "a script", env: "a", mode: agent.ModeAsk, from: `"127.0.0.1/32", "::1/128"`, says: "==> дальше: one agent base add"},
 		{name: "a script without encryption", args: []string{"--no-encryption"}, mode: agent.ModeOpen, from: `"127.0.0.1/32", "::1/128"`},
 		{name: "a script with nothing", code: 5, says: "--no-encryption"},
 		{name: "a wrong network", args: []string{"--no-encryption", "--allow-from", "x"}, code: 2, says: `allow-from "x": ни сеть, ни адрес`},

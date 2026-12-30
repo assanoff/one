@@ -58,8 +58,9 @@ type app struct {
 	json       bool
 }
 
-// The help and Tab list the commands as they are added: in the order of the
-// work, those that only look before those that change something.
+// The help and Tab list the commands as they are added: those of every day,
+// then in the order of the work, those that only look before those that change
+// something.
 func init() {
 	cobra.EnableCommandSorting = false
 }
@@ -78,6 +79,9 @@ func NewRootCmd() *cobra.Command {
 ~/one, проекты в <home>/conf, выпуски .cf в <home>/artifacts. Действующие
 каталоги показывает one config view.
 
+Без команды one показывает состояние и следующий шаг: в каталоге проекта как one
+status, на сервере с агентом как one agent status.
+
 Проект X: репозиторий git с XML-выгрузкой конфигурации. Его базы:
 
   X-one     база разработки: загрузка правок, проверка модулей, выпуск .cf
@@ -93,6 +97,9 @@ func NewRootCmd() *cobra.Command {
 		SilenceErrors: true,
 		PersistentPreRunE: func(c *cobra.Command, _ []string) error {
 			return a.setup(c)
+		},
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.alone(c)
 		},
 	}
 	root.SetVersionTemplate("one {{.Version}}\n")
@@ -116,44 +123,30 @@ func NewRootCmd() *cobra.Command {
 	})
 	root.SetFlagErrorFunc(flagError)
 
-	root.AddGroup(
-		&cobra.Group{ID: "flow", Title: "Проект (git с XML-выгрузкой):"},
-		&cobra.Group{ID: "cfg", Title: "Конфигурация базы:"},
-		&cobra.Group{ID: "data", Title: "Данные базы (COM):"},
-		&cobra.Group{ID: "ib", Title: "Базы, расширения, обработки:"},
-		&cobra.Group{ID: "srv", Title: "Сервер 1С:"},
-		&cobra.Group{ID: "info", Title: "Справочное:"},
-	)
-	for _, c := range []*cobra.Command{
-		newInitCmd(a), newStatusCmd(a), newDiffCmd(a), newPullCmd(a), newDeployCmd(a), newReleaseCmd(a), newPushCmd(a),
-	} {
-		c.GroupID = "flow"
-		root.AddCommand(c)
-	}
-	cfg := newCfgCmd(a)
-	cfg.GroupID = "cfg"
-	root.AddCommand(cfg)
-	for _, c := range []*cobra.Command{
-		newQueryCmd(a), newMetadataCmd(a), newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newRunCmd(a), newMCPCmd(a),
-	} {
-		c.GroupID = "data"
-		root.AddCommand(c)
-	}
-	for _, c := range []*cobra.Command{newBaseCmd(a), newBasesCmd(a, "ls", "one ls", "list"), newExtCmd(a), newEpfCmd(a)} {
-		c.GroupID = "ib"
-		root.AddCommand(c)
-	}
-	ag := newAgentCmd(a)
-	ag.GroupID = "srv"
-	root.AddCommand(ag, newClusterCmd(a), newJobCmd(a))
-	for _, c := range []*cobra.Command{newDoctorCmd(a), newConfigCmd(a), newPlatformCmd(a), newVersionCmd()} {
-		c.GroupID = "info"
-		root.AddCommand(c)
-	}
+	group(root, "daily", "Каждый день:", newStatusCmd(a), newDeployCmd(a), newReleaseCmd(a), newPushCmd(a), newQueryCmd(a),
+		newBasesCmd(a, "ls", "one ls", "list"))
+	group(root, "flow", "Проект (git с XML-выгрузкой):", newInitCmd(a), newDiffCmd(a), newPullCmd(a))
+	group(root, "cfg", "Конфигурация базы:", newCfgCmd(a))
+	group(root, "data", "Данные базы (COM):", newMetadataCmd(a), newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newRunCmd(a),
+		newMCPCmd(a))
+	group(root, "ib", "Базы, расширения, обработки:", newBaseCmd(a), newExtCmd(a), newEpfCmd(a))
+	group(root, "srv", "Сервер 1С:", newAgentCmd(a), newClusterCmd(a), newJobCmd(a))
+	group(root, "info", "Справочное:", newDoctorCmd(a), newConfigCmd(a), newPlatformCmd(a), newVersionCmd())
 	root.SetHelpCommandGroupID("info")
 	root.SetCompletionCommandGroupID("info")
 	russian(root)
+	noFiles(root)
+	a.questions(root)
 	return root
+}
+
+// group adds the commands to c under a title of its help.
+func group(c *cobra.Command, id, title string, subs ...*cobra.Command) {
+	c.AddGroup(&cobra.Group{ID: id, Title: title})
+	for _, sub := range subs {
+		sub.GroupID = id
+		c.AddCommand(sub)
+	}
 }
 
 // setup runs before every command: --debug, -C, then the settings. What is
@@ -165,6 +158,7 @@ func (a *app) setup(c *cobra.Command) error {
 		if err := os.Chdir(a.dir); err != nil {
 			return usageError{err}
 		}
+		a.dir = "" // a question runs setup again, for the words of Tab
 	}
 	if err := a.load(c); err != nil {
 		return err
@@ -180,7 +174,8 @@ func (a *app) setup(c *cobra.Command) error {
 func anySettings(c *cobra.Command) bool {
 	_, path, _ := strings.Cut(c.CommandPath(), " ")
 	switch path {
-	case "config view", "doctor", "agent doctor", "version", "help",
+	case "", // alone looks at them itself
+		"config view", "doctor", "agent doctor", "version", "help",
 		cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
 		return true
 	}

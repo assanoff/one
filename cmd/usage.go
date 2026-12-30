@@ -29,6 +29,15 @@ func wrongCall(c *cobra.Command, format string, args ...any) error {
 	return usageError{fmt.Errorf("%s\nвызов: %s", fmt.Sprintf(format, args...), call)}
 }
 
+// lackError is the error of a call that lacks one thing a person can be asked
+// for (questions): its last argument or the base.
+type lackError struct {
+	error
+	base bool
+}
+
+func (e lackError) Unwrap() error { return e.error }
+
 // args checks the number of arguments: from least to most, most < 0 for any
 // number. What the arguments are is told by the Use of the command.
 func args(least, most int) cobra.PositionalArgs {
@@ -36,10 +45,14 @@ func args(least, most int) cobra.PositionalArgs {
 		switch {
 		case len(a) < least:
 			_, need, _ := strings.Cut(c.Use, " ")
-			if len(a) == 0 {
-				return wrongCall(c, "нужно указать %s", need)
+			err := wrongCall(c, "нужно указать %s", need)
+			if len(a) > 0 {
+				err = wrongCall(c, "нужно указать %s, а есть только %s", need, strings.Join(a, " "))
 			}
-			return wrongCall(c, "нужно указать %s, а есть только %s", need, strings.Join(a, " "))
+			if least-len(a) > 1 {
+				return err
+			}
+			return lackError{error: err}
 		case most == 0 && len(a) > 0:
 			return wrongCall(c, "лишний аргумент %s: команда работает без аргументов", a[0])
 		case most > 0 && len(a) > most:
@@ -146,8 +159,9 @@ func unknownCommand(c *cobra.Command, name string) error {
 	return usageError{errors.New(msg)}
 }
 
-// noCommand is what cobra's own error of the root means: it runs nothing
-// itself, so cobra has found no such command, before it read the flags.
+// noCommand is what an error of the root means when there is an argument: the
+// root takes none, so cobra has found no such command, before it read the
+// flags.
 func noCommand(root *cobra.Command, err error, argv []string) error {
 	root.FParseErrWhitelist.UnknownFlags = true // of the command that is not there
 	_ = root.ParseFlags(argv)

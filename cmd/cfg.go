@@ -272,7 +272,7 @@ allow-prod-writes, как у one push. Рабочая база не через �
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if base == "" {
-				return wrongCall(c, "не названа база: нужен -b <база>")
+				return noBaseNamed(c)
 			}
 			var res agent.RollbackResult
 			where := ""

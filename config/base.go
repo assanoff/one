@@ -221,6 +221,9 @@ var (
 	ErrNotFound = errors.New("не найдено")
 	ErrRefused  = errors.New("отказ")     // a precondition does not hold
 	ErrUnset    = errors.New("не задано") // a setting the command needs (Need)
+
+	// ErrUnnamed is an ErrNotFound: no base is named, and the folder has none.
+	ErrUnnamed = fmt.Errorf("база не указана: %w", ErrNotFound)
 )
 
 // kindError is an error of a kind: it says only its message, and errors.Is
@@ -263,8 +266,8 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 			return nil, err
 		}
 		if p == nil {
-			return nil, NotFound("база не указана, а текущий каталог не в проекте: " +
-				"укажите -b <база> или перейдите в каталог проекта (git с XML-выгрузкой конфигурации)")
+			return nil, &kindError{ErrUnnamed, errors.New("база не указана, а текущий каталог не в проекте: " +
+				"укажите -b <база> или перейдите в каталог проекта (git с XML-выгрузкой конфигурации)")}
 		}
 		if kind != KindData || c.HasData(p) {
 			return c.BaseOf(p, kind)

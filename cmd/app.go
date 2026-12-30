@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -88,6 +89,9 @@ func (a *app) runnerConn(c *cobra.Command, b *config.Base, logDir string) (*plat
 // serve or with --json, and the answers look like the project's own.
 func (a *app) resolve(name string, kind config.Kind) (*config.Base, error) {
 	b, err := a.cfg.Resolve(name, ".", kind)
+	if errors.Is(err, config.ErrUnnamed) {
+		return nil, lackError{error: err, base: true}
+	}
 	if err == nil && name == "" && b.NotOwn != nil {
 		return nil, b.NotOwn
 	}

@@ -365,7 +365,7 @@ func (b *Base) fill(name string) error {
 		return fmt.Errorf("база %s: нужен ref (имя в кластере) или file", name)
 	}
 	if b.Ref != "" {
-		b.Server = cmp.Or(b.Server, "localhost")
+		b.Server = cmp.Or(b.Server, localServer)
 		if b.Data.User == nil { // a file base may have no users at all
 			b.Data.User = new("ro")
 		}
@@ -540,8 +540,15 @@ func (c *Config) SignIn(ctx context.Context, b *Base, user, password string) err
 	return err
 }
 
+// localServer is the 1C server of a base that names none.
+const localServer = "localhost"
+
 func (b *Base) connString(user, password string) (string, error) {
-	return data.ConnString(b.File, b.Server, b.Ref, user, password)
+	server := b.Server
+	if b.Ref != "" { // a base not written yet may have none
+		server = cmp.Or(server, localServer)
+	}
+	return data.ConnString(b.File, server, b.Ref, user, password)
 }
 
 // connection is the COM connection string of b for its data user.

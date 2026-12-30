@@ -18,7 +18,7 @@
 ```sh
 one base create C:/1C/bases/shop-test --from "$(one release)"
 export ONE_AGENT_DIR=C:/1C/agent-try
-one agent init --listen 127.0.0.1:3230 --no-encryption
+one agent init --listen 127.0.0.1:3230 --no-encryption --allow-from 127.0.0.1
 one agent base add shop-test --file C:/1C/bases/shop-test --role dev --data-user= --admin-user=
 export ONE_AGENT_KEY_TRY=$(one agent user add me --scope read,act --bases '*')
 ```

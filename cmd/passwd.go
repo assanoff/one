@@ -39,7 +39,7 @@ func newPassword(ask asker, what string) (password string, keep bool, err error)
 		}
 		question = "не совпали, " + what + " (Enter: без шифрования): "
 	}
-	every, err := ask.yes("спрашивать его при каждом запуске агента?")
+	every, err := ask.yes("спрашивать его при каждом запуске агента?", false)
 	return password, !every, err
 }
 

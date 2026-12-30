@@ -173,6 +173,18 @@ func anyFile(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellC
 	return nil, cobra.ShellCompDirectiveDefault
 }
 
+// noFiles has Tab offer nothing after a command that takes no arguments; the
+// shell would offer the files of the folder.
+func noFiles(root *cobra.Command) {
+	for _, c := range root.Commands() {
+		noFiles(c)
+		if c.Args != nil && !c.HasSubCommands() && c.ValidArgsFunction == nil &&
+			c.Args(c, []string{"x"}) != nil {
+			c.ValidArgsFunction = cobra.NoFileCompletions
+		}
+	}
+}
+
 // operands offers for each argument its own words, and none past the last.
 func operands(each ...cobra.CompletionFunc) cobra.CompletionFunc {
 	return func(c *cobra.Command, argv []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
@@ -181,6 +193,11 @@ func operands(each ...cobra.CompletionFunc) cobra.CompletionFunc {
 		}
 		return each[len(argv)](c, argv, typed)
 	}
+}
+
+// noBaseNamed is the refusal of a command that takes no base by itself.
+func noBaseNamed(c *cobra.Command) error {
+	return lackError{error: wrongCall(c, "не названа база: нужен -b <база>"), base: true}
 }
 
 // baseFlag is -b of a command that works on the bases pick takes.

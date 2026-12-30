@@ -281,7 +281,7 @@ func TestAgentBase(t *testing.T) {
 
 	answers(t, answer{"базы кластера: 1 Shop, 2 crm\nкакая из них, номер или имя [Shop]", ""}, answer{"роль, prod | test | dev | data | scratch [prod]", "x"},
 		answer{"неизвестная роль \"x\" (prod, test, dev, data, scratch)\nроль", ""}, answer{"чтения данных (-: в базе нет пользователей) [ro]", ""}, answer{"пароль ro", "s3cret-1"}, answer{"Конфигуратора (-: не нужен) [admin]", "root"}, answer{"пароль root", "s3cret-2"})
-	try(0, "записано: база shop-prod\n==> ro входит\n==> root входит\n==> дальше: one agent user add ИМЯ", "base", "add", "shop-prod")
+	try(0, "==> ro входит\n==> root входит\n==> записано: база shop-prod\n==> дальше: one agent user add ИМЯ", "base", "add", "shop-prod")
 	triedAre("Shop ro:s3cret-1", "Shop root:s3cret-2")
 	if secret("bases.shop-prod.data.password") != "s3cret-1" || secret("bases.shop-prod.admin.password") != "s3cret-2" {
 		t.Error("the passwords are not in secrets.yaml")
@@ -309,7 +309,7 @@ func TestAgentBase(t *testing.T) {
 	// No list of the cluster, a base with no name given, a password that is
 	// not the one.
 	inCluster, refuse = nil, "admin"
-	answers(t, answer{"имя в кластере [crm-test]", "crm"}, answer{"чтения данных", ""}, answer{"пароль ro", ""}, answer{"Конфигуратора", ""}, answer{"пароль admin", "s3cret-3"})
+	answers(t, answer{"имя в кластере [crm-test]", "crm"}, answer{"чтения данных", ""}, answer{"пароль ro", ""}, answer{"Конфигуратора", ""}, answer{"пароль admin", "s3cret-3"}, answer{"пароль admin еще раз", ""})
 	try(1, "Pwd=\"***\" не идентифицирован\n    one agent config set bases.crm-test.admin.password", "base", "add", "crm-test", "--role", "test")
 	triedAre("crm ro:", "crm admin:s3cret-3")
 	refuse = ""

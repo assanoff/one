@@ -179,8 +179,8 @@ func newMetadataCmd(a *app) *cobra.Command {
 		Example: `  one metadata Справочники
   one metadata Document --contains заказ
   one metadata -b shop CommonModules --json`,
-		Args:      args(1, 1),
-		ValidArgs: data.Kinds(),
+		Args:              args(1, 1),
+		ValidArgsFunction: operands(cobra.FixedCompletions(data.Kinds(), cobra.ShellCompDirectiveNoFileComp)),
 		RunE: func(c *cobra.Command, operands []string) error {
 			if _, err := data.Kind(operands[0]); err != nil {
 				return usageError{err}

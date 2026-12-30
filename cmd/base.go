@@ -16,6 +16,7 @@ import (
 	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/ib"
+	"github.com/assanoff/one/project"
 )
 
 // fileBase is the file base a name stands for, whether or not it exists
@@ -93,12 +94,35 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 			if err := ib.Create(c.Context(), r, b.File, from); err != nil {
 				return err
 			}
+			if err := a.forget(b.File); err != nil {
+				return err
+			}
 			return a.printPath(c, "base", b.File)
 		},
 	}
 	c.ValidArgsFunction = operands(a.completeBase(absent))
 	c.Flags().StringVar(&from, "from", "", "создать из файла .cf или .dt")
 	return c
+}
+
+// forget has the projects whose base is at file forget that it has their
+// files: another is there now.
+func (a *app) forget(file string) error {
+	ps, _ := a.projects(nil, true, "") // no folder of them is no error here
+	if here, _ := a.cfg.FindProject("."); here != nil {
+		ps = append(ps, here)
+	}
+	for _, cp := range ps {
+		dev, err := a.cfg.BaseOf(cp, config.KindDev)
+		if err != nil || !strings.EqualFold(filepath.Clean(dev.File), filepath.Clean(file)) {
+			continue
+		}
+		p := &project.Project{Root: cp.Dir, Name: cp.Name, Base: dev, Preview: a.preview}
+		if err := p.ForgetState(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func newBaseCopyCmd(a *app) *cobra.Command {
@@ -328,7 +352,10 @@ X-one: ее правки, которых еще нет в файлах, проп
 				}
 				err = ib.Restore(c.Context(), r, cn, file)
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			return a.forget(b.File)
 		},
 	}
 	a.baseFlag(c, &base, restorable)
