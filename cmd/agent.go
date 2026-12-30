@@ -41,8 +41,8 @@ func newAgentCmd(a *app) *cobra.Command {
 клиент 1С (one exec, call, run), показывает и меняет кластер. Доступ по HTTPS с
 ключом; ключи выдаются только на сервере.
 
-Команды init, user, serve, install, status, doctor, uninstall выполняются на
-сервере, trust на машине разработчика. Там же базы, которые отдает агент,
+Команды init, user, serve, install, status, doctor, notify, uninstall выполняются
+на сервере, trust на машине разработчика. Там же базы, которые отдает агент,
 показывает one ls --agent <имя>.`,
 		Example: `  one agent init                          настройки и сертификат в C:\ProgramData\one
   one agent user add alice --scope read --bases '*'
@@ -50,7 +50,7 @@ func newAgentCmd(a *app) *cobra.Command {
   one agent trust srv1 https://1c.example.com:3230   на машине разработчика`,
 	}
 	c.AddCommand(newAgentInitCmd(a), newAgentUserCmd(a), newAgentServeCmd(a), newAgentInstallCmd(a),
-		newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentUninstallCmd(a), newAgentTrustCmd(a))
+		newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentNotifyCmd(a), newAgentUninstallCmd(a), newAgentTrustCmd(a))
 	return c
 }
 

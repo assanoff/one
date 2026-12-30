@@ -109,4 +109,6 @@ api -C - -O $A/v1/files/shop-test-push-1.cf               # скачать, пр
 api -X DELETE $A/v1/files/shop-test-push-1.cf
 ```
 
+Поле `undelivered` есть у операции, если об ее итоге не удалось сообщить кому-то из `notify`: в нем их имена.
+
 Ошибка приходит с кодом HTTP и телом `{"error": {"code": "FORBIDDEN", "exit_code": 5, "message": "..."}}`.

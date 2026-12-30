@@ -60,6 +60,8 @@ type Op struct {
 	Code     string     `json:"error_code,omitempty"` // of the error, as an answer of the API has: NOT_FOUND, REFUSED...
 	Result   any        `json:"result,omitempty"`     // what the operation found or did: sessions, the lock
 
+	Undelivered []string `json:"undelivered,omitempty"` // names of notify that were not told of its end; why is in agent.log
+
 	args    any // the arguments, parsed by the kind
 	verbose bool
 	log     *opLog
@@ -191,7 +193,7 @@ func (o *ops) view(op *Op) Op {
 
 func (op *Op) copy() Op {
 	c := *op
-	c.Files = slices.Clone(op.Files)
+	c.Files, c.Undelivered = slices.Clone(op.Files), slices.Clone(op.Undelivered)
 	return c
 }
 
@@ -335,6 +337,22 @@ func (s *Server) run(ctx context.Context, op *Op, kind opKind) {
 	}
 	s.log.Info("operation", "id", op.ID, "op", op.Op, "base", op.Base, "user", op.User, "state", op.State)
 	s.opEvent(op, op.State, err, time.Since(start))
+	s.saveState()
+	ended := s.ops.view(op)
+	if n := newNotice(s.cfg.Name, &ended); n != nil {
+		s.notices.put(n)
+	}
+}
+
+// untold marks the operation of n: the recipient was not told of its end.
+func (s *Server) untold(n *Notice, recipient string) {
+	op := s.ops.get(n.ID)
+	if op == nil {
+		return
+	}
+	s.ops.set(op, func(o *Op) {
+		o.Undelivered = append(o.Undelivered, recipient)
+	})
 	s.saveState()
 }
 

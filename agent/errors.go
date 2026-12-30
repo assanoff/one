@@ -50,6 +50,9 @@ func errRateLimited(retry int) error {
 	}
 }
 
+// codeOther is the code of an error that has none of its own.
+const codeOther = "ERROR"
+
 // asAPI maps any error to its HTTP form.
 func asAPI(err error) *apiError {
 	if e, ok := errors.AsType[*apiError](err); ok {
@@ -66,7 +69,7 @@ func asAPI(err error) *apiError {
 	case errors.Is(err, errTimeout), errors.Is(err, context.DeadlineExceeded):
 		return &apiError{http.StatusGatewayTimeout, "TIMEOUT", 1, msg, 0}
 	}
-	return &apiError{http.StatusInternalServerError, "ERROR", 1, msg, 0}
+	return &apiError{http.StatusInternalServerError, codeOther, 1, msg, 0}
 }
 
 // ErrorBody is the JSON of an error.

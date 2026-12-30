@@ -52,6 +52,7 @@ const ServiceName = "one-agent"
 
 // Config is agent.yaml.
 type Config struct {
+	Name            string           `yaml:"name,omitempty"` // what notices call the agent: the machine's by default
 	Listen          string           `yaml:"listen"`
 	AllowFrom       []string         `yaml:"allow-from"`
 	Platform        string           `yaml:"platform,omitempty"`
@@ -59,6 +60,8 @@ type Config struct {
 	Cluster         Cluster          `yaml:"cluster"`
 	Limits          Limits           `yaml:"limits"`
 	Bases           map[string]*Base `yaml:"bases"`
+
+	Notify map[string]*Recipient `yaml:"notify"`
 
 	Dir   string         `yaml:"-"` // the agent's folder: agent.yaml, users, audit, files
 	nets  []netip.Prefix `yaml:"-"`
@@ -82,6 +85,12 @@ type Limits struct {
 	Rows        int           `yaml:"rows"`        // the most rows a query returns
 	Timeout     time.Duration `yaml:"timeout"`     // the longest a call may run
 	KeepFiles   Age           `yaml:"keep-files"`  // files\ older than this are deleted; 0 keeps them
+
+	NotifyTries   int           `yaml:"notify-tries"`   // how many times a notice is sent
+	NotifyPause   time.Duration `yaml:"notify-pause"`   // before the second time; then twice as long every time
+	NotifyTimeout time.Duration `yaml:"notify-timeout"` // the longest a recipient is waited for
+	NotifyQueue   int           `yaml:"notify-queue"`   // the most notices that wait for a recipient
+	NotifyStop    time.Duration `yaml:"notify-stop"`    // how long an agent that stops waits for them
 }
 
 // Age is how long a file is kept: 30d, 720h; 0 is for good.
@@ -239,6 +248,9 @@ func (c *Config) fill() (wrong []error) {
 		wrong = append(wrong, fmt.Errorf(format, args...))
 	}
 	c.Listen = cmp.Or(c.Listen, DefaultListen)
+	if c.Name == "" {
+		c.Name, _ = os.Hostname()
+	}
 	if len(c.AllowFrom) == 0 {
 		bad("allow-from пуст: перечислите сети, с которых можно к агенту (VPN, офис)")
 	}
@@ -272,6 +284,25 @@ func (c *Config) fill() (wrong []error) {
 		// licenses held, and nothing needs them yet.
 		bad("limits.connections: пока поддерживается только 1")
 	}
+	l.NotifyTries = cmp.Or(l.NotifyTries, 5)
+	l.NotifyPause = cmp.Or(l.NotifyPause, 2*time.Second)
+	l.NotifyTimeout = cmp.Or(l.NotifyTimeout, 10*time.Second)
+	l.NotifyQueue = cmp.Or(l.NotifyQueue, 100)
+	l.NotifyStop = cmp.Or(l.NotifyStop, 5*time.Second)
+	for _, k := range []struct {
+		key string
+		v   int64
+	}{
+		{"tries", int64(l.NotifyTries)},
+		{"pause", int64(l.NotifyPause)},
+		{"timeout", int64(l.NotifyTimeout)},
+		{"queue", int64(l.NotifyQueue)},
+		{"stop", int64(l.NotifyStop)},
+	} {
+		if k.v < 0 {
+			bad("limits.notify-%s: нужно значение больше 0", k.key)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Bases)) {
 		b := c.Bases[name]
 		if b == nil {
@@ -282,6 +313,14 @@ func (c *Config) fill() (wrong []error) {
 			wrong = append(wrong, err)
 		}
 		c.order = append(c.order, name)
+	}
+	for _, name := range c.Recipients() {
+		r := c.Notify[name]
+		if r == nil {
+			bad("notify %s: пустое описание", name)
+			continue
+		}
+		wrong = append(wrong, r.fill(name, c.Bases)...)
 	}
 	return wrong
 }
@@ -378,4 +417,10 @@ bases: {}
 #   shop-copy:
 #     file: C:\1C\bases\shop-copy                                  # или файловая база
 #     role: data
+# notify:                          # кому сообщать, чем кончилась операция; проверка: one agent notify test ops-chat
+#   ops-chat:
+#     type: telegram
+#     token: file:secrets\bot.txt
+#     chat: "-1001234567890"
+#     on: [failed, waiting]        # done, failed, canceled, waiting; без on все
 `

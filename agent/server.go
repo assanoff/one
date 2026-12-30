@@ -61,6 +61,7 @@ type Server struct {
 	sessions *sessions
 	limiter  *limiter
 	metrics  *metrics
+	notices  *notices
 
 	mcpMu   sync.Mutex
 	mcpBase map[string]*mcp.Server
@@ -80,7 +81,7 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Server{
+	s := &Server{
 		cfg: cfg, users: OpenUsers(cfg.Path(UsersFile)), audit: OpenAudit(cfg.Path(AuditFile)),
 		pool: newPool(cfg, log), ops: &ops{}, log: log, version: version, started: time.Now(),
 		ctx: context.Background(), sessions: newSessions(), limiter: newLimiter(), metrics: newMetrics(),
@@ -90,11 +91,13 @@ func New(cfg *Config, version string, log *slog.Logger) *Server {
 			return certPins(cfg.Path(CertFile))
 		}),
 	}
+	s.notices = newNotices(cfg, version, log, s.untold)
+	return s
 }
 
 // Run serves until ctx ends, then stops taking operations, cancels those
-// under way or waits for them (see Stopping), lets the requests finish and
-// closes the COM connections.
+// under way or waits for them (see Stopping), lets the requests and the
+// notices finish and closes the COM connections.
 func (s *Server) Run(ctx context.Context) error {
 	cert, err := tls.LoadX509KeyPair(s.cfg.Path(CertFile), s.cfg.Path(KeyFile))
 	if err != nil {
@@ -120,6 +123,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.log.Info("agent started", "listen", ln.Addr().String(), "bases", len(s.cfg.Bases), "version", s.version)
 	s.saveState()
 	s.sweep(time.Now())
+	s.notices.check()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ServeTLS(ln, "", "") }()
 	if s.Ready != nil {
@@ -148,6 +152,7 @@ func (s *Server) Run(ctx context.Context) error {
 				err = errors.New("запросы не закончились за 15 с, их ответы оборваны")
 			}
 			s.running.Wait()
+			s.notices.close()
 			err = errors.Join(err, s.pool.close())
 			_ = os.Remove(s.cfg.Path(StateFile))
 			return err

@@ -107,6 +107,7 @@
 | `one agent install` | Установка службы Windows one-agent | сервер | `--account` |
 | `one agent status` | Состояние агента: порт, сертификат, базы, файлы, операции | сервер | |
 | `one agent doctor` | Проверка сервера с агентом | сервер | |
+| `one agent notify test ИМЯ` | Пробное оповещение: проверка настройки | сервер | |
 | `one agent uninstall` | Удаление службы Windows one-agent | сервер | |
 | `one agent trust ИМЯ АДРЕС` | Подключение агента на машине разработчика | ваша машина | `--fingerprint`, `--key`, `-y` |
 | `one cluster session list` | Список сеансов базы | ваша машина | `--app`, `--blocking`, `-b` |

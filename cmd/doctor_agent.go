@@ -39,10 +39,10 @@ func newAgentDoctorCmd(a *app) *cobra.Command {
 		Long: `Показывает, что с агентом не так и как исправить; текущее состояние показывает
 one agent status. Запускается на сервере, лучше от имени администратора.
 
-Проверяет: agent.yaml (ключи, базы, ссылки на пароли); кто читает каталог
-агента; срок сертификата; порт (слушает ли его сам агент или занял другой);
-платформу и COM-коннектор; отвечает ли кластер и есть ли в нем базы агента
-(только чтение); место на диске; действующие ключи пользователей.
+Проверяет: agent.yaml (ключи, базы, получатели, ссылки на пароли и секреты);
+кто читает каталог агента; срок сертификата; порт (слушает ли его сам агент или
+занял другой); платформу и COM-коннектор; отвечает ли кластер и есть ли в нем
+базы агента (только чтение); место на диске; действующие ключи пользователей.
 
 Строки и код возврата как у one doctor. Ничего не меняет, 1С не запускает, в
 базы не входит.`,
@@ -110,7 +110,8 @@ func checkAccess(d *checkup, cfg *agent.Config) {
 	d.ok(what, cfg.Dir+": "+strings.Join(who, ", "))
 }
 
-// checkSecrets reads every password agent.yaml names, and says nothing of it.
+// checkSecrets reads every password and secret agent.yaml names, and says
+// nothing of it.
 func checkSecrets(d *checkup, cfg *agent.Config) {
 	const what = "пароли"
 	read, bad := 0, false
@@ -135,6 +136,13 @@ func checkSecrets(d *checkup, cfg *agent.Config) {
 		b := cfg.Bases[name]
 		check("база "+name+", data", b.Data.Password)
 		check("база "+name+", admin", b.Admin.Password)
+	}
+	for _, name := range cfg.Recipients() {
+		if r := cfg.Notify[name]; r != nil {
+			check("notify "+name+", token", r.Token)
+			check("notify "+name+", url", r.URL)
+			check("notify "+name+", secret", r.Secret)
+		}
 	}
 	if !bad {
 		d.ok(what, fmt.Sprintf("ссылок %d, все читаются", read))

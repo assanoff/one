@@ -454,6 +454,9 @@ func (a *app) printJob(c *cobra.Command, j *job) error {
 	for _, f := range j.Files {
 		row("файл", f)
 	}
+	if len(j.Undelivered) > 0 {
+		row("оповещения", "не доставлены "+strings.Join(j.Undelivered, ", ")+"; причина в agent.log на сервере")
+	}
 	if err := w.Flush(); err != nil {
 		return err
 	}

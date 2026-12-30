@@ -1,11 +1,12 @@
 # Настройки агента: C:\ProgramData\one\agent.yaml на сервере 1С. Заготовку пишет one agent init.
 # Здесь все ключи; обязательны только allow-from и bases. С опечаткой в ключе агент не запустится.
-# Пароли задают только ссылками: file:ПУТЬ (от каталога агента) или env:ИМЯ.
+# Пароли и секреты задают только ссылками: file:ПУТЬ (от каталога агента) или env:ИМЯ.
 
 listen: :3230                            # адрес и порт HTTPS
 allow-from:                              # откуда принимать запросы: сеть или один адрес
   - 127.0.0.1/32
   - 192.0.2.0/24
+name: srv1                               # имя агента в оповещениях; по умолчанию имя компьютера
 platform: 8.3.27.2342                    # по умолчанию самая новая с Конфигуратором
 allow-prod-writes: false                 # true разрешает push и cfg rollback на рабочих базах
 
@@ -22,6 +23,11 @@ limits:
   rows: 1000                             # строк в ответе не больше
   timeout: 60s                           # предел одного вызова
   keep-files: 30d                        # сколько хранить .cf и .dt; 0 отключает удаление
+  notify-tries: 5                        # сколько раз слать оповещение
+  notify-pause: 2s                       # пауза перед второй попыткой, дальше вдвое больше
+  notify-timeout: 10s                    # сколько ждать ответа получателя
+  notify-queue: 100                      # сколько оповещений ждут отправки одному получателю
+  notify-stop: 5s                        # сколько агент при остановке дожидается отправки
 
 bases:                                   # агент обслуживает только перечисленные базы
   shop-prod:                             # серверная база
@@ -43,3 +49,22 @@ bases:                                   # агент обслуживает т�
   shop-copy:                             # файловая база
     file: C:\1C\bases\shop-copy
     role: data
+
+notify:                                  # кому сообщать, чем кончилась операция; проверка: one agent notify test ИМЯ
+  ops-chat:                              # бот Telegram
+    type: telegram
+    token: file:secrets\bot.txt          # токен бота
+    chat: "-1001234567890"               # номер чата или "@канал"
+    on: [failed, waiting]                # done, failed, canceled, waiting; без on все
+    ops: [push, cfg.rollback]            # без ops все операции
+    bases: [shop-prod]                   # без bases все базы
+
+  ci:                                    # POST с JSON события
+    type: http
+    url: https://ci.example.com/hooks/one
+    secret: file:secrets\ci-hook.txt     # чем подписывать запрос; без него подписи нет
+
+  slack:                                 # свое тело запроса
+    type: http
+    url: file:secrets\slack-url.txt      # адрес, который сам по себе секрет
+    body: '{"text": {{json .Text}}}'
