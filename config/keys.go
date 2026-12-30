@@ -94,6 +94,7 @@ func (c *Config) View() map[string]any {
 	view := viewOf(reflect.ValueOf(c).Elem(), true).(map[string]any)
 	for key, v := range map[string]time.Duration{
 		"timeout": c.Timeout, "agent-wait": c.AgentWait, "tab-wait": c.TabWait,
+		"link-wait": c.LinkWait,
 	} {
 		view[key] = v.String()
 	}

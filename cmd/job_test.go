@@ -30,8 +30,29 @@ func (s *stand) hold(t *testing.T, base string) func() {
 		t.Fatal(err)
 	}
 	free := func() { _ = os.Remove(filepath.Join(s.home, "srv", base, "hold")) }
-	t.Cleanup(free)
+	t.Cleanup(func() {
+		free()
+		s.idle(t)
+	})
 	return free
+}
+
+// idle waits for the operations of the agent to end: they write to its folder,
+// which the test is about to delete.
+func (s *stand) idle(t *testing.T) {
+	t.Helper()
+	cfg, err := agent.LoadConfig(s.agentDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 200 {
+		st, err := agent.ReadState(cfg)
+		if err == nil && !slices.ContainsFunc(st.Ops, func(op agent.Op) bool { return op.Finished == nil }) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("операции агента не кончились за 10 с")
 }
 
 var opNumber = regexp.MustCompile(`^op_[A-Z2-7]+\n$`)

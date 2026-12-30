@@ -212,7 +212,7 @@ func (a *app) load(c *cobra.Command) error {
 	for _, k := range []string{"home", "conf", "artifacts", "prod-dir", "platform"} {
 		v.SetDefault(k, "")
 	}
-	for _, k := range []string{"timeout", "agent-wait", "tab-wait"} {
+	for _, k := range []string{"timeout", "agent-wait", "tab-wait", "link-wait"} {
 		v.SetDefault(k, time.Duration(0))
 	}
 	if err := v.BindPFlag("platform", c.Flags().Lookup("platform")); err != nil {

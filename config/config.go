@@ -33,6 +33,7 @@ type Config struct {
 
 	AgentWait time.Duration `mapstructure:"agent-wait"` // how long one job waits for an agent's answer
 	TabWait   time.Duration `mapstructure:"tab-wait"`   // how long Tab waits for the agents
+	LinkWait  time.Duration `mapstructure:"link-wait"`  // how long one job wait looks for an agent it has lost
 
 	Bases    map[string]*BaseSpec    `mapstructure:"bases"`
 	Projects map[string]*ProjectSpec `mapstructure:"projects"`
@@ -107,6 +108,7 @@ func (c *Config) Fill() error {
 	}
 	wait("agent-wait", &c.AgentWait, 5*time.Second)
 	wait("tab-wait", &c.TabWait, time.Second)
+	wait("link-wait", &c.LinkWait, 5*time.Minute)
 	for _, name := range slices.Sorted(maps.Keys(c.Agents)) {
 		if err := c.Agents[name].Check(); err != nil {
 			errs = append(errs, fmt.Errorf("агент %s: %w", name, err))

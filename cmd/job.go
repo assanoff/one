@@ -186,6 +186,7 @@ func ask[T any](ctx context.Context, agents []*config.Agent, wait time.Duration,
 				if r.got, r.err = f(ctx, r.cl); errors.Is(r.err, context.DeadlineExceeded) {
 					r.err = fmt.Errorf("агент %s не ответил за %s (agent-wait)", ag.Name, wait)
 				}
+				r.err = unanswered(r.err)
 			}
 			replies <- r
 		})
@@ -217,7 +218,7 @@ func (a *app) asked(name string) ([]*config.Agent, error) {
 
 // findJob finds an operation by its number: on the agent named, or on the one
 // that has it. Whether another agent answers matters only when none does.
-func (a *app) findJob(c *cobra.Command, agentName, id string) (*job, *agent.Client, error) {
+func (a *app) findJob(ctx context.Context, c *cobra.Command, agentName, id string) (*job, *agent.Client, error) {
 	if strings.TrimSpace(id) == "" {
 		return nil, nil, wrongCall(c, "номер операции пустой")
 	}
@@ -225,11 +226,11 @@ func (a *app) findJob(c *cobra.Command, agentName, id string) (*job, *agent.Clie
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx, cancel := context.WithCancel(c.Context())
+	asking, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var without []string
 	var silent []error
-	for r := range ask(ctx, agents, a.cfg.AgentWait, func(ctx context.Context, cl *agent.Client) (*agent.Op, error) {
+	for r := range ask(asking, agents, a.cfg.AgentWait, func(ctx context.Context, cl *agent.Client) (*agent.Op, error) {
 		return cl.Op(ctx, id)
 	}) {
 		switch {
@@ -241,7 +242,7 @@ func (a *app) findJob(c *cobra.Command, agentName, id string) (*job, *agent.Clie
 			silent = append(silent, r.err)
 		}
 	}
-	if err := c.Context().Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	if len(without) == 0 {
@@ -252,8 +253,14 @@ func (a *app) findJob(c *cobra.Command, agentName, id string) (*job, *agent.Clie
 	if len(silent) > 0 {
 		also = "\nне ответили, и она может быть у них:\n" + errors.Join(silent...).Error()
 	}
-	return nil, nil, config.NotFound("нет операции %s (агент %s): агент помнит операции только со своего последнего запуска%s",
-		id, strings.Join(without, ", "), also)
+	return nil, nil, noJob(id, strings.Join(without, ", "), also)
+}
+
+// noJob is the error of an operation the agents do not know; also is what
+// goes after it.
+func noJob(id, agents, also string) error {
+	return config.NotFound("нет операции %s (агент %s): агент помнит операции только со своего последнего запуска%s",
+		id, agents, also)
 }
 
 // jobAgentFlag is --agent of the commands on operations.
@@ -412,7 +419,7 @@ func newJobStatusCmd(a *app) *cobra.Command {
   one job status op_AGLJ2K4QZ3BEXAMP --json`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
-			j, _, err := a.findJob(c, agentName, operands[0])
+			j, _, err := a.findJob(c.Context(), c, agentName, operands[0])
 			if err != nil {
 				return err
 			}
@@ -538,13 +545,16 @@ func newJobLogCmd(a *app) *cobra.Command {
 операции. Ctrl+C прекращает печать, а не операцию. Код 0, чем бы операция ни
 кончилась.
 
+Если связь с агентом прервалась, -f подключается снова и продолжает с того же
+места. Нет связи дольше link-wait (файл настроек, 5m): код 124.
+
 С --json журнал печатается целиком: {"id", "agent", "state", "log"}, с -f после
 конца операции.`,
 		Example: `  one job log op_AGLJ2K4QZ3BEXAMP
   one job log op_AGLJ2K4QZ3BEXAMP -f`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
-			j, cl, err := a.findJob(c, agentName, operands[0])
+			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])
 			if err != nil {
 				return err
 			}
@@ -554,11 +564,9 @@ func newJobLogCmd(a *app) *cobra.Command {
 				out = &kept
 			}
 			if follow {
-				done, err := cl.Follow(c.Context(), j.ID, out)
-				if err != nil {
+				if err := (&link{a: a, c: c}).follow(c.Context(), cl, j, out); err != nil {
 					return a.lookedAway(c, j, err)
 				}
-				j.Op = *done
 				say(a, c, "операция %s: %s", j.ID, j.State)
 			} else if err := a.logNow(c, cl, j, out); err != nil {
 				return a.lookedAway(c, j, err)
@@ -591,10 +599,12 @@ func (a *app) logNow(c *cobra.Command, cl *agent.Client, j *job, out io.Writer) 
 // lookedAway is the error of a command that only looks at an operation: it
 // goes on without the look.
 func (a *app) lookedAway(c *cobra.Command, j *job, err error) error {
-	if !j.under() {
+	switch {
+	case !j.under():
 		return err
-	}
-	if c.Context().Err() != nil {
+	case errors.Is(err, config.ErrNotFound): // it was started again
+		return noJob(j.ID, j.Agent, "")
+	case c.Context().Err() != nil:
 		say(a, c, "операция %s идет дальше; прервать ее: one job cancel %s", j.ID, j.ID)
 		return c.Context().Err()
 	}
@@ -616,9 +626,16 @@ func newJobWaitCmd(a *app) *cobra.Command {
 cfg diff. Файлы операции скачивает one job get. Доставку one push сверяет с git
 только сам, без -d; здесь код говорит о доставке.
 
-Ждет без предела. --for ограничивает ожидание: если операция за этот срок не
-кончилась, код 124, а операция идет дальше. Общий флаг --timeout здесь ни при
-чем: это предел запуска платформы. Ctrl+C прекращает ожидание, а не операцию.`,
+Ждет без предела. --for ограничивает ожидание. Общий флаг --timeout здесь ни при
+чем: это предел запуска платформы. Ctrl+C прекращает ожидание, а не операцию.
+
+Если связи с агентом нет или она прервалась, команда подключается снова и ждет
+дальше: операция от связи не зависит.
+
+Код 124: итог неизвестен, об операции он ничего не говорит, повторите one job wait.
+Так бывает, когда за срок --for операция не кончилась и когда связи с агентом нет
+дольше link-wait (файл настроек, 5m). Код 4: агент ответил, что операции не
+знает: его перезапустили.`,
 		Example: `  one job wait op_AGLJ2K4QZ3BEXAMP
   one job wait op_AGLJ2K4QZ3BEXAMP --for 10m
   id=$(one push --allow-prod -d) && one job wait $id`,
@@ -627,11 +644,8 @@ cfg diff. Файлы операции скачивает one job get. Доста
 			if limit < 0 || limit == 0 && c.Flags().Changed("for") {
 				return wrongCall(c, "--for %s: нужен срок больше 0, например 10m", limit)
 			}
-			j, cl, err := a.findJob(c, agentName, operands[0])
+			j, err := a.waitJob(c, agentName, operands[0], limit)
 			if err != nil {
-				return err
-			}
-			if err := a.waitJob(c, cl, j, limit); err != nil {
 				if a.json && errors.Is(err, errStillRuns) {
 					return errors.Join(printJSON(c, j), err)
 				}
@@ -673,27 +687,41 @@ func (a *app) waitedPush(c *cobra.Command, j *job) error {
 	return nil
 }
 
-// waitJob waits for the end of the operation, not longer than limit, 0 for as
-// long as it takes; j is then the operation as it ended.
-func (a *app) waitJob(c *cobra.Command, cl *agent.Client, j *job, limit time.Duration) error {
-	if !j.under() {
-		return nil
-	}
+// waitJob finds the operation and waits for its end, not longer than limit, 0
+// for as long as it takes. With an error the operation is as it was last
+// seen, nil if it was not.
+func (a *app) waitJob(c *cobra.Command, agentName, id string, limit time.Duration) (*job, error) {
 	ctx := c.Context()
 	if limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
-	done, err := cl.Follow(ctx, j.ID, io.Discard)
-	switch {
-	case err == nil:
-		j.Op = *done
-		return nil
-	case c.Context().Err() == nil && ctx.Err() != nil:
-		return fmt.Errorf("%w: %s %s, операция %s, ждали %s", errStillRuns, j.what(), j.Base, j.ID, limit)
+	var j *job
+	var cl *agent.Client
+	l := &link{a: a, c: c}
+	err := l.hold(ctx, func() (err error) {
+		j, cl, err = a.findJob(ctx, c, agentName, id)
+		return err
+	})
+	if err == nil {
+		l.back(j.Agent)
+		if j.under() {
+			err = l.follow(ctx, cl, j, io.Discard)
+		}
 	}
-	return a.lookedAway(c, j, err)
+	switch over := ctx.Err() != nil && c.Context().Err() == nil; {
+	case err == nil:
+		return j, nil
+	case over && (j == nil || !l.lost.IsZero()):
+		why := cmp.Or(l.why, errors.New("агент не ответил"))
+		return j, fmt.Errorf("%w: связи с агентом нет, ждали %s (--for): %w", errUnknown, limit, why)
+	case over:
+		return j, fmt.Errorf("%w: %s %s, операция %s, ждали %s", errStillRuns, j.what(), j.Base, j.ID, limit)
+	case j == nil:
+		return nil, err
+	}
+	return j, a.lookedAway(c, j, err)
 }
 
 func newJobGetCmd(a *app) *cobra.Command {
@@ -717,7 +745,7 @@ dump, основную конфигурацию до и после one push. П�
   one job get op_AGLJ2K4QZ3BEXAMP -o C:\Temp\ --rm`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
-			j, cl, err := a.findJob(c, agentName, operands[0])
+			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])
 			switch {
 			case err != nil:
 				return err
@@ -811,7 +839,7 @@ act на ее базу. --allow-prod и для рабочей базы не ну
   one job cancel op_AGLJ2K4QZ3BEXAMP -n   что будет остановлено`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
-			j, cl, err := a.findJob(c, agentName, operands[0])
+			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])
 			if err != nil {
 				return err
 			}

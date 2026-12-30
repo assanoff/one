@@ -133,6 +133,10 @@ func certDER(certFile string) ([]byte, error) {
 	return block.Bytes, nil
 }
 
+// ErrCertificate is an agent that shows another certificate than the one
+// trusted: asking it again will not help.
+var ErrCertificate = errors.New("сертификат агента не тот")
+
 // PinnedTLS is a client TLS configuration that trusts exactly the
 // certificate with this fingerprint, whatever its names: the agent's
 // certificate is self-signed.
@@ -146,9 +150,9 @@ func PinnedTLS(fingerprint string) *tls.Config {
 			}
 			got := Fingerprint(cs.PeerCertificates[0].Raw)
 			if !SameFingerprint(got, fingerprint) {
-				return fmt.Errorf("сертификат агента не тот: отпечаток %s, а записан %s; "+
+				return fmt.Errorf("%w: отпечаток %s, а записан %s; "+
 					"если агент переустановлен, сверьте отпечаток с one agent status на сервере "+
-					"и повторите one agent trust", got, fingerprint)
+					"и повторите one agent trust", ErrCertificate, got, fingerprint)
 			}
 			return nil
 		},

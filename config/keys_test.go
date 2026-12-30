@@ -75,7 +75,7 @@ func TestView(t *testing.T) {
 	if bad := UnknownKeys(out); bad != nil {
 		t.Errorf("the view has keys the file does not: %v", bad)
 	}
-	for _, want := range []string{"check-modes:", "srv1:", "fingerprint: AB", "timeout: 2h0m0s", "agent-wait: 5s", "tab-wait: 1s", "prod-dir: \"\""} {
+	for _, want := range []string{"check-modes:", "srv1:", "fingerprint: AB", "timeout: 2h0m0s", "agent-wait: 5s", "tab-wait: 1s", "link-wait: 5m0s", "prod-dir: \"\""} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}

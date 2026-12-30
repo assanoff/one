@@ -153,6 +153,7 @@ func newConfigCmd(a *app) *cobra.Command {
   timeout    предел запуска платформы, --timeout      ONE_TIMEOUT    2h
   agent-wait сколько one job ждет ответа агента       ONE_AGENT_WAIT 5s
   tab-wait   сколько Tab ждет агентов                 ONE_TAB_WAIT   1s
+  link-wait  сколько one job восстанавливает связь    ONE_LINK_WAIT  5m
   bases, projects, agents                             только в файле
 
 Файл не обязателен, но если он назван в --config или $ONE_CONFIG, он должен

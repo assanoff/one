@@ -23,7 +23,7 @@ const (
 	ExitUsage     = 2   // a wrong command, flag or argument
 	ExitNotFound  = 4   // no such base, project or .cf
 	ExitRefused   = 5   // a precondition does not hold: a dirty tree, a conflict, a prod base
-	ExitWaited    = 124 // one job wait --for: the operation has not ended yet, as timeout(1) says it
+	ExitWaited    = 124 // one job wait without the outcome: --for is over, or the agent is out of reach; as timeout(1) says it
 	ExitInterrupt = 130 // Ctrl-C
 )
 
@@ -56,7 +56,7 @@ func exitCode(err error) int {
 		return ExitNotFound
 	case errors.Is(err, config.ErrRefused):
 		return ExitRefused
-	case errors.Is(err, errStillRuns):
+	case errors.Is(err, errStillRuns), errors.Is(err, errUnknown):
 		return ExitWaited
 	}
 	return ExitError
@@ -81,8 +81,12 @@ func Report(c *cobra.Command, err error, argv []string) int {
 	code := exitCode(err)
 	w := c.ErrOrStderr()
 	if wantsJSON(c.Root(), argv) {
+		name := codes[code]
+		if errors.Is(err, errUnknown) {
+			name = "UNKNOWN"
+		}
 		msg := map[string]any{"error": map[string]any{
-			"code": codes[code], "exit_code": code, "message": err.Error(),
+			"code": name, "exit_code": code, "message": err.Error(),
 		}}
 		_ = json.NewEncoder(w).Encode(msg)
 		return code
