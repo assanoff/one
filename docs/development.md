@@ -163,7 +163,8 @@ rel auto             # тег и push
 Собрать то же самое у себя, ничего не публикуя: `goreleaser release --snapshot --clean`, результат в `dist`.
 
 Тем, у кого есть Go, архив не нужен:
-`go install github.com/assanoff/one@vX.Y.Z`, и `one version` печатает `vX.Y.Z`.
+`go install github.com/assanoff/one@vX.Y.Z`, и `one version` печатает `vX.Y.Z`. Сразу после выпуска называйте версию
+явно: `@latest` какое-то время отдает прежнюю, список версий хранит прокси Go.
 
 Сборка из рабочей копии с версией: `make build VERSION=vX.Y.Z` или `make install VERSION=vX.Y.Z`. Без
 `VERSION` версию записывает Go: тег, если рабочая копия на нем и чистая, иначе псевдоверсию.
