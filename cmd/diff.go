@@ -73,8 +73,8 @@ func newDiffCmd(a *app) *cobra.Command {
 			case len(names) == 2:
 				return a.diffTwo(c, names, o)
 			case len(names) == 1 && a.projectNamed(names[0]) == nil && a.isBase(names[0]):
-				return betterCall("%[1]s не проект, а база или файл .cf; сравнить: one diff %[1]s <вторая>; "+
-					"правки базы, которые ждут F7: one diff --pending %[1]s", names[0])
+				return betterCall("%s не проект, а база или файл .cf; сравнить: one diff %[2]s <вторая>; "+
+					"правки базы, которые ждут F7: one diff --pending %[2]s", names[0], quoted(names[0]))
 			}
 			return a.withProd(c, names, all, false)
 		},
@@ -141,7 +141,7 @@ func (a *app) isBase(name string) bool {
 // works by with the main one: what F7 will change. "" is the project's.
 func (a *app) diffPending(c *cobra.Command, name string, o diffOptions) error {
 	if b, err := a.resolve(name, config.KindDev); err == nil && name != "" && b.CF != "" {
-		return betterCall("%s: это файл .cf, в нем ничего не ждет F7; сравнить его: one diff %[1]s <вторая>", name)
+		return betterCall("%s: это файл .cf, в нем ничего не ждет F7; сравнить его: one diff %s <вторая>", name, quoted(name))
 	}
 	b, p, err := a.cfgBase(c, name, o.detach)
 	if err != nil {

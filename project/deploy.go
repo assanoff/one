@@ -194,7 +194,7 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 	if err := p.endLines(pl); err != nil {
 		return err
 	}
-	check := !o.NoCheck
+	check, failed := !o.NoCheck, p.Unchecked()
 	if pl.Empty() {
 		if pl.fact {
 			p.Say("Загружать нечего: в %s то же, что в файлах проекта", p.Base.Name)
@@ -204,7 +204,7 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 		} else {
 			p.Say("Изменений после прошлой загрузки нет")
 		}
-		check = check && p.Unchecked()
+		check = check && failed
 	} else {
 		load := p.deployXML
 		if pl.Merge != "" {
@@ -230,6 +230,7 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 		return err
 	}
 	if c != nil {
+		c.failed = failed
 		if err := p.report(ctx, c); err != nil {
 			return err
 		}

@@ -8,9 +8,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -614,18 +616,76 @@ func TestSamePath(t *testing.T) {
 		{at("a", "no"), at("b", "no"), false},
 		{at("a", "no"), at("a", "other"), false},
 		{`\\nosuchserver.invalid\x`, at("a"), false},
+		{`\\nosuchserver.invalid\x\a`, `\\NoSuchServer.invalid\X\a`, true},
+		{`\\?\` + at("a"), at("a"), true},
+		{`\\?\` + at("a"), at("b"), false},
+		{`\\?\` + at("no"), at("a"), false},
 	} {
+		start := time.Now()
 		if got := samePath(tc.a, tc.b); got != tc.want {
 			t.Errorf("samePath(%s, %s) = %v", tc.a, tc.b, got)
 		}
+		if took := time.Since(start); took > 2*shareWait {
+			t.Errorf("samePath(%s, %s) has waited %s for a server that is away", tc.a, tc.b, took)
+		}
+	}
+	// This machine by its network name, if it lets in.
+	if shared := `\\localhost\` + strings.Replace(at("a"), ":", "$", 1); exists(shared) && !samePath(shared, at("a")) {
+		t.Errorf("%s is not its folder", shared)
 	}
 	link := at("link")
-	if err := os.Symlink(at("a"), link); err != nil {
-		t.Logf("no links here: %v", err)
-		return
+	if err := os.Symlink(at("a"), link); err != nil { // Windows wants a right for it, not for a junction
+		if err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, at("a")).Run(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if !samePath(link, at("a")) || !samePath(filepath.Join(link, "no"), at("a", "no")) || samePath(link, at("b")) {
 		t.Error("a link is not its folder")
+	}
+}
+
+// TestDescribedElsewhere: a base the project takes by its .env, or by its name, has the
+// role the settings give it under another: prod is not dev by that.
+func TestDescribedElsewhere(t *testing.T) {
+	c := home(t, "shop", "crm", "erp")
+	makeBase(t, c.Home, "live")
+	makeBase(t, c.Home, "erp")
+	live := filepath.Join(c.Home, "live")
+	c.Bases = map[string]*BaseSpec{
+		"shop-prod": {File: live, Role: RoleProd},
+		"crm-prod":  {Server: "1c.example.com", Ref: "crm", Role: RoleProd},
+		"erp-prod":  {File: filepath.Join(c.Home, "erp"), Role: RoleProd},
+		"plain":     {File: filepath.Join(c.Home, "plain")},
+	}
+	env := func(project, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(c.Conf, project, ".env"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		project, env string
+		kind         Kind
+		role         Role
+	}{
+		{"shop", "ONE_IB_PATH=" + strings.ToUpper(live), KindDev, RoleProd},
+		{"shop", "ONE_IB_PATH=" + filepath.Join(c.Home, "plain"), KindDev, RoleDev}, // no role there
+		{"shop", "ONE_IB_PATH=" + filepath.Join(c.Home, "other"), KindDev, RoleDev},
+		{"crm", "ONE_IB_SERVER=1C.example.com:1541\nONE_IB_NAME=CRM", KindDev, RoleProd},
+		{"crm", "ONE_IB_SERVER=1c.example.com\nONE_IB_NAME=crm_dev", KindDev, RoleDev},
+		{"erp", "", KindData, RoleProd}, // by the conventions it is a copy with data
+		{"erp", "", KindDev, RoleDev},
+	} {
+		env(tc.project, tc.env)
+		byDir, errDir := c.Resolve("", filepath.Join(c.Conf, tc.project), tc.kind)
+		p := c.Project(tc.project)
+		byName, errName := c.Resolve(p.BaseName(tc.kind), ".", tc.kind)
+		for _, b := range []*Base{byDir, byName} {
+			if err := errors.Join(errDir, errName); err != nil || b.Name != p.BaseName(tc.kind) || b.Role != tc.role ||
+				(b.Writable(false) == nil) != (tc.role != RoleProd) {
+				t.Errorf("%s, %q = %+v, %v, want the role %s", tc.project, tc.env, b, err, tc.role)
+			}
+		}
 	}
 }
 

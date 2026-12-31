@@ -421,14 +421,7 @@ func (c *Config) Folder(dir string) (*Base, error) {
 // there, with its role and account, or that of a project by the conventions.
 // An account b has already stays.
 func (c *Config) placed(b *Base) (*Base, error) {
-	var spec *BaseSpec
-	name := ""
-	for _, n := range slices.Sorted(maps.Keys(c.Bases)) {
-		// Described twice, a prod base is one.
-		if s := c.Bases[n]; s != nil && b.At(s.File, s.Server, s.Ref) && (spec == nil || s.Role == RoleProd) {
-			spec, name = s, n
-		}
-	}
+	name, spec := c.describedAt(b)
 	var found *Base
 	var err error
 	switch {
@@ -450,6 +443,18 @@ func (c *Config) placed(b *Base) (*Base, error) {
 		found.User, found.Password = b.User, b.Password
 	}
 	return found, nil
+}
+
+// describedAt is what the settings say of the base in the place of b, whatever
+// its name there; nil when nothing.
+func (c *Config) describedAt(b *Base) (name string, spec *BaseSpec) {
+	for _, n := range slices.Sorted(maps.Keys(c.Bases)) {
+		// Described twice, a prod base is one.
+		if s := c.Bases[n]; s != nil && b.At(s.File, s.Server, s.Ref) && (spec == nil || s.Role == RoleProd) {
+			name, spec = n, s
+		}
+	}
+	return name, spec
 }
 
 // At reports whether b is in the folder file or is ref on the server.
@@ -530,6 +535,10 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов): "+
 			"назовите другую базу, опишите %s в bases%s или задайте home: ONE_HOME или home в %s%s",
 			name, name, env, c.where(), old)}
+	}
+	// Another name in the settings may be of this very base: its role is told there.
+	if _, spec := c.describedAt(b); spec != nil && spec.Role != "" {
+		b.Role, b.Stated = spec.Role, true
 	}
 	b.CheckModes = p.CheckModes
 	if !p.envBase() { // a person who names a base in .env means it, another's or not

@@ -24,7 +24,7 @@ import (
 // takes for other words.
 const (
 	mainOf  = "1Cv8.1CD"
-	dbOf    = "1Cv8.db"
+	dbOf    = "1Cv8.1CL"
 	spelled = "<StandardAttributes>как было</StandardAttributes>\n"
 )
 

@@ -85,16 +85,25 @@ func allowProdFlag(c *cobra.Command, p *bool) {
 
 // startOp starts an operation on the agent, which goes on with it whatever
 // becomes of the command. While another one is under way on the base it waits,
-// for --timeout at most, and tries again.
-func (a *app) startOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
+// for --timeout at most, and tries again; a plan does not wait. again are the
+// checks of the base made before the wait, to be made once more: the base may be
+// another after it.
+func (a *app) startOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest,
+	again ...func() error,
+) (*agent.Op, error) {
 	req.Base, req.Preview, req.Verbose = b.Name, a.preview, a.verbose
 	ctx, cancel := context.WithTimeout(c.Context(), a.cfg.Timeout)
 	defer cancel()
 	for {
 		op, err := cl.Start(c.Context(), req)
-		if busy, ok := errors.AsType[*agent.BusyError](err); ok {
+		if busy, ok := errors.AsType[*agent.BusyError](err); ok && !a.preview {
 			if err := a.waitTurn(ctx, c, b, cl, busy); err != nil {
 				return nil, err
+			}
+			for _, check := range again {
+				if err := check(); err != nil {
+					return nil, err
+				}
 			}
 			continue
 		}
@@ -147,9 +156,11 @@ func (e *lostError) Unwrap() error { return e.err }
 // agentOp runs an operation on the agent: its log goes to stderr as it
 // grows, Ctrl-C cancels it there. One that does not end done is an error;
 // the operation comes with it, as it was last seen. When the command loses
-// sight of it, the error is a lostError.
-func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
-	op, err := a.startOp(c, b, cl, req)
+// sight of it, the error is a lostError. again is of startOp.
+func (a *app) agentOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest,
+	again ...func() error,
+) (*agent.Op, error) {
+	op, err := a.startOp(c, b, cl, req, again...)
 	if err != nil {
 		return nil, err
 	}

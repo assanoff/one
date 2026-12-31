@@ -93,15 +93,25 @@ func (a *app) runAsking(c *cobra.Command, ask asker, check, run cobra.Positional
 			return err
 		}
 		asked = true
-		if _, word := c.Annotations[byWord]; word || !lack.base {
+		if !lack.base {
 			argv, a.line = append(argv, answer), append(a.callArgs(), answer)
 			continue
 		}
-		if err := c.Flags().Set("base", answer); err != nil {
+		a.line = a.withBase(c, answer)
+		if _, word := c.Annotations[byWord]; word {
+			argv = append(argv, answer)
+		} else if err := c.Flags().Set("base", answer); err != nil {
 			return err
 		}
-		a.line = withFlag(a.callArgs(), "-b", answer)
 	}
+}
+
+// withBase is the call with the base named as c takes it, by a word or by -b.
+func (a *app) withBase(c *cobra.Command, base string) []string {
+	if _, word := c.Annotations[byWord]; word {
+		return append(a.callArgs(), base)
+	}
+	return withFlag(a.callArgs(), "-b", base)
 }
 
 // callArgs are the words of the call, with what a person has answered.

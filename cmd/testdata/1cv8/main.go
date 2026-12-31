@@ -30,7 +30,7 @@ func main() {
 // The main configuration of a base and the one of its database.
 const (
 	mainOf = "1Cv8.1CD"
-	dbOf   = "1Cv8.db"
+	dbOf   = "1Cv8.1CL"
 )
 
 // emptyConf is the configuration of a base just made.
@@ -59,7 +59,11 @@ func designer(args []string) error {
 				return err
 			}
 		}
-		return errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(filepath.Join(dir, mainOf), cf, 0o644),
+		var broken error
+		if string(cf) == "сбой" { // it breaks off halfway
+			broken = errors.New("fake 1cv8: the file is broken")
+		}
+		return errors.Join(broken, os.MkdirAll(dir, 0o755), os.WriteFile(filepath.Join(dir, mainOf), cf, 0o644),
 			os.WriteFile(filepath.Join(dir, dbOf), cf, 0o644))
 	}
 	of := func(name string) string { return filepath.Join(arg("/F"), name) }

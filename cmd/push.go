@@ -109,11 +109,14 @@ func newPushCmd(a *app) *cobra.Command {
 			if !ofHead {
 				foreign = cf
 			}
-			before, err := a.beforePush(c, cp, b, cl, foreign, merge, overwrite)
-			if err != nil {
-				if a.json && before != nil {
-					return errors.Join(printJSON(c, map[string]any{"before": before}), err)
+			var before *prod.Report
+			check := func() (err error) {
+				if before, err = a.beforePush(c, cp, b, cl, foreign, merge, overwrite); err != nil && a.json && before != nil {
+					err = errors.Join(printJSON(c, map[string]any{"before": before}), err)
 				}
+				return err
+			}
+			if err := check(); err != nil {
 				return err
 			}
 			remote := fmt.Sprintf("%s-push-%s-%s.cf", b.Name, time.Now().Format("20060102-150405"), tag)
@@ -134,14 +137,13 @@ func newPushCmd(a *app) *cobra.Command {
 				return err
 			}
 			if a.background(c, detach) {
-				check := fmt.Sprintf("с git результат не сверяется; основную конфигурацию с этим .cf сравнит one diff %s %s",
-					b.Name, cf)
+				later := "с git результат не сверяется; основную конфигурацию с этим .cf сравнит " + callLine([]string{"diff", b.Name, cf})
 				if b.Name == cp.Prod {
-					check += "; после F7 с git сверит one diff"
+					later += "; после F7 с git сверит one diff"
 				}
-				return a.detachWith(c, b, cl, req, remote, drop, check)
+				return a.detachWith(c, b, cl, req, remote, drop, later, check)
 			}
-			done, err := a.agentOp(c, b, cl, req)
+			done, err := a.agentOp(c, b, cl, req, check)
 			drop(err)
 			if err != nil || a.preview {
 				return err
@@ -563,7 +565,7 @@ func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB, d
 	}
 	req := agent.OpRequest{Op: "cfg.load", Args: map[string]any{"file": remote}}
 	if a.background(c, detach) {
-		return a.detachWith(c, b, cl, req, remote, drop)
+		return a.detachWith(c, b, cl, req, remote, drop, "")
 	}
 	_, err = a.agentOp(c, b, cl, req)
 	drop(err)

@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/trace"
 )
 
 // Exit codes. Scripts and the agent tell "called wrong" from "failed" and
@@ -83,7 +84,7 @@ func Report(c *cobra.Command, err error, argv []string) int {
 		err = noCommand(c, err, argv)
 	}
 	code := exitCode(err)
-	msg := err.Error()
+	msg := trace.Hide(err.Error())
 	if code == ExitInterrupt { // with what is left as it was, if the error tells
 		msg = canceled.ReplaceAllLiteralString(msg, "прервано")
 	}

@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"cmp"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -102,7 +101,7 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 работает. .cf для рабочей базы выпускает one release: из коммита и со сверкой.
 
 У базы через агента выгружает агент (право read), one скачивает файл и на агенте удаляет.`,
-		Example: `  one cfg dump                             файл в текущем каталоге
+		Example: `  one cfg dump                             из проекта в каталог выпусков
   one cfg dump -b shop -o C:\Temp\shop.cf
   one cfg dump -b shop-prod -d             в фоне; скачать: one job get <номер>`,
 		Args: args(0, 0),
@@ -117,7 +116,7 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 			if detach {
 				return a.dumpBehind(c, b, db)
 			}
-			file, err := dumpFile(out, b, ".cf")
+			file, err := a.dumpFile(out, b, ".cf")
 			if err != nil {
 				return err
 			}
@@ -133,16 +132,34 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 		},
 	}
 	a.baseFlag(c, &base, anyConfig, notProjects)
-	outputFlag(c, &out, "файл: .cf, по умолчанию <база>-<дата>-<время>.cf в текущем каталоге")
+	outputFlag(c, &out, "файл: .cf, по умолчанию в текущем каталоге, а из проекта в каталоге выпусков")
 	c.Flags().BoolVar(&db, "db", false, "конфигурация базы данных, а не основная")
 	detachFlag(c, &detach)
 	return c
 }
 
-// dumpFile is where a dump of the base goes: out, or a file of the current
-// folder with the base, the time and ext in its name.
-func dumpFile(out string, b *config.Base, ext string) (string, error) {
-	return filepath.Abs(cmp.Or(out, b.Name+"-"+time.Now().Format("20060102-150405")+ext))
+// dumpFile is where a dump of the base goes: out, or a file in dumpDir with the
+// base, the time and ext in its name.
+func (a *app) dumpFile(out string, b *config.Base, ext string) (string, error) {
+	if out != "" {
+		return filepath.Abs(out)
+	}
+	dir, err := a.dumpDir()
+	return filepath.Join(dir, b.Name+"-"+time.Now().Format("20060102-150405")+ext), err
+}
+
+// dumpDir is the folder of a file that no -o places: that of the releases in a
+// project, where git would take it for a file of the configuration, else the
+// current one.
+func (a *app) dumpDir() (string, error) {
+	cp, err := a.cfg.FindProject(".")
+	if err != nil {
+		return "", err
+	}
+	if cp == nil {
+		return filepath.Abs(".")
+	}
+	return a.cfg.Need("artifacts", "-o <файл>")
 }
 
 // getLater refuses -o with -d: there is no file to write yet.

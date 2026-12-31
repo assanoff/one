@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -366,8 +367,10 @@ func (a *app) prodOf(c *cobra.Command, cp *config.Project, carry bool) (*prod.Re
 	if err != nil {
 		return nil, err
 	}
-	if carry && j.P.Base.NotOwn != nil {
-		return nil, j.P.Base.NotOwn
+	if carry { // before the files are changed
+		if err := cmp.Or(j.P.Base.NotOwn, j.P.Base.Writable(false)); err != nil {
+			return nil, err
+		}
 	}
 	j.AnyOrder = true
 	unlock, err := j.P.Lock()

@@ -94,16 +94,17 @@ type startedJob struct {
 // detach starts an operation on the agent and leaves it there: its number is
 // all that goes to stdout.
 func (a *app) detach(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) error {
-	return a.detachWith(c, b, cl, req, "", nil)
+	return a.detachWith(c, b, cl, req, "", nil, "")
 }
 
 // detachWith is detach of an operation on the file remote just uploaded, ""
 // for none: the file stays there, for nobody waits to delete it, unless the
-// operation does not start. notes are what the command would have done after.
+// operation does not start. note is what the command would have done after, ""
+// for nothing; again is of startOp.
 func (a *app) detachWith(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest,
-	remote string, drop func(error), notes ...string,
+	remote string, drop func(error), note string, again ...func() error,
 ) error {
-	op, err := a.startOp(c, b, cl, req)
+	op, err := a.startOp(c, b, cl, req, again...)
 	if err != nil {
 		if remote != "" {
 			drop(err)
@@ -113,8 +114,8 @@ func (a *app) detachWith(c *cobra.Command, b *config.Base, cl *agent.Client, req
 	if remote != "" {
 		say(a, c, "переданный файл остается на агенте: %s; удаляется по сроку limits.keep-files или на странице Файлы", remote)
 	}
-	for _, n := range notes {
-		say(a, c, "%s", n)
+	if note != "" {
+		say(a, c, "%s", note)
 	}
 	say(a, c, "журнал: one job log %s -f; дождаться: one job wait %s", op.ID, op.ID)
 	if req.Op == "base.dump" || req.Op == "cfg.dump" {
@@ -720,6 +721,12 @@ func newJobGetCmd(a *app) *cobra.Command {
 			case len(j.Files) == 0:
 				return config.NotFound("у операции %s (%s %s, %s) файлов нет", j.ID, j.what(), j.Base, j.State)
 			}
+			if out == "" {
+				if out, err = a.dumpDir(); err != nil {
+					return err
+				}
+				out += string(filepath.Separator)
+			}
 			paths, err := jobPaths(c, out, j.Files)
 			if err != nil {
 				return err
@@ -744,17 +751,17 @@ func newJobGetCmd(a *app) *cobra.Command {
 		},
 	}
 	a.jobAgentFlag(c, &agentName)
-	outputFlag(c, &out, "файл|каталог: по умолчанию текущий каталог, имена как на агенте")
+	outputFlag(c, &out, "файл|каталог: по умолчанию текущий каталог, а из проекта каталог выпусков")
 	c.Flags().BoolVar(&rm, "rm", false, "удалить файлы на агенте, когда они скачаны")
 	c.ValidArgsFunction = operands(a.completeJob(&agentName, withFiles))
 	return c
 }
 
 // jobPaths are where the files of an operation go: out names the file, or the
-// folder when it is one or there are many; "" is the current folder.
+// folder when it is one or there are many.
 func jobPaths(c *cobra.Command, out string, files []string) ([]string, error) {
 	st, err := os.Stat(out)
-	isDir := out == "" || err == nil && st.IsDir() || os.IsPathSeparator(out[len(out)-1])
+	isDir := err == nil && st.IsDir() || os.IsPathSeparator(out[len(out)-1])
 	switch {
 	case !isDir && len(files) == 1:
 		path, err := filepath.Abs(out)

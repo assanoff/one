@@ -158,7 +158,7 @@ func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts, detach bool)
 		}
 	}
 	if behind {
-		return a.detachWith(c, b, cl, req, remote, drop)
+		return a.detachWith(c, b, cl, req, remote, drop, "")
 	}
 	done, err := a.agentOp(c, b, cl, req)
 	drop(err)

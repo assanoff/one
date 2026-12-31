@@ -85,6 +85,7 @@ type Result struct {
 	Lines   []string // the log without the noise
 	Hidden  int      // lines of noise dropped
 	LogFile string
+	Cut     bool // the run was stopped, by Ctrl+C or Timeout: the log may lack its end
 }
 
 // Designer runs 1cv8 DESIGNER against the base with the given batch
@@ -233,7 +234,7 @@ func (r *Runner) run(ctx context.Context, conn Conn, step string, head, opts []s
 	start := time.Now()
 	runErr := run(ctx, r.Exe, args)
 	trace.Call(ctx, start, runErr, "1cv8", "шаг", step, "лог", log)
-	res := &Result{LogFile: log}
+	res := &Result{LogFile: log, Cut: ctx.Err() != nil}
 	if data, err := os.ReadFile(log); err == nil {
 		res.Log = DecodeLog(data)
 		res.Lines, res.Hidden = filter(res.Log)

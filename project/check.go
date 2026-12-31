@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -100,9 +101,10 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 // moduleCheck is a check that has run.
 type moduleCheck struct {
 	CheckOptions
-	errs []checkError // all of them, those known before too
-	log  string       // the file of its log
-	file string       // the baseline
+	errs   []checkError // all of them, those known before too
+	log    string       // the file of its log
+	file   string       // the baseline
+	failed bool         // the last check, before this one or the load it follows, had not passed
 }
 
 // runCheck has the Designer check the modules; nil with -n.
@@ -134,7 +136,7 @@ func (p *Project) runCheck(ctx context.Context, o CheckOptions) (*moduleCheck, e
 	if res != nil {
 		errs, other = parseCheck(res.Lines)
 	}
-	if runErr != nil && len(errs) == 0 {
+	if runErr != nil && (len(errs) == 0 || res.Cut) {
 		if res != nil {
 			p.Runner.PrintLog(res)
 		}
@@ -150,7 +152,7 @@ func (p *Project) runCheck(ctx context.Context, o CheckOptions) (*moduleCheck, e
 	if p.Runner.Verbose {
 		p.Runner.PrintLog(res)
 	}
-	return &moduleCheck{CheckOptions: o, errs: errs, log: res.LogFile, file: file}, nil
+	return &moduleCheck{CheckOptions: o, errs: errs, log: res.LogFile, file: file, failed: p.Unchecked()}, nil
 }
 
 // report says how the check went and keeps its errors for the next one; new
@@ -175,8 +177,10 @@ func (p *Project) report(ctx context.Context, c *moduleCheck) error {
 	if err := writeBaseline(c.file, old); err != nil {
 		return err
 	}
-	if len(c.Modes) == 0 { // a deploy checks again until this passes
-		if err := p.setLeft(stepCheck, len(fresh) > 0); err != nil {
+	// A deploy checks again until a check passes. One of a kind that has no known
+	// errors yet cannot tell the old ones from those the last check failed by.
+	if unsure := known == nil && !c.Baseline && len(old) > 0 && c.failed; len(c.Modes) == 0 {
+		if err := p.setLeft(stepCheck, len(fresh) > 0 || unsure); err != nil {
 			return err
 		}
 	}
@@ -186,18 +190,16 @@ func (p *Project) report(ctx context.Context, c *moduleCheck) error {
 		return nil
 	}
 	if known == nil && len(old) > 0 {
-		p.Say("Старые ошибки (%d), их объекты как в коммите; потом one о них только напомнит:", len(old))
-		p.printErrors(old, c.log)
+		title := fmt.Sprintf("Старые ошибки (%d), их объекты как в коммите; потом one о них только напомнит:", len(old))
+		p.printErrors(p.Out, title, old, c.log)
 	}
 	switch {
 	case len(fresh) > 0 && len(old) > 0:
-		p.Say("Новые ошибки:")
-		p.printErrors(fresh, c.log)
+		p.printErrors(p.Runner.Out, "Новые ошибки:", fresh, c.log)
 		return fmt.Errorf("проверка модулей %s: новых ошибок %d, они выше; старых %d\n%s",
 			p.Base.Name, len(fresh), len(old), c.accept())
 	case len(fresh) > 0:
-		p.Say("Ошибки:")
-		p.printErrors(fresh, c.log)
+		p.printErrors(p.Runner.Out, "Ошибки:", fresh, c.log)
 		return fmt.Errorf("проверка модулей %s: ошибок %d, они выше\n%s", p.Base.Name, len(fresh), c.accept())
 	case len(old) > 0:
 		p.Say("Проверка модулей: новых ошибок нет, старых %d", len(old))
@@ -259,16 +261,23 @@ func (p *Project) firstErrors(ctx context.Context, errs []checkError) (fresh, ol
 // maxErrors are how many errors of a check are printed: the log has them all.
 const maxErrors = 10
 
-func (p *Project) printErrors(errs []checkError, log string) {
+// printErrors writes the errors to w: those the check fails by to the output of
+// the runner, which has them with -q too.
+func (p *Project) printErrors(w io.Writer, title string, errs []checkError, log string) {
+	if w == nil {
+		return
+	}
+	lines := []string{platform.Step(false) + title}
 	for _, e := range errs[:min(len(errs), maxErrors)] {
-		p.Line("%s", e.head)
+		lines = append(lines, "    "+e.head)
 		if e.code != "" {
-			p.Line("    %s", e.code)
+			lines = append(lines, "        "+e.code)
 		}
 	}
 	if n := len(errs) - maxErrors; n > 0 {
-		p.Line("... и еще %d, все в логе %s", n, p.Short(log))
+		lines = append(lines, fmt.Sprintf("    ... и еще %d, все в логе %s", n, p.Short(log)))
 	}
+	_, _ = fmt.Fprintln(w, strings.Join(lines, "\n"))
 }
 
 // checkError is one error of the module check: its line with the module

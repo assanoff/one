@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/spf13/fileflow"
 
@@ -74,7 +74,11 @@ func Create(ctx context.Context, r *platform.Runner, dir, from string) error {
 		}
 	}
 	if _, err := r.CreateInfobase(ctx, dir, from); err != nil {
-		return fmt.Errorf("база %s не создана: %w", dir, err)
+		err = fmt.Errorf("база %s не создана: %w", dir, err)
+		if IsBase(dir) { // there was none before: this is a part of the new one, for one base rm
+			err = errors.Join(err, mark(dir))
+		}
+		return err
 	}
 	if r.Preview {
 		return nil
@@ -102,9 +106,22 @@ func Copy(from, to string) error {
 	return mark(to)
 }
 
-// Remove deletes the base in dir: the files the platform and one keep there
-// (1Cv8*, 1CHelpIndex, madeFile) and the folder, if nothing else is left in
-// it. It returns the names it left. An open base is refused.
+// Foreign are the names in the folder of a base that are not of the base: a .dt
+// or a .cf beside it, somebody's notes. They stay when it is removed.
+func Foreign(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	var names []string
+	for _, e := range entries {
+		if !ofBase(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	return names, err
+}
+
+// Remove deletes the base in dir: the files the platform and one keep there and
+// the folder, if nothing else is left in it (Foreign). It returns the names it
+// left. An open base is refused.
 func Remove(dir string) (left []string, err error) {
 	if !IsBase(dir) {
 		return nil, config.NotFound("нет файловой базы %s", dir)
@@ -116,13 +133,13 @@ func Remove(dir string) (left []string, err error) {
 	if busy {
 		return nil, inUseError(dir)
 	}
+	left, errLeft := Foreign(dir)
 	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err := errors.Join(errLeft, err); err != nil {
 		return nil, err
 	}
 	for _, e := range slices.Backward(entries) { // madeFile goes last: what is left by an error can be removed again
 		if !ofBase(e.Name()) {
-			left = append(left, e.Name())
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
@@ -135,10 +152,13 @@ func Remove(dir string) (left []string, err error) {
 	return left, nil
 }
 
-// ofBase reports whether a name in a base folder is the platform's (1Cv8.1CD,
-// 1Cv8Log, 1Cv8FTxt, 1Cv8JobScheduler, 1CHelpIndex and the like) or one's own.
+// platformFile is what the platform makes in the folder of a base, and nothing
+// else that begins alike: people keep 1Cv8.dt there.
+var platformFile = regexp.MustCompile(`(?i)^(1Cv8(tmp|snc)?\.(1CD|1CL|cdn|cgr|lck)|1Cv8.*\.cfl|1Cv8(Log|FTxt|JobScheduler)|1CHelpIndex)$`)
+
+// ofBase reports whether a name in the folder of a base is of the base.
 func ofBase(name string) bool {
-	return name == madeFile || strings.HasPrefix(strings.ToLower(name), "1c")
+	return name == madeFile || platformFile.MatchString(name)
 }
 
 // Dump writes the base conn reaches into a .dt file.

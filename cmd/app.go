@@ -152,7 +152,7 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 	if b.Agent != nil {
 		if baseName == "" && c.Flags().Lookup("detach") != nil { // it does work through an agent
 			return nil, config.Refused("база %s доступна через агента %s, такую базу нужно назвать: %s",
-				b.Name, b.Agent.Name, a.callWith("-b", b.Name))
+				b.Name, b.Agent.Name, callLine(a.withBase(c, b.Name)))
 		}
 		return nil, config.Refused("база %s доступна через агента %s, а %s работает только с базами этой машины, "+
 			"их покажет one ls", b.Name, b.Agent.Name, c.CommandPath())

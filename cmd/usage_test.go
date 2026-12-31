@@ -21,6 +21,56 @@ import (
 
 // TestWrongCall: a wrong call is answered in Russian, with the right call
 // and the help of the command itself.
+// TestSecretsHidden: what a person has typed as a secret no error repeats, nor
+// the ready call in one.
+func TestSecretsHidden(t *testing.T) {
+	fakeAgent(t)
+	for _, args := range [][]string{
+		{"query", "ВЫБРАТЬ 1", "-b", `Srvr="1c.example.com";Usr=a;Pwd="S3cr3t"`},
+		{"exec", "x.bsl", "-b", `File=C:\no\base;Usr=a;Pwd=S3cr3t`},
+		{"base", "rm", `File=C:\no\base;Usr=a;Pwd=S3cr3t;`},
+		{"status", `Usr=a;Pwd=S3cr3t`},
+		{"base", "lock", "shop-prod", "--code", "S3cr3t"},
+		{"base", "lock", "shop-prod", "--code=S3cr3t 7", "--jobs"},
+		{"base", "lock", "shop-prod", "shop-test", "--code", "S3cr3t"},
+	} {
+		for _, flag := range []string{"-q", "--json"} {
+			code, out, stderr := run(t, append(args, flag)...)
+			if code == ExitOK || stderr == "" || strings.Contains(out+stderr, "S3cr3t") {
+				t.Errorf("one %q %s = %d\n%s%s", args, flag, code, out, stderr)
+			}
+		}
+	}
+}
+
+// TestReadyCalls: the call an error gives is one that works as it is pasted.
+func TestReadyCalls(t *testing.T) {
+	h := emptyHome(t)
+	settings(t, h, `agents:
+  loc: {url: "https://127.0.0.1:1", fingerprint: "AA:BB", key: "env:LOC_KEY"}
+bases:
+  shop-one: {agent: loc, role: dev}
+`)
+	t.Chdir(filepath.Join(h, "conf", "shop"))
+	if err := putFiles(h, map[string]string{"my files/a b.cf": "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	cf := filepath.Join(h, "my files", "a b.cf")
+	for _, tc := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"diff", "--pending"}, "one diff --pending shop-one\n"},
+		{[]string{"cfg", "dump", "--db"}, "one cfg dump --db -b shop-one\n"},
+		{[]string{"diff", cf}, "one diff '" + cf + "' <вторая>"},
+		{[]string{"diff", "--pending", cf}, "one diff '" + cf + "' <вторая>"},
+	} {
+		if code, _, stderr := run(t, tc.args...); code == ExitOK || !strings.Contains(stderr, tc.says) {
+			t.Errorf("one %q = %d, want %q in\n%s", tc.args, code, tc.says, stderr)
+		}
+	}
+}
+
 func TestWrongCall(t *testing.T) {
 	emptyHome(t)
 	for _, tc := range []struct{ call, want string }{

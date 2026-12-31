@@ -16,10 +16,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/assanoff/one/agent"
+	"github.com/assanoff/one/git"
 )
 
 // hold keeps the platform busy in a base of the stand until the func it
@@ -444,7 +446,6 @@ func TestBusyBase(t *testing.T) {
 		{"waited for", []string{"cfg", "dump", "-o", file, "-b", "shop-test"}, `^\Q` + file + `\E\n$`},
 		{"JSON", []string{"cfg", "dump", "-o", file, "-b", "shop-test", "--json"}, `^{\n  "cf": `},
 		{"in the background", []string{"cfg", "dump", "-b", "shop-test", "-d"}, opNumber.String()},
-		{"plan", []string{"cfg", "rollback", "-b", "shop-test", "-n"}, `^$`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			free := s.hold(t, "shop-test")
@@ -468,11 +469,110 @@ func TestBusyBase(t *testing.T) {
 	if code != ExitRefused || out != "" || !strings.Contains(errOut, "уже идет операция "+id) || !strings.Contains(errOut, "ждали 300ms (--timeout)") {
 		t.Errorf("--timeout = %d %q\n%s", code, out, errOut)
 	}
+	for _, args := range [][]string{{"cfg", "rollback", "-b", "shop-test", "-n"}, {"cfg", "dump", "-b", "shop-test", "-d", "-n"}} {
+		if code, out, errOut := run(t, args...); code != ExitRefused || out != "" || !strings.Contains(errOut, "уже идет операция "+id) ||
+			strings.Contains(errOut, "жду") {
+			t.Errorf("a plan of a base that is busy: %q = %d %q\n%s", args, code, out, errOut)
+		}
+	}
 	if code, errOut := stopped(t, "cfg", "dump", "-o", file, "-b", "shop-test"); code != ExitInterrupt || !strings.Contains(errOut, id) {
 		t.Errorf("Ctrl-C = %d\n%s", code, errOut)
 	}
 	if _, out, _ := run(t, "job", "status", id, "--json"); !strings.Contains(out, `"state": "running"`) {
 		t.Errorf("the wait has stopped the other operation:\n%s", out)
+	}
+}
+
+// TestDumpPlace: a dump no -o places does not go into the files of a project:
+// git would take it for a part of the configuration, and one release would
+// refuse. Outside of a project it is in the current folder.
+func TestDumpPlace(t *testing.T) {
+	s := newStand(t)
+	s.commit(t, conf(catalog("1")))
+	s.set(t, "shop-test", conf(catalog("1")))
+	id := detached(t, "base", "dump", "shop-test")
+	run(t, "job", "wait", id)
+	elsewhere := t.TempDir()
+	for dir, want := range map[string]string{s.shop(): filepath.Join(s.home, "art"), elsewhere: elsewhere} {
+		t.Chdir(dir)
+		for _, args := range [][]string{{"cfg", "dump", "-b", "shop-test"}, {"base", "dump", "shop-test"}, {"job", "get", id}} {
+			code, out, errOut := run(t, args...)
+			if file := strings.TrimSpace(out); code != ExitOK || filepath.Dir(file) != want {
+				t.Errorf("one %q in %s = %d %q, want it in %s\n%s", args, dir, code, file, want, errOut)
+			}
+		}
+	}
+	if dirty, err := git.Open(s.shop()).Status(t.Context()); err != nil || len(dirty) > 0 {
+		t.Errorf("git status: %q, %v", dirty, err)
+	}
+	code, out, errOut := run(t, "-C", s.shop(), "cfg", "dump", "-b", "shop-test", "-o", "here.cf")
+	if code != ExitOK || strings.TrimSpace(out) != filepath.Join(s.shop(), "here.cf") {
+		t.Errorf("-o = %d %q\n%s", code, out, errOut)
+	}
+}
+
+// TestPushDetachedCall: the call that compares what was left delivering is one to
+// paste, whatever the path.
+func TestPushDetachedCall(t *testing.T) {
+	s := newStand(t)
+	s.commit(t, conf(catalog("1")))
+	s.set(t, "shop-test", conf(catalog("1")))
+	cf := filepath.Join(s.home, "my file.cf")
+	if err := os.Rename(s.release(t), cf); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "push", "shop-test", "-d", "--cf", cf)
+	if code != ExitOK || !strings.Contains(errOut, "one diff shop-test '"+cf+"'") {
+		t.Errorf("push -d = %d\n%s", code, errOut)
+	}
+	run(t, "job", "wait", strings.TrimSpace(out))
+}
+
+// TestPushAfterWait: a push that waited for another operation compares the base
+// with git once more: the edit that has come meanwhile is not lost.
+func TestPushAfterWait(t *testing.T) {
+	for _, tc := range []struct {
+		name, goods string // of the base after the wait
+		args        []string
+		code        int
+	}{
+		{"nothing new", "1", nil, ExitOK},
+		{"an edit", "чужое", nil, ExitRefused},
+		{"an edit, in the background", "чужое", []string{"-d"}, ExitRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStand(t)
+			s.commit(t, conf(catalog("1")))
+			s.set(t, "shop-test", conf(catalog("1")))
+			s.commit(t, conf(catalog("2")))
+			next := s.srv.Config.Handler
+			var once sync.Once
+			s.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut { // the comparison is done, the delivery is not begun
+					once.Do(func() {
+						free := s.hold(t, "shop-test")
+						detached(t, "base", "dump", "shop-test")
+						s.set(t, "shop-test", conf(catalog(tc.goods)))
+						time.AfterFunc(500*time.Millisecond, free)
+					})
+				}
+				next.ServeHTTP(w, r)
+			})
+			code, out, errOut := run(t, append([]string{"push", "shop-test"}, tc.args...)...)
+			want := catalog("2")
+			if tc.code != ExitOK {
+				want = catalog(tc.goods)
+			}
+			if code != tc.code || s.main(t, "shop-test") != want || !strings.Contains(errOut, "жду ее конца") ||
+				strings.Count(errOut, "сверка базы shop-test с git") != 2 {
+				t.Errorf("push = %d, main %q\n%s%s", code, s.main(t, "shop-test"), out, errOut)
+			}
+			for _, f := range s.left(t) {
+				if strings.Contains(f, "-push-") && !strings.Contains(f, "before") && !strings.Contains(f, "after") {
+					t.Errorf("the upload is left: %s", f)
+				}
+			}
+		})
 	}
 }
 

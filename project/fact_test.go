@@ -431,6 +431,104 @@ func TestDeployChecksAgain(t *testing.T) {
 	}
 }
 
+// TestCheckOfAnotherKind: a kind of check with no known errors of its own takes
+// the committed ones for old, but does not undo the failure of another kind.
+func TestCheckOfAnotherKind(t *testing.T) {
+	p, log, _ := checkBench(t)
+	broken := moduleError("ОбщийМодуль.Отчеты.Модуль", 1, "Переменная не определена (Итог)", "<<?>>Итог = 1;")
+	ctx, extended := t.Context(), CheckOptions{Extended: true}
+	*log = broken
+	if err := p.CheckModules(ctx, CheckOptions{}); err == nil || !p.Unchecked() {
+		t.Fatalf("an error: %v, unchecked %v", err, p.Unchecked())
+	}
+	commit(t, p)
+	put(t, p.snapDir("files"), dumpInfoName, "v1", time.Now())
+	if err := p.deploy(ctx, &Plan{fact: true}, DeployOptions{Extended: true}); err != nil || !p.Unchecked() {
+		t.Errorf("load --extended: %v, unchecked %v", err, p.Unchecked())
+	}
+	if err := os.RemoveAll(p.oneDir("check")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckModules(ctx, extended); err != nil || !p.Unchecked() {
+		t.Errorf("cfg check --extended: %v, unchecked %v", err, p.Unchecked())
+	}
+	*log = ""
+	if err := p.CheckModules(ctx, CheckOptions{}); err != nil || p.Unchecked() {
+		t.Errorf("no errors: %v, unchecked %v", err, p.Unchecked())
+	}
+
+	// The errors a first load brings with the commit fail nothing.
+	*log = broken
+	if err := os.RemoveAll(p.oneDir("check")); err != nil {
+		t.Fatal(err)
+	}
+	said := p.Runner.Exec
+	p.Runner.Exec = func(ctx context.Context, exe string, args []string) error {
+		if !slices.Contains(args, "/CheckModules") {
+			return nil
+		}
+		return said(ctx, exe, args)
+	}
+	pl := &Plan{Objects: []string{"CommonModules/Отчеты"}, Files: []string{"CommonModules/Отчеты.xml"}, fact: true}
+	if err := p.deploy(ctx, pl, DeployOptions{}); err != nil || p.Unchecked() {
+		t.Errorf("the first load: %v, unchecked %v", err, p.Unchecked())
+	}
+}
+
+// TestCheckStopped: a check that was stopped has a log cut short: it is an
+// error, and neither the known errors nor the mark change by it.
+func TestCheckStopped(t *testing.T) {
+	broken := moduleError("ОбщийМодуль.Отчеты.Модуль", 1, "Переменная не определена (Итог)", "<<?>>Итог = 1;")
+	for _, failed := range []bool{false, true} {
+		for _, timeout := range []time.Duration{0, 50 * time.Millisecond} { // 0 is Ctrl+C
+			p, log, _ := checkBench(t)
+			commit(t, p)
+			if failed {
+				put(t, p.Root, "CommonModules/Отчеты/Ext/Module.bsl", "x", time.Now())
+			}
+			*log = broken + strings.ReplaceAll(broken, "Итог", "Всего")
+			_ = p.CheckModules(t.Context(), CheckOptions{})
+			file := p.oneDir("check", "x-one-ThickClientOrdinaryApplication+Server+ExternalConnection.txt")
+			was, err := os.ReadFile(file)
+			if err != nil || p.Unchecked() != failed {
+				t.Fatalf("the check before: %v, unchecked %v", err, p.Unchecked())
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			said := p.Runner.Exec
+			p.Runner.Exec = func(ctx context.Context, exe string, args []string) error {
+				err := said(ctx, exe, args)
+				if timeout == 0 {
+					cancel()
+				}
+				<-ctx.Done()
+				return err
+			}
+			p.Runner.Timeout, *log = timeout, broken
+			err = p.CheckModules(ctx, CheckOptions{})
+			cancel()
+			now, _ := os.ReadFile(file)
+			if err == nil || !strings.Contains(err.Error(), "не выполнена") || string(now) != string(was) || p.Unchecked() != failed {
+				t.Errorf("--timeout %s, failed before %v: %v, unchecked %v, known\n%s\nwas\n%s", timeout, failed, err, p.Unchecked(), now, was)
+			}
+		}
+	}
+}
+
+// TestQuietErrors: the errors a check fails by are printed with -q too, for its
+// error points at them; the old ones are not.
+func TestQuietErrors(t *testing.T) {
+	p, log, out := checkBench(t)
+	commit(t, p)
+	p.Out, p.Runner.Quiet = nil, true
+	put(t, p.Root, "CommonModules/Отчеты/Ext/Module.bsl", "x", time.Now())
+	*log = moduleError("ОбщийМодуль.Отчеты.Модуль", 1, "Переменная не определена (Итог)", "<<?>>Новое = 1;") +
+		moduleError("ОбщийМодуль.ОтчетыПечать.Модуль", 1, "Переменная не определена (Итог)", "<<?>>Старое = 1;")
+	err := p.CheckModules(t.Context(), CheckOptions{})
+	if err == nil || !strings.Contains(err.Error(), "они выше") || !strings.Contains(out.String(), "Новое = 1") || strings.Contains(out.String(), "Старое") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 // TestCheckBaseline: the first check makes the baseline; a moved line is an
 // old error, another call a new one; a fixed error leaves the baseline.
 func TestCheckBaseline(t *testing.T) {

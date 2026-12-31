@@ -29,6 +29,9 @@ var shapes = []struct{ name, text, want string }{
 	{"/UC in quotes", `/F C:\b "/UCmy S3cr3t" /Out x.log`, `/F C:\b /UC*** /Out x.log`},
 	{"the header", "Authorization: Bearer S3cr3t\nAccept: */*", "Authorization: ***\nAccept: */*"},
 	{"a bearer", `curl -H "x: Bearer S3cr3t" y`, `Bearer ***" y`},
+	{"the code of a lock", `повторите: one base lock shop --code S3cr3t --jobs`, `one base lock shop --code *** --jobs`},
+	{"the code of a lock, quoted", `one base lock shop --code 'my S3cr3t' -n`, `shop --code *** -n`},
+	{"the code of a lock, by =", `one base lock --code=S3cr3t shop`, `one base lock --code=*** shop`},
 	{"an agent's key", `key one_k1_S3cr3t-_x is wrong`, `key *** is wrong`},
 }
 
@@ -40,7 +43,7 @@ func TestHide(t *testing.T) {
 	}
 	for _, plain := range []string{
 		`git log -1 --format=%h`, `ВЫБРАТЬ Товары.Код КАК Код`, `C:\Program Files\1cv8\bin\1cv8.exe`,
-		`https://1c.example.com:3230/v1/ops`, `/Out C:\logs\x.log /DumpCfg x.cf`,
+		`https://1c.example.com:3230/v1/ops`, `one base lock с --code`, "нужен --code\nвызов: one", `/Out C:\logs\x.log /DumpCfg x.cf`,
 	} {
 		if got := Hide(plain); got != plain {
 			t.Errorf("Hide(%s) = %s: nothing to hide there", plain, got)
@@ -49,8 +52,8 @@ func TestHide(t *testing.T) {
 }
 
 func TestHideArgs(t *testing.T) {
-	args := []string{"DESIGNER", "/N", "admin", "/P", `my "S3cr3t" word`, "/UCS3cr3t 7", "/Out", "x.log"}
-	want := []string{"DESIGNER", "/N", "admin", "/P", "***", "/UC***", "/Out", "x.log"}
+	args := []string{"DESIGNER", "/N", "admin", "/P", `my "S3cr3t" word`, "/UCS3cr3t 7", "/Out", "x.log", "--code", `a "S3cr3t`}
+	want := []string{"DESIGNER", "/N", "admin", "/P", "***", "/UC***", "/Out", "x.log", "--code", "***"}
 	if got := HideArgs(args); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("HideArgs = %q, want %q", got, want)
 	}

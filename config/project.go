@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Project is a configuration kept in git as a Designer XML dump, with its
@@ -256,23 +258,18 @@ func exists(p string) bool {
 }
 
 // samePath reports whether two paths are of one folder, through links and in
-// any case the disk takes. Of folders that are not there yet the ones they
-// are to be in are compared, and the names. A share (\\server\share) is not
-// asked about a folder outside of it: the server may be away, and every
-// command would wait for it.
+// any case the disk takes: a folder has other paths besides, by a drive letter
+// or by the network name of its machine. Of folders that are not there yet the
+// ones they are to be in are compared, and the names.
 func samePath(a, b string) bool {
 	a, errA := filepath.Abs(a)
 	b, errB := filepath.Abs(b)
 	if errA != nil || errB != nil {
 		return false
 	}
-	volA, volB := filepath.VolumeName(a), filepath.VolumeName(b)
-	if (len(volA) > 2 || len(volB) > 2) && !strings.EqualFold(volA, volB) {
-		return false
-	}
 	for a != b {
-		inA, errA := os.Stat(a)
-		inB, errB := os.Stat(b)
+		inA, errA := stat(a)
+		inB, errB := stat(b)
 		if errA == nil || errB == nil {
 			return errA == nil && errB == nil && os.SameFile(inA, inB)
 		}
@@ -283,4 +280,38 @@ func samePath(a, b string) bool {
 		a, b = upA, upB
 	}
 	return true
+}
+
+// shareWait is how long a server is given to answer of a folder on it.
+const shareWait = 2 * time.Second
+
+// away are the shares whose server has not answered.
+var away sync.Map
+
+// stat is os.Stat that does not wait for a server that is away, which would
+// take minutes: a folder there is as one that is not there.
+func stat(path string) (os.FileInfo, error) {
+	share := strings.ToLower(filepath.VolumeName(path))
+	if !strings.HasPrefix(share, `\\`) {
+		return os.Stat(path)
+	}
+	if _, ok := away.Load(share); ok {
+		return nil, fs.ErrNotExist
+	}
+	type answer struct {
+		info os.FileInfo
+		err  error
+	}
+	said := make(chan answer, 1)
+	go func() {
+		info, err := os.Stat(path)
+		said <- answer{info, err}
+	}()
+	select {
+	case a := <-said:
+		return a.info, a.err
+	case <-time.After(shareWait):
+		away.Store(share, true)
+		return nil, fs.ErrNotExist
+	}
 }

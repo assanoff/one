@@ -84,7 +84,7 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 			if from != "" { // it may take long
 				say(a, c, "Создание базы %s из %s", b.Name, filepath.Base(from))
 			}
-			if err := ib.Create(c.Context(), r, b.File, from); err != nil {
+			if err := createBase(c, r, b, from); err != nil {
 				return err
 			}
 			if err := a.forget(b.File); err != nil {
@@ -100,6 +100,17 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 	c.ValidArgsFunction = operands(a.completeBase(absent))
 	c.Flags().StringVar(&from, "from", "", "файл: .cf или .dt, из которого создать")
 	return c
+}
+
+// createBase is ib.Create; when half a base is left, the error has the command
+// that removes it.
+func createBase(c *cobra.Command, r *platform.Runner, b *config.Base, from string) error {
+	was := ib.IsBase(b.File)
+	err := ib.Create(c.Context(), r, b.File, from)
+	if err != nil && !was && ib.IsBase(b.File) {
+		return fmt.Errorf("%w\nосталась недоделанная база, убрать ее: %s", err, callLine([]string{"base", "rm", b.File}))
+	}
+	return err
 }
 
 // forget has the projects whose base is at file forget that it has their
@@ -198,15 +209,15 @@ func newBaseRmCmd(a *app) *cobra.Command {
 			}
 			if a.preview {
 				say(a, c, "Удаление базы %s (%s)", b.Name, a.short(b.File))
-				return nil
+				left, err := ib.Foreign(b.File)
+				a.sayForeign(c, b, left)
+				return err
 			}
 			left, err := ib.Remove(b.File)
 			if err != nil {
 				return err
 			}
-			if len(left) > 0 {
-				say(a, c, "Каталог %s остался, в нем не только файлы платформы: %s", a.short(b.File), strings.Join(left, ", "))
-			}
+			a.sayForeign(c, b, left)
 			say(a, c, "База %s удалена", b.Name)
 			return nil
 		},
@@ -214,6 +225,13 @@ func newBaseRmCmd(a *app) *cobra.Command {
 	c.ValidArgsFunction = operands(a.completeBase(removable))
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "удалить без вопроса")
 	return c
+}
+
+// sayForeign names what one base rm leaves in the folder of the base.
+func (a *app) sayForeign(c *cobra.Command, b *config.Base, left []string) {
+	if len(left) > 0 {
+		say(a, c, "Каталог %s остается, в нем не только файлы базы: %s", a.short(b.File), strings.Join(left, ", "))
+	}
 }
 
 func newBaseDumpCmd(a *app) *cobra.Command {
@@ -258,7 +276,7 @@ prod-act).
 				}
 				return a.dumpKept(c, b)
 			}
-			file, err := dumpFile(out, b, ".dt")
+			file, err := a.dumpFile(out, b, ".dt")
 			if err != nil {
 				return err
 			}
@@ -269,7 +287,7 @@ prod-act).
 		},
 	}
 	a.baseWord(c, &base, dumpable)
-	outputFlag(c, &out, "файл: .dt, по умолчанию <база>-<дата>-<время>.dt в текущем каталоге")
+	outputFlag(c, &out, "файл: .dt, по умолчанию в текущем каталоге, а из проекта в каталоге выпусков")
 	c.Flags().BoolVar(&keep, "keep", false, "через агента: оставить .dt на сервере, не скачивать")
 	detachFlag(c, &detach)
 	exclusive(c, "output", "keep")
@@ -313,7 +331,7 @@ func newBaseRestoreCmd(a *app) *cobra.Command {
 			}
 			if !ib.IsBase(b.File) {
 				say(a, c, "Создание базы %s из %s", b.Name, filepath.Base(file))
-				err = ib.Create(c.Context(), r, b.File, file)
+				err = createBase(c, r, b, file)
 			} else {
 				if err := a.confirm(c, yes, "Заменить базу %s (%s) содержимым %s?", b.Name, b.File, file); err != nil {
 					return err
