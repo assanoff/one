@@ -62,7 +62,7 @@ bases:
 }
 
 // TestClusterProd: what throws people out of a base or keeps them out names
-// the base, and takes --allow-prod on prod, with -n too; the list of
+// the base, and takes --allow-prod on prod, but not for a plan; the list of
 // sessions only reads.
 func TestClusterProd(t *testing.T) {
 	ops := fakeAgent(t)
@@ -79,7 +79,7 @@ func TestClusterProd(t *testing.T) {
 			{"", ExitUsage, nil, "не названа база: нужен -b <база>\nвызов: one " + strings.TrimSuffix(cmd, " --yes") + " -b <база>"},
 			{"--allow-prod", ExitUsage, nil, "не названа база"},
 			{"-b shop-prod", ExitRefused, nil, "база shop-prod рабочая (role: prod): "},
-			{"-b shop-prod -n", ExitRefused, nil, "только с --allow-prod"},
+			{"-b shop-prod -n", ExitOK, []string{op + " shop-prod"}, "==> план: агент loc: " + op + " shop-prod"},
 			{"-b shop-prod --allow-prod", ExitOK, []string{op + " shop-prod"}, ""},
 			{"-b shop-prod --allow-prod -n", ExitOK, []string{op + " shop-prod"}, ""},
 			{"-b shop-test", ExitOK, []string{op + " shop-test"}, ""},

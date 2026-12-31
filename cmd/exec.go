@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,6 +14,7 @@ import (
 	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
+	"github.com/assanoff/one/project"
 )
 
 func newExecCmd(a *app) *cobra.Command {
@@ -80,8 +82,7 @@ func newExecCmd(a *app) *cobra.Command {
 				return err
 			}
 			if a.preview {
-				say(a, c, "выполнить код (%d строк, параметров: %d) в %s, откат: %s\n"+
-					"    (--preview: не запускалось)",
+				say(a, c, "выполнить код (%d строк, параметров: %d) в %s, откат: %s",
 					strings.Count(strings.TrimRight(code, "\r\n"), "\n")+1, len(ps), b.Name, yesNo(rollback))
 				return nil
 			}
@@ -93,7 +94,7 @@ func newExecCmd(a *app) *cobra.Command {
 			if perr := a.printExec(c, out); err == nil {
 				err = perr
 			}
-			return err
+			return a.behind(b, err)
 		},
 	}
 	a.baseFlag(c, &base, notProd)
@@ -144,8 +145,7 @@ true, false, null, ссылка или дата {"type": "...", "id": "..."}, с
 				return a.agentExec(c, b, cl, req, detach)
 			}
 			if a.preview {
-				say(a, c, "вызвать %s(%s) в %s\n    (--preview: не запускалось)",
-					operands[0], strings.Join(operands[1:], ", "), b.Name)
+				say(a, c, "вызвать %s(%s) в %s", operands[0], strings.Join(operands[1:], ", "), b.Name)
 				return nil
 			}
 			var out *data.ExecResult
@@ -156,7 +156,7 @@ true, false, null, ссылка или дата {"type": "...", "id": "..."}, с
 			if perr := a.printExec(c, out); err == nil {
 				err = perr
 			}
-			return err
+			return a.behind(b, err)
 		},
 	}
 	a.baseFlag(c, &base, notProd)
@@ -193,6 +193,24 @@ func (a *app) codeBase(c *cobra.Command, name string, detach bool) (*config.Base
 	}
 	a.standsIn(c, b)
 	return b, cl, nil
+}
+
+// unseen are the errors of code that names what the database does not have: a
+// module, a function, an attribute, a table.
+var unseen = regexp.MustCompile(`не определена \(|(?:Метод объекта|Поле объекта) не обнаружен|(?:Поле|Таблица) не найден|` +
+	`нет во внешнем соединении|нет такой экспортной`)
+
+// behind adds to an error of code what one knows of the project's base: its
+// configuration is loaded and the database still works by the one before.
+func (a *app) behind(b *config.Base, err error) error {
+	if err == nil || !unseen.MatchString(err.Error()) {
+		return err
+	}
+	cp, _ := a.cfg.FindProject(".") // without one nothing is known
+	if cp == nil || b.Name != cp.Dev || !(&project.Project{Root: cp.Dir, Base: b}).DBBehind() {
+		return err
+	}
+	return fmt.Errorf("%w\nправка загружена в %s, но база данных работает по прежней конфигурации: one deploy --update-db", err, b.Name)
 }
 
 // agentExec runs data.exec or data.call on the agent and prints what the

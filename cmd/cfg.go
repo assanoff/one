@@ -69,8 +69,7 @@ ConfigDumpInfo.xml); --full выгружает все заново, сначал
 
 func newCfgCheckCmd(a *app) *cobra.Command {
 	var base string
-	var modes []string
-	var extended, baseline bool
+	var o project.CheckOptions
 	c := &cobra.Command{
 		Use:   "check",
 		Short: "Проверка модулей основной конфигурации",
@@ -78,7 +77,11 @@ func newCfgCheckCmd(a *app) *cobra.Command {
 без загрузки файлов. Режимы: --modes, иначе ONE_CHECK_MODES из .env проекта или
 check-modes из настроек, иначе по Configuration.xml: для обычного приложения
 толстый клиент, сервер и внешнее соединение, для управляемого тонкий клиент
-вместо толстого.`,
+вместо толстого.
+
+Код 1 дают только новые ошибки, известные лежат в .one\check. Первая проверка
+базы показывает все: ошибки объектов, измененных после коммита, новые, остальные
+записываются как известные. Без коммита новые все.`,
 		Example: `  one cfg check
   one cfg check --extended
   one cfg check --modes Server,ThinClient`,
@@ -88,16 +91,13 @@ check-modes из настроек, иначе по Configuration.xml: для о�
 			if err != nil {
 				return err
 			}
-			if len(modes) > 0 {
-				p.CheckModes = modes
-			}
-			return p.CheckModules(c.Context(), project.CheckOptions{Extended: extended, Baseline: baseline})
+			return p.CheckModules(c.Context(), o)
 		},
 	}
 	a.baseFlag(c, &base, there)
-	c.Flags().StringSliceVar(&modes, "modes", nil, "режимы проверки через запятую (ThinClient, Server, ...)")
-	c.Flags().BoolVar(&extended, "extended", false, "расширенная проверка (-ExtendedModulesCheck)")
-	c.Flags().BoolVar(&baseline, "baseline", false, "записать ошибки этой проверки в базовый список как известные")
+	c.Flags().StringSliceVar(&o.Modes, "modes", nil, "режимы проверки через запятую (ThinClient, Server, ...)")
+	c.Flags().BoolVar(&o.Extended, "extended", false, "расширенная проверка (-ExtendedModulesCheck)")
+	c.Flags().BoolVar(&o.Baseline, "baseline", false, "записать ошибки этой проверки в базовый список как известные")
 	return c
 }
 

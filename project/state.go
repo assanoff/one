@@ -8,8 +8,11 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/spf13/fileflow"
 )
 
 // state is what one remembers of the last time the files and the base
@@ -27,6 +30,16 @@ func (s state) stamp() string {
 
 func (s state) files() string  { return filepath.Join(s.dir, "files.txt") }
 func (s state) target() string { return filepath.Join(s.dir, "target.txt") }
+
+// left are the steps a load has left to do, a line each with its base:
+// "check File=C:\1C\bases\shop-one".
+func (s state) left() string { return filepath.Join(s.dir, "left.txt") }
+
+// The steps after a load.
+const (
+	stepCheck    = "check"     // of the modules, to pass
+	stepUpdateDB = "update-db" // of the database
+)
 
 // Target is the key that ties the state to a base: File=<folder> or
 // Srvr=<server>;Ref=<name>.
@@ -111,8 +124,63 @@ func (p *Project) SaveState() error {
 	return os.Chtimes(s.stamp(), now, now)
 }
 
+// DBBehind reports whether one has loaded a configuration into the base and
+// not updated its database since. An update made past one it does not know of.
+func (p *Project) DBBehind() bool { return p.isLeft(stepUpdateDB) }
+
+// Unchecked reports whether the modules of the base have not passed a check
+// since a deploy loaded them, or failed the last one.
+func (p *Project) Unchecked() bool { return p.isLeft(stepCheck) }
+
+func (p *Project) isLeft(step string) bool {
+	lines, _ := p.stepsLeft()
+	return slices.ContainsFunc(lines, p.lineOf(step))
+}
+
+// lineOf picks the line of the step in the file left.
+func (p *Project) lineOf(step string) func(string) bool {
+	return func(l string) bool {
+		return strings.EqualFold(l, step+" "+p.Target())
+	}
+}
+
+// stepsLeft are the lines of the file left, none when there is no file.
+func (p *Project) stepsLeft() ([]string, error) {
+	if p.Root == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(p.state().left())
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	return strings.FieldsFunc(string(data), func(r rune) bool {
+		return r == '\n' || r == '\r'
+	}), nil
+}
+
+// setLeft keeps whether the step is left to do in the base.
+func (p *Project) setLeft(step string, left bool) error {
+	if p.Preview || p.Root == "" || p.isLeft(step) == left {
+		return nil
+	}
+	lines, err := p.stepsLeft()
+	if err != nil {
+		return err
+	}
+	if left {
+		lines = append(lines, step+" "+p.Target())
+	} else {
+		lines = slices.DeleteFunc(lines, p.lineOf(step))
+	}
+	if err := os.MkdirAll(p.state().dir, 0o755); err != nil {
+		return err
+	}
+	return fileflow.ReplaceBytes(p.state().left(), []byte(strings.Join(lines, "\n")), 0o644)
+}
+
 // ForgetState drops the state: the base no longer matches the files (a .cf
-// was loaded into it), so the next deploy loads everything.
+// was loaded into it), so the next deploy loads everything. A check that has
+// not passed is still to pass.
 func (p *Project) ForgetState() error {
 	if p.Preview {
 		return nil
@@ -122,5 +190,5 @@ func (p *Project) ForgetState() error {
 			return err
 		}
 	}
-	return nil
+	return p.setLeft(stepUpdateDB, false)
 }

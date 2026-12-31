@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -292,11 +293,30 @@ func (c *Client) LockState(ctx context.Context, base string) (*cluster.Infobase,
 	return &out, c.call(ctx, http.MethodGet, "/v1/cluster/lock?base="+url.QueryEscape(base), nil, &out)
 }
 
-// Start starts an operation. An agent older than -v refuses the field it
-// does not know: the error says so.
+// BusyError is the refusal of an operation while another one, ID, is under way
+// on the base.
+type BusyError struct {
+	ID  string
+	err error
+}
+
+func (e *BusyError) Error() string { return e.err.Error() }
+func (e *BusyError) Unwrap() error { return e.err }
+
+// underWay finds the number of that operation in the refusal (ops.add): the
+// text is where the agents already installed have it too.
+var underWay = regexp.MustCompile(`уже идет операция (op_\w+)`)
+
+// Start starts an operation; a BusyError says that another one is in the way.
+// An agent older than -v refuses the field it does not know: the error says so.
 func (c *Client) Start(ctx context.Context, req OpRequest) (*Op, error) {
 	var out Op
 	err := c.call(ctx, http.MethodPost, "/v1/ops", req, &out)
+	if errors.Is(err, config.ErrRefused) {
+		if m := underWay.FindStringSubmatch(err.Error()); m != nil {
+			return nil, &BusyError{m[1], err}
+		}
+	}
 	if req.Verbose && err != nil && strings.Contains(err.Error(), `unknown field "verbose"`) {
 		return nil, config.Refused("агент %s еще не умеет -v, one на сервере старше, чем здесь: "+
 			"обновите его там или повторите без -v", c.name)

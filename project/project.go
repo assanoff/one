@@ -79,7 +79,7 @@ func (p *Project) Lock() (unlock func(), err error) {
 // Say reports a step of the work.
 func (p *Project) Say(format string, args ...any) {
 	if p.Out != nil {
-		_, _ = fmt.Fprintf(p.Out, "==> "+format+"\n", args...)
+		_, _ = fmt.Fprintf(p.Out, platform.Step(p.Preview)+format+"\n", args...)
 	}
 }
 

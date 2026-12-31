@@ -16,27 +16,17 @@ import (
 	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/ib"
+	"github.com/assanoff/one/platform"
 	"github.com/assanoff/one/project"
 )
 
-// fileBase is the file base a name stands for, whether or not it exists
-// yet: a folder (a path), or a base of the configuration or of a project's
-// conventions. A server base or a .cf is refused: one makes and removes
-// only file bases.
+// fileBase is the file base a name stands for, whether or not it exists yet:
+// a folder, or any other name a base has (config.Resolve). A server base or a
+// .cf is refused: one makes and removes only file bases.
 func (a *app) fileBase(name string, kind config.Kind) (*config.Base, error) {
-	if strings.ContainsAny(name, `\/`) || filepath.IsAbs(name) {
-		abs, err := filepath.Abs(name)
-		if err != nil {
-			return nil, err
-		}
-		// A folder of a base the configuration describes is that base,
-		// with its role and user.
-		for n, spec := range a.cfg.Bases {
-			if spec.File != "" && strings.EqualFold(filepath.Clean(spec.File), abs) {
-				return a.resolve(n, kind)
-			}
-		}
-		return &config.Base{Name: filepath.Base(abs), File: abs, Source: "каталог"}, nil
+	if config.IsFolder(name) {
+		b, err := a.cfg.Folder(name)
+		return a.took(b), err
 	}
 	b, err := a.resolve(name, kind)
 	if err != nil {
@@ -158,7 +148,6 @@ func newBaseCopyCmd(a *app) *cobra.Command {
 			}
 			say(a, c, "Копия базы из %s в %s", from.File, to.File)
 			if a.preview {
-				say(a, c, "    (--preview: не копировалось)")
 				return nil
 			}
 			start := time.Now()
@@ -180,12 +169,15 @@ func newBaseRmCmd(a *app) *cobra.Command {
 	var yes bool
 	c := &cobra.Command{
 		Use:   "rm <имя|каталог>",
-		Short: "Удаление файловой базы (только роли dev и scratch)",
+		Short: "Удаление файловой базы (роль dev, scratch или создана one)",
 		Long: `Удаляет файловую базу: файлы платформы в ее каталоге (1Cv8.1CD, журнал, индексы)
-и сам каталог, если в нем больше ничего нет. Удаляются только базы с ролью dev
-(X-one) или scratch, копии данных и рабочие базы не удаляются. Открытая база не
-удаляется. Без терминала нужен --yes.`,
-		Example: `  one base rm shop-copy --yes
+и сам каталог, если в нем больше ничего нет. Удаляются базы с ролью dev (X-one)
+и scratch, а также те, что создал сам one: base create, base copy, base restore.
+Роль в настройках главнее: база, описанная там как data, test или prod, не
+удаляется, кто бы ее ни создал. Открытая база не удаляется. Без терминала нужен
+--yes.`,
+		Example: `  one base rm C:\Temp\shop-copy
+  one base rm shop-copy --yes
   one base rm shop-one -n`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -193,20 +185,19 @@ func newBaseRmCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if b.Role != config.RoleDev && b.Role != config.RoleScratch {
+			if !removable(b) {
 				role := string(b.Role)
 				if role == "" {
 					role = "не указана"
 				}
-				return config.Refused("у базы %s роль %s: one удаляет только базы с ролью dev или scratch "+
-					"(для копии в Temp опишите ее в %s с role: scratch)", b.Name, role, a.cfg.File)
+				return config.Refused("у базы %s роль %s: one удаляет базы с ролью dev или scratch, а без роли в настройках "+
+					"те, что создал сам (для другой опишите ее в %s с role: scratch)", b.Name, role, a.cfg.File)
 			}
 			if err := a.confirm(c, yes, "Удалить базу %s (%s)?", b.Name, b.File); err != nil {
 				return err
 			}
 			say(a, c, "Удаление базы %s", b.File)
 			if a.preview {
-				say(a, c, "    (--preview: не удалялось)")
 				return nil
 			}
 			left, err := ib.Remove(b.File)
@@ -459,9 +450,9 @@ func (a *app) dumpKept(c *cobra.Command, b *config.Base) error {
 	return err
 }
 
-// say reports a step on standard error, unless -q.
+// say reports a step on standard error, unless -q; with -n it is of a plan.
 func say(a *app, c *cobra.Command, format string, args ...any) {
-	_, _ = fmt.Fprintf(a.progress(c), "==> "+format+"\n", args...)
+	_, _ = fmt.Fprintf(a.progress(c), platform.Step(a.preview)+format+"\n", args...)
 }
 
 // printPath prints what a command made: the path, or {key: path} with

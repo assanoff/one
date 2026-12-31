@@ -39,6 +39,7 @@ func TestNextStep(t *testing.T) {
 		{"no base, though loaded once", projectStatus{Head: head, Dev: devStatus{Base: "shop-one", create: `D:\my bases\shop`, Missing: true, Synced: true}}, `one base create 'D:\my bases\shop'`},
 		{"the base of another project", projectStatus{Head: head, Dirty: file, Dev: devStatus{Owner: `C:\1C\shop`}}, ""},
 		{"files not loaded", projectStatus{Head: head, Dirty: file, Dev: devStatus{Objects: file}, Prod: same}, "one deploy"},
+		{"not checked", projectStatus{Head: head, Dirty: file, Dev: devStatus{Base: "shop-one", Synced: true, Unchecked: true}, Prod: same}, "one deploy"},
 		{"not committed", projectStatus{Head: head, Dirty: file, Dev: synced}, "git commit"},
 		{"the first commit", projectStatus{Dirty: file, Dev: synced}, "git commit"},
 		{"no git", projectStatus{Dev: synced}, ""},
@@ -111,6 +112,17 @@ func TestStatusNewBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	next("")
+	left := filepath.Join(shop, ".one", "state", "left.txt")
+	if err := os.WriteFile(left, []byte("check File="+base+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := run(t, "status"); !strings.Contains(out, "shop-one = рабочее дерево, но проверка модулей не пройдена") {
+		t.Errorf("a check that has not passed:\n%s", out)
+	}
+	next("one deploy")
+	if err := os.Remove(left); err != nil {
+		t.Fatal(err)
+	}
 	a := &app{cfg: &config.Config{Home: h, Conf: filepath.Join(h, "conf")}}
 	if err := a.forget(filepath.Join(h, "another")); err != nil {
 		t.Fatal(err)

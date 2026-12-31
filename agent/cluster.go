@@ -365,12 +365,12 @@ func terminateOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) err
 	for _, id := range a.ids {
 		if !slices.ContainsFunc(ss, cluster.Pick([]string{id}, nil)) {
 			missing = append(missing, id)
-			_, _ = fmt.Fprintf(op.log, "сеанса %s в базе %s нет\n", id, op.Base)
+			say(op, "сеанса %s в базе %s нет", id, op.Base)
 		}
 	}
 	if op.Preview || len(todo) == 0 {
 		for _, x := range todo {
-			_, _ = fmt.Fprintf(op.log, "завершить: %s\n", sessionLine(x))
+			say(op, "завершить: %s", sessionLine(x))
 		}
 		res := &cluster.Terminated{Ended: []cluster.Session{}, Left: todo}
 		s.ops.set(op, func(o *Op) { o.Result = res })
@@ -378,7 +378,7 @@ func terminateOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) err
 			return config.NotFound("в базе %s нет сеансов %s", op.Base, strings.Join(missing, ", "))
 		}
 		if len(todo) == 0 {
-			_, _ = fmt.Fprintln(op.log, "завершать нечего")
+			say(op, "завершать нечего")
 		}
 		return nil
 	}
@@ -465,7 +465,7 @@ func lockOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error {
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(op.log, "запрет входа в %s: %s\n", b.Name, describeLock(l))
+	say(op, "запрет входа в %s: %s", b.Name, describeLock(l))
 	if op.Preview {
 		return nil
 	}
@@ -499,7 +499,7 @@ func unlockOp(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error 
 	if jobs {
 		what = "вход и регламентные задания"
 	}
-	_, _ = fmt.Fprintf(op.log, "разрешить в %s: %s\n", b.Name, what)
+	say(op, "разрешить в %s: %s", b.Name, what)
 	if op.Preview {
 		return nil
 	}

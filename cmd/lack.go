@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/assanoff/one/platform"
 	"github.com/assanoff/one/trace"
 )
 
@@ -75,7 +77,8 @@ func (a *app) runAsking(c *cobra.Command, ask asker, check, run cobra.Positional
 		}
 		if len(words) == 0 {
 			if asked {
-				say(a, c, "без вопросов: %s", callLine(line))
+				// Of the call, not of its plan.
+				_, _ = fmt.Fprintf(a.progress(c), platform.Step(false)+"без вопросов: %s\n", callLine(line))
 			}
 			return err
 		}

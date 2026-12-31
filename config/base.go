@@ -51,6 +51,7 @@ type Base struct {
 	User     string
 	Password Secret
 	Role     Role
+	Stated   bool   // the settings name the role; else it is of the conventions, or none
 	Platform string // "" = the default
 	Project  string // the project the base belongs to, "" if none
 
@@ -282,9 +283,10 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 		}
 		return b, nil
 	}
+	folder := IsFolder(name)
 	switch {
-	case strings.Contains(name, "="):
-		return parseConnection(name)
+	case !folder && strings.Contains(name, "="):
+		return c.parseConnection(name)
 	case strings.EqualFold(filepath.Ext(name), ".cf"):
 		abs, err := filepath.Abs(name)
 		if err != nil {
@@ -295,15 +297,11 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 	if spec, ok := c.Bases[strings.ToLower(name)]; ok {
 		return c.fromSpec(name, spec)
 	}
-	if src, dir, ok := strings.Cut(name, "@"); ok && src != "" && !strings.ContainsAny(src, `\/:`) {
+	if src, dir, ok := CutCopy(name); ok {
 		return c.copyOf(src, dir, kind)
 	}
-	if isFileBase(name) && (strings.ContainsAny(name, `\/`) || filepath.IsAbs(name)) {
-		abs, err := filepath.Abs(name)
-		if err != nil {
-			return nil, err
-		}
-		return &Base{Name: filepath.Base(abs), File: abs, Source: "каталог файловой базы"}, nil
+	if folder && isFileBase(name) {
+		return c.Folder(name)
 	}
 	if strings.ContainsAny(name, `\/:`) {
 		return nil, NotFound("нет базы %s", name)
@@ -376,6 +374,77 @@ func (c *Config) oldDev(b *Base) string {
 	return ""
 }
 
+// CutCopy parts base@folder; ok is false for another name.
+func CutCopy(name string) (src, dir string, ok bool) {
+	src, dir, ok = strings.Cut(name, "@")
+	return src, dir, ok && src != "" && !strings.ContainsAny(src, `\/:`)
+}
+
+// IsFolder reports whether name is a path, there or not, and not a connection
+// string or base@folder: those have their = or @ before the path.
+func IsFolder(name string) bool {
+	head := name
+	if i := strings.IndexAny(name, "=@"); i >= 0 {
+		head = name[:i]
+	}
+	return strings.ContainsAny(head, `\/`)
+}
+
+// Folder is the file base in the folder dir, there or not.
+func (c *Config) Folder(dir string) (*Base, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	return c.placed(&Base{Name: filepath.Base(abs), File: abs, Source: "каталог файловой базы"})
+}
+
+// placed is the base b, named by its place: the one the settings describe
+// there, with its role and account, or that of a project by the conventions.
+// An account b has already stays.
+func (c *Config) placed(b *Base) (*Base, error) {
+	var spec *BaseSpec
+	name := ""
+	for _, n := range slices.Sorted(maps.Keys(c.Bases)) {
+		// Described twice, a prod base is one.
+		if s := c.Bases[n]; s != nil && s.at(b) && (spec == nil || s.Role == RoleProd) {
+			spec, name = s, n
+		}
+	}
+	var found *Base
+	var err error
+	switch {
+	case spec != nil:
+		direct := *spec
+		direct.Agent = "" // its place was named, not its agent
+		if found, err = c.fromSpec(name, &direct); err != nil {
+			return nil, err
+		}
+	case b.File != "":
+		found, err = c.Resolve(filepath.Base(b.File), ".", KindDev)
+		if err != nil || found.File == "" || !samePath(found.File, b.File) { // only the name is alike
+			return b, nil
+		}
+	default:
+		return b, nil
+	}
+	if b.User != "" {
+		found.User, found.Password = b.User, b.Password
+	}
+	return found, nil
+}
+
+// at reports whether s describes the base in the place of b.
+func (s *BaseSpec) at(b *Base) bool {
+	if s.File != "" && b.File != "" {
+		return samePath(s.File, b.File)
+	}
+	host := func(server string) string { // with the port it has by default
+		return strings.TrimSuffix(strings.ToLower(server), ":1541")
+	}
+	return b.Server != "" && host(s.Server) == host(b.Server) && strings.EqualFold(s.Ref, b.Ref)
+}
+
 // copyOf is base@folder: the folder of a file base, as -b <folder> takes
 // it, with the user and the password of the base src. A copy of a base
 // keeps its users, and the folder alone has no account to open it with.
@@ -391,10 +460,10 @@ func (c *Config) copyOf(src, dir string, kind Kind) (*Base, error) {
 	if !isFileBase(abs) {
 		return nil, NotFound("%s: в %s нет файловой базы (1Cv8.1CD)", src+"@"+dir, abs)
 	}
-	return &Base{
+	return c.placed(&Base{
 		Name: filepath.Base(abs), File: abs, User: from.User, Password: from.Password,
 		Platform: from.Platform, Source: "каталог файловой базы, учетная запись " + from.Name,
-	}, nil
+	})
 }
 
 // BaseOf is the base of project p of that kind, there or not: as the
@@ -457,7 +526,7 @@ func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
 	}
 	b := &Base{
 		Name: name, File: s.File, Server: s.Server, Ref: s.Ref, User: s.User,
-		Password: SecretRef(s.Password), Role: s.Role, Platform: s.Platform,
+		Password: SecretRef(s.Password), Role: s.Role, Stated: s.Role != "", Platform: s.Platform,
 		Project: s.Project, CheckModes: s.CheckModes, Source: c.where(),
 	}
 	if s.File == "" && s.Server == "" && s.CF != "" {
@@ -499,7 +568,7 @@ func (c *Config) where() string {
 }
 
 // parseConnection reads a connection string: File="..."; or Srvr="...";Ref="...".
-func parseConnection(s string) (*Base, error) {
+func (c *Config) parseConnection(s string) (*Base, error) {
 	b := &Base{Name: s, Source: "строка соединения"}
 	for part := range strings.SplitSeq(s, ";") {
 		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
@@ -526,7 +595,7 @@ func parseConnection(s string) (*Base, error) {
 	default:
 		return nil, fmt.Errorf("строка соединения %q: нужен File= или Srvr= и Ref=", s)
 	}
-	return b, nil
+	return c.placed(b)
 }
 
 func isFileBase(dir string) bool {

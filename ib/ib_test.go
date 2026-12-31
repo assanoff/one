@@ -45,6 +45,9 @@ func TestCopy(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(to, "1Cv8Log")); err == nil {
 		t.Error("the event log was copied")
 	}
+	if Made(from) || !Made(to) {
+		t.Errorf("made by one: the original %v, the copy %v", Made(from), Made(to))
+	}
 	for _, tt := range []struct {
 		name     string
 		from, to string
@@ -70,13 +73,13 @@ func TestRemove(t *testing.T) {
 		t.Errorf("the folder is still there: %v", err)
 	}
 
-	dir = fakeBase(t, "заметки.txt")
+	dir = fakeBase(t, "заметки.txt", madeFile)
 	left, err := Remove(dir)
 	if err != nil || !slices.Equal(left, []string{"заметки.txt"}) {
 		t.Fatalf("Remove = %v, %v; want the notes left", left, err)
 	}
-	if IsBase(dir) {
-		t.Error("the base file is still there")
+	if IsBase(dir) || Made(dir) {
+		t.Error("the base file or the mark of one is still there")
 	}
 	if _, err := Remove(t.TempDir()); !errors.Is(err, config.ErrNotFound) {
 		t.Errorf("Remove of no base: %v, want not found", err)

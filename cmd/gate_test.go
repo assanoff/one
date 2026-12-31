@@ -47,6 +47,14 @@ func putFiles(dir string, files map[string]string) error {
 	return nil
 }
 
+// buildPlatform makes exe a platform of testdata/1cv8, one that runs.
+func buildPlatform(t *testing.T, exe string) {
+	t.Helper()
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./testdata/1cv8").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // stand is the project shop with an agent, a real one, over the fake
 // platform: shop-prod and shop-test are bases of it.
 type stand struct {
@@ -65,9 +73,7 @@ func newStand(t *testing.T) *stand {
 		}
 	}
 	exe := filepath.Join(h, "1cv8", "8.3.27.1", "bin", "1cv8.exe")
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./testdata/1cv8").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	buildPlatform(t, exe)
 	quoted := func(parts ...string) string {
 		return "'" + filepath.Join(append([]string{h}, parts...)...) + "'"
 	}

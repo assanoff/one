@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/assanoff/one/config"
 )
 
 func TestParseParams(t *testing.T) {
@@ -151,7 +154,7 @@ func TestRefusedBeforeStdin(t *testing.T) {
 // alone on standard error, and not for a base named.
 func TestStandsIn(t *testing.T) {
 	ops := fakeAgent(t)
-	const line = "==> база shop-one (копии с данными shop нет)\n"
+	const line = "база shop-one (копии с данными shop нет)\n"
 	code := filepath.Join(t.TempDir(), "code.bsl")
 	if err := os.WriteFile(code, []byte("Результат = 1;"), 0o644); err != nil {
 		t.Fatal(err)
@@ -212,5 +215,47 @@ func TestNoOldBase(t *testing.T) {
 	}
 	if code, _, stderr := run(t, "query", "-b", "shop", "ВЫБРАТЬ 1"); code != ExitNotFound || strings.Contains(stderr, "shop-one") {
 		t.Errorf("-b shop fell back: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestBehind: code that names what the database does not have is told that the
+// database is behind the configuration one has loaded, when one knows it.
+func TestBehind(t *testing.T) {
+	h := emptyHome(t)
+	shop, base := filepath.Join(h, "conf", "shop"), filepath.Join(h, "shop-one")
+	a := &app{cfg: &config.Config{Home: h, Conf: filepath.Join(h, "conf")}}
+	b := &config.Base{Name: "shop-one", File: base}
+	t.Chdir(shop)
+	const hint = "one deploy --update-db"
+	noFunction := errors.New("Процедура или функция с указанным именем не определена (Новая)")
+	if err := a.behind(b, noFunction); strings.Contains(err.Error(), hint) {
+		t.Errorf("nothing is loaded: %v", err)
+	}
+	if err := putFiles(shop, map[string]string{".one/state/left.txt": "update-db File=" + base}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{nil, false},
+		{noFunction, true},
+		{errors.New("Переменная не определена (НовыйМодуль)"), true},
+		{errors.New("Метод объекта не обнаружен (Новая)"), true},
+		{errors.New("Поле объекта не обнаружено (Цвет)"), true},
+		{errors.New("Поле не найдено \"Товары.Цвет\""), true},
+		{errors.New("Таблица не найдена \"Справочник.Цвета\""), true},
+		{config.NotFound("УчетТоваров.Новая: нет такой экспортной функции или процедуры"), true},
+		{config.NotFound("НовыйМодуль: нет во внешнем соединении, у общего модуля должен стоять флаг Внешнее соединение"), true},
+		{errors.New("Деление на 0"), false},
+		{config.NotFound("нет файловой базы"), false},
+	} {
+		err := a.behind(b, tc.err)
+		if !errors.Is(err, tc.err) || exitCode(err) != exitCode(tc.err) || err != nil && strings.Contains(err.Error(), hint) != tc.want {
+			t.Errorf("%v: %v, want the hint %v", tc.err, err, tc.want)
+		}
+	}
+	if err := a.behind(&config.Base{Name: "shop", File: filepath.Join(h, "shop")}, noFunction); strings.Contains(err.Error(), hint) {
+		t.Errorf("another base: %v", err)
 	}
 }

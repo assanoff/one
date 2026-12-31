@@ -61,7 +61,7 @@ var opNumber = regexp.MustCompile(`^op_[0-9A-V]+\n$`)
 // else goes to stdout.
 func detached(t *testing.T, args ...string) string {
 	t.Helper()
-	code, out, errOut := run(t, append(args, "-d")...)
+	code, out, errOut := run(t, append(args, "-d", "--timeout", "1m")...) // an operation in the way is waited for
 	if code != ExitOK || !opNumber.MatchString(out) {
 		t.Fatalf("%q -d = %d %q\n%s", args, code, out, errOut)
 	}
@@ -392,7 +392,7 @@ func TestJobCancel(t *testing.T) {
 	}
 	t.Setenv("LOC_KEY", admin)
 
-	if code, out, errOut := run(t, "job", "cancel", id, "-n"); code != ExitOK || out != "" || !strings.Contains(errOut, "не останавливалась") {
+	if code, out, errOut := run(t, "job", "cancel", id, "-n"); code != ExitOK || out != "" || !strings.Contains(errOut, "==> план: остановить ") {
 		t.Errorf("job cancel -n = %d %q\n%s", code, out, errOut)
 	}
 	if _, out, _ := run(t, "job", "status", id, "--json"); !strings.Contains(out, `"state": "running"`) {
@@ -407,6 +407,72 @@ func TestJobCancel(t *testing.T) {
 	}
 	if code, _, errOut = run(t, "job", "wait", id); code != ExitError || !strings.Contains(errOut, "прервана") {
 		t.Errorf("job wait of a cancelled one = %d\n%s", code, errOut)
+	}
+}
+
+// TestJobPlan: a plan did nothing, so it is not in the list; its number finds
+// it all the same.
+func TestJobPlan(t *testing.T) {
+	s := newStand(t)
+	s.set(t, "shop-prod", conf(catalog("1")))
+	code, _, errOut := run(t, "cfg", "rollback", "-b", "shop-prod", "-n")
+	m := regexp.MustCompile(`операция (op_\w+)`).FindStringSubmatch(errOut)
+	if code != ExitOK || m == nil {
+		t.Fatalf("the plan = %d\n%s", code, errOut)
+	}
+	for _, args := range [][]string{{"job", "list"}, {"job", "list", "--json"}} {
+		if code, out, errOut := run(t, args...); code != ExitOK || strings.Contains(out, m[1]) {
+			t.Errorf("%q = %d %q\n%s", args, code, out, errOut)
+		}
+	}
+	if code, out, errOut := run(t, "job", "log", m[1]); code != ExitOK || !strings.Contains(out, "==> план: ") {
+		t.Errorf("job log = %d %q\n%s", code, out, errOut)
+	}
+}
+
+// TestBusyBase: an operation refused for another one on the base waits for its
+// end and goes on; Ctrl-C and --timeout end the wait, not the other one.
+func TestBusyBase(t *testing.T) {
+	s := newStand(t)
+	s.set(t, "shop-test", conf(catalog("1")))
+	file := filepath.Join(s.home, "x.cf")
+	for _, tc := range []struct {
+		name string
+		args []string
+		out  string // of stdout, a pattern
+	}{
+		{"waited for", []string{"cfg", "dump", file, "-b", "shop-test"}, `^\Q` + file + `\E\n$`},
+		{"JSON", []string{"cfg", "dump", file, "-b", "shop-test", "--json"}, `^{\n  "cf": `},
+		{"in the background", []string{"cfg", "dump", "-b", "shop-test", "-d"}, opNumber.String()},
+		{"plan", []string{"cfg", "rollback", "-b", "shop-test", "-n"}, `^$`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			free := s.hold(t, "shop-test")
+			id := detached(t, "base", "dump", "-b", "shop-test")
+			time.AfterFunc(700*time.Millisecond, free)
+			code, out, errOut := run(t, tc.args...)
+			if code != ExitOK || !regexp.MustCompile(tc.out).MatchString(out) ||
+				strings.Count(errOut, "на базе shop-test идет base.dump, операция "+id+" (dev, уже ") != 1 ||
+				!strings.Contains(errOut, "Ctrl+C") {
+				t.Errorf("%q = %d %q\n%s", tc.args, code, out, errOut)
+			}
+			if opNumber.MatchString(out) {
+				run(t, "job", "wait", strings.TrimSpace(out)) // the next hold is not for it
+			}
+		})
+	}
+
+	s.hold(t, "shop-test")
+	id := detached(t, "base", "dump", "-b", "shop-test")
+	code, out, errOut := run(t, "cfg", "dump", file, "-b", "shop-test", "--timeout", "300ms")
+	if code != ExitRefused || out != "" || !strings.Contains(errOut, "уже идет операция "+id) || !strings.Contains(errOut, "ждали 300ms (--timeout)") {
+		t.Errorf("--timeout = %d %q\n%s", code, out, errOut)
+	}
+	if code, errOut := stopped(t, "cfg", "dump", file, "-b", "shop-test"); code != ExitInterrupt || !strings.Contains(errOut, id) {
+		t.Errorf("Ctrl-C = %d\n%s", code, errOut)
+	}
+	if _, out, _ := run(t, "job", "status", id, "--json"); !strings.Contains(out, `"state": "running"`) {
+		t.Errorf("the wait has stopped the other operation:\n%s", out)
 	}
 }
 

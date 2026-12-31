@@ -30,14 +30,15 @@ type projectStatus struct {
 }
 
 type devStatus struct {
-	Base    string   `json:"base"`
-	Owner   string   `json:"owner,omitempty"`   // the folder of another project of this name, whose base it is
-	Missing bool     `json:"missing,omitempty"` // no file base there
-	create  string   // what one base create makes it by: the name, or the folder when the name means another
-	Synced  bool     `json:"synced"`          // the base has the working tree
-	Full    string   `json:"full,omitempty"`  // why the next deploy loads everything
-	Merge   string   `json:"merge,omitempty"` // why it goes through a scratch base
-	Objects []string `json:"objects"`         // what the next deploy loads
+	Base      string   `json:"base"`
+	Owner     string   `json:"owner,omitempty"`   // the folder of another project of this name, whose base it is
+	Missing   bool     `json:"missing,omitempty"` // no file base there
+	create    string   // what one base create makes it by: the name, or the folder when the name means another
+	Synced    bool     `json:"synced"`              // the base has the working tree
+	Unchecked bool     `json:"unchecked,omitempty"` // its modules have not passed the check after the load
+	Full      string   `json:"full,omitempty"`      // why the next deploy loads everything
+	Merge     string   `json:"merge,omitempty"`     // why it goes through a scratch base
+	Objects   []string `json:"objects"`             // what the next deploy loads
 }
 
 type prodStatus struct {
@@ -118,7 +119,7 @@ func nextStep(s projectStatus) string {
 		return "" // the line of the base says what to do
 	case s.Dev.Missing:
 		return "one base create " + quoted(s.Dev.create)
-	case !s.Dev.Synced:
+	case !s.Dev.Synced, s.Dev.Unchecked:
 		return "one deploy"
 	case len(s.Dirty) > 0:
 		return "git commit"
@@ -177,7 +178,7 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 	if dev.NotOwn != nil {
 		owner = a.cfg.Owner(cp)
 	}
-	s.Dev = devStatus{Base: dev.Name, Owner: owner, Synced: pl.Empty(), Full: pl.Full, Merge: pl.Merge, Objects: pl.Objects}
+	s.Dev = devStatus{Base: dev.Name, Owner: owner, Synced: pl.Empty(), Unchecked: p.Unchecked(), Full: pl.Full, Merge: pl.Merge, Objects: pl.Objects}
 	if s.Dev.Objects == nil {
 		s.Dev.Objects = []string{}
 	}
@@ -223,6 +224,8 @@ func printStatus(w io.Writer, s projectStatus) {
 		_, _ = fmt.Fprintf(w, "    %s: база проекта %s, у этого своей нет (ONE_IB_PATH в .env)\n", s.Dev.Base, s.Dev.Owner)
 	case s.Dev.Missing:
 		_, _ = fmt.Fprintf(w, "    %s: базы нет\n", s.Dev.Base)
+	case s.Dev.Synced && s.Dev.Unchecked:
+		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево, но проверка модулей не пройдена, one deploy проверит снова\n", s.Dev.Base)
 	case s.Dev.Synced:
 		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; правку мимо one увидит one deploy)\n", s.Dev.Base)
 	case s.Dev.Full != "":

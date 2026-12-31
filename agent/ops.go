@@ -111,7 +111,7 @@ func (o *ops) add(op *Op) error {
 	}
 	for _, x := range o.list {
 		if x.Base == op.Base && x.under() {
-			return config.Refused("на базе %s уже идет операция %s (%s): дождитесь ее или отмените", x.Base, x.ID, x.Op)
+			return config.Refused("на базе %s уже идет операция %s (%s): дождитесь ее или отмените", x.Base, x.ID, x.Op) // underWay reads it
 		}
 	}
 	o.list = append(o.list, op)

@@ -181,17 +181,19 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 		pl.Merge = mergeAsked
 	}
 	if !o.Full && p.Preview {
-		p.Say("План по времени файлов: на деле one сначала выгрузит измененные объекты базы и сверит их с рабочим деревом")
+		p.Say("по времени файлов; на деле one сначала выгрузит измененные объекты базы и сверит их с рабочим деревом")
 	}
 	return pl, p.deploy(ctx, pl, o)
 }
 
 // deploy loads the plan, checks the modules and updates the database
-// configuration as o asks.
+// configuration as o asks. With nothing to load the modules are checked too
+// until they pass.
 func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 	if err := p.endLines(pl); err != nil {
 		return err
 	}
+	check := !o.NoCheck
 	if pl.Empty() {
 		if pl.fact {
 			p.Say("Загружать нечего: %s = рабочее дерево", p.Base.Name)
@@ -201,20 +203,24 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 		} else {
 			p.Say("Изменений после прошлой загрузки нет")
 		}
-		if o.UpdateDB {
-			return p.UpdateDB(ctx)
+		if check = check && p.Unchecked(); check {
+			p.Say("Проверка модулей после загрузки еще не пройдена")
 		}
-		return nil
+	} else {
+		load := p.deployXML
+		if pl.Merge != "" {
+			load = p.deployMerge
+		}
+		// Before the load: whatever ends it, what the base has by then is unchecked.
+		if err := p.setLeft(stepCheck, true); err != nil {
+			return err
+		}
+		if err := load(ctx, pl); err != nil {
+			return err
+		}
+		p.Done("Загружено в основную конфигурацию базы %s", p.Base.Name)
 	}
-	load := p.deployXML
-	if pl.Merge != "" {
-		load = p.deployMerge
-	}
-	if err := load(ctx, pl); err != nil {
-		return err
-	}
-	p.Done("Загружено в основную конфигурацию базы %s", p.Base.Name)
-	if !o.NoCheck {
+	if check {
 		if err := p.CheckModules(ctx, CheckOptions{Extended: o.Extended}); err != nil {
 			return err
 		}
@@ -222,7 +228,9 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 	if o.UpdateDB {
 		return p.UpdateDB(ctx)
 	}
-	p.Say("База данных не обновлялась: one deploy --update-db или F7 в Конфигураторе")
+	if !pl.Empty() {
+		p.Done("База данных не обновлялась: one deploy --update-db или F7 в Конфигураторе")
+	}
 	return nil
 }
 
@@ -263,6 +271,9 @@ func (p *Project) UpdateDB(ctx context.Context) error {
 	if _, err := p.Runner.Designer(ctx, p.Conn, "update-db", "/UpdateDBCfg"); err != nil {
 		return fmt.Errorf("конфигурация базы данных не обновлена: %w", err)
 	}
+	if err := p.setLeft(stepUpdateDB, false); err != nil {
+		return err
+	}
 	p.Done("Конфигурация базы данных обновлена")
 	return nil
 }
@@ -290,7 +301,7 @@ func (p *Project) load(ctx context.Context, args []string) error {
 		err = fmt.Errorf("загрузка не выполнена: %w. Конфигуратор базы должен быть закрыт; "+
 			"если дело в частичной загрузке, повторите с --full", err)
 	} else {
-		err = p.SaveState()
+		err = errors.Join(p.setLeft(stepUpdateDB, true), p.SaveState())
 	}
 	switch {
 	case p.Preview:

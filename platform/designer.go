@@ -277,19 +277,24 @@ func (r *Runner) logFile(step string) (string, error) {
 	return filepath.Join(dir, time.Now().Format("20060102-150405.000")+"-"+step+".log"), nil
 }
 
-// show says the command line, the password hidden, and with Preview that
-// it did not run; it reports Preview.
+// show says the command line, the password hidden; it reports Preview.
 func (r *Runner) show(exe string, args []string) bool {
 	r.say("%s", render(exe, args))
-	if r.Preview {
-		r.say("    (--preview: не запускалось)")
-	}
 	return r.Preview
+}
+
+// Step begins the line of a step. A plan names the steps in the same words, so
+// each of its lines says that it is one.
+func Step(plan bool) string {
+	if plan {
+		return "==> план: "
+	}
+	return "==> "
 }
 
 func (r *Runner) say(format string, args ...any) {
 	if r.Out != nil && !r.Quiet {
-		_, _ = fmt.Fprintf(r.Out, "==> "+format+"\n", args...)
+		_, _ = fmt.Fprintf(r.Out, Step(r.Preview)+format+"\n", args...)
 	}
 }
 

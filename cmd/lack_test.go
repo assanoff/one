@@ -128,7 +128,7 @@ func TestQuestions(t *testing.T) {
 		t.Setenv("NO_KEY", "one_k1_x")
 		answers(t, answer{agents, "1"})
 		code, _, stderr := run(t, "cluster", "lock")
-		if code != ExitRefused || !strings.Contains(stderr, "база a-prod рабочая (role: prod): запрет входа работает только с --allow-prod") {
+		if code != ExitRefused || !strings.Contains(stderr, "база a-prod рабочая (role: prod): запрет входа только с --allow-prod") {
 			t.Errorf("exit %d\n%s", code, stderr)
 		}
 	})

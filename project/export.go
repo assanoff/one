@@ -120,6 +120,9 @@ func (p *Project) LoadCfg(ctx context.Context, file string, updateDB bool) error
 			return err
 		}
 	}
+	if err := p.setLeft(stepUpdateDB, !updateDB); err != nil {
+		return err
+	}
 	p.Done("%s загружен в %s", filepath.Base(file), p.Base.Name)
 	return nil
 }

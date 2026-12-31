@@ -31,7 +31,7 @@ one cluster session list без -b показывает рабочую базу 
 Завершение сеансов и запрет входа меняют базу, поэтому для них -b обязателен, а
 для рабочей базы нужен и --allow-prod. Это операции агента с правом act (на
 проде prod-act; allow-prod-writes агента их не касается). -n показывает, что
-будет сделано.`,
+будет сделано, и --allow-prod не требует.`,
 	}
 	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список и завершение"}
 	session.AddCommand(newClusterSessionListCmd(a), newClusterSessionKillCmd(a))
@@ -59,8 +59,7 @@ func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) 
 }
 
 // clusterBase is agentBase for a command that throws people out or keeps
-// them out: the base is always named, and prod takes --allow-prod, with -n
-// too.
+// them out: the base is always named, and prod takes --allow-prod.
 func (a *app) clusterBase(c *cobra.Command, name, what string, allowProd bool) (*config.Base, *agent.Client, error) {
 	if name == "" {
 		return nil, nil, noBaseNamed(c)
@@ -69,10 +68,17 @@ func (a *app) clusterBase(c *cobra.Command, name, what string, allowProd bool) (
 	if err != nil {
 		return nil, nil, err
 	}
-	if b.Role == config.RoleProd && !allowProd {
-		return nil, nil, config.Refused("база %s рабочая (role: prod): %s работает только с --allow-prod", b.Name, what)
+	return b, cl, a.prodAllowed(b, what, allowProd)
+}
+
+// prodAllowed refuses to change a prod base without --allow-prod. A plan
+// changes nothing and takes no flag; the agent asks for the rights all the
+// same.
+func (a *app) prodAllowed(b *config.Base, what string, allowProd bool) error {
+	if b.Role != config.RoleProd || allowProd || a.preview {
+		return nil
 	}
-	return b, cl, nil
+	return config.Refused("база %s рабочая (role: prod): %s только с --allow-prod", b.Name, what)
 }
 
 func allowProdFlag(c *cobra.Command, p *bool) {
@@ -80,15 +86,51 @@ func allowProdFlag(c *cobra.Command, p *bool) {
 }
 
 // startOp starts an operation on the agent, which goes on with it whatever
-// becomes of the command.
+// becomes of the command. While another one is under way on the base it waits,
+// for --timeout at most, and tries again.
 func (a *app) startOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest) (*agent.Op, error) {
 	req.Base, req.Preview, req.Verbose = b.Name, a.preview, a.verbose
-	op, err := cl.Start(c.Context(), req)
-	if err != nil {
-		return nil, err
+	ctx, cancel := context.WithTimeout(c.Context(), a.cfg.Timeout)
+	defer cancel()
+	for {
+		op, err := cl.Start(c.Context(), req)
+		if busy, ok := errors.AsType[*agent.BusyError](err); ok {
+			if err := a.waitTurn(ctx, c, b, cl, busy); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		say(a, c, "агент %s: %s %s, операция %s", b.Agent.Name, req.Op, b.Name, op.ID)
+		return op, nil
 	}
-	say(a, c, "агент %s: %s %s, операция %s", b.Agent.Name, req.Op, b.Name, op.ID)
-	return op, nil
+}
+
+// waitTurn waits for the end of the operation in the way, and does not touch
+// it.
+func (a *app) waitTurn(ctx context.Context, c *cobra.Command, b *config.Base, cl *agent.Client, busy *agent.BusyError) error {
+	op, err := cl.Op(ctx, busy.ID)
+	if err == nil {
+		j := &job{Agent: b.Agent.Name, Op: *op}
+		say(a, c, "на базе %s идет %s, операция %s (%s, уже %s): жду ее конца; не ждать: Ctrl+C",
+			b.Name, j.what(), j.ID, j.User, j.took())
+		err = (&link{a: a, c: c}).follow(ctx, cl, j, io.Discard)
+	}
+	switch {
+	case c.Context().Err() != nil:
+		return c.Context().Err()
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w; ждали %s (--timeout)", busy, a.cfg.Timeout)
+	case errors.Is(err, config.ErrNotFound): // the agent was started again: the base is free
+		return nil
+	case errors.Is(err, config.ErrRefused): // the key does not read
+		return busy
+	case errors.Is(err, errUnknown): // of the other one; this one has not begun
+		return fmt.Errorf("операция на базе %s не начата: %s", b.Name, err.Error())
+	}
+	return err
 }
 
 // lostError is an operation the command lost sight of: the connection broke
@@ -424,7 +466,7 @@ func newClusterLockCmd(a *app) *cobra.Command {
 как 2026-12-19T22:00. На рабочей базе нужен --allow-prod.`,
 		Example: `  one cluster lock -b shop-test --message "Обновление до 23:00" --code upd --jobs
   one cluster lock -b shop-prod --allow-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00
-  one cluster lock -b shop-prod --allow-prod -n   что будет сделано`,
+  one cluster lock -b shop-prod -n   что будет сделано`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.clusterBase(c, base, "запрет входа", allowProd)

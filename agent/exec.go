@@ -81,7 +81,7 @@ func dataExec(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error 
 	a := op.args.(execArgs)
 	if op.Preview {
 		lines := strings.Count(strings.TrimRight(a.code, "\r\n"), "\n") + 1
-		say(op, "это план: выполнить код (строк: %d, параметров: %d) в %s, откат: %s",
+		say(op, "выполнить код (строк: %d, параметров: %d) в %s, откат: %s",
 			lines, len(a.params), op.Base, yesNo(a.rollback))
 		return nil
 	}
@@ -99,7 +99,7 @@ func dataExec(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error 
 func dataCall(ctx context.Context, s *Server, op *Op, _ *platform.Runner) error {
 	a := op.args.(callArgs)
 	if op.Preview {
-		say(op, "это план: вызвать %s в %s (аргументов: %d)", a.function, op.Base, len(a.args))
+		say(op, "вызвать %s в %s (аргументов: %d)", a.function, op.Base, len(a.args))
 		return nil
 	}
 	return s.withAdmin(ctx, op, func(c *data.Conn) (*data.ExecResult, error) {

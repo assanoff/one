@@ -40,7 +40,7 @@ func newPushCmd(a *app) *cobra.Command {
 .cf берется из каталога выпусков, тот, что one release выпустил из HEAD, или из
 --cf. База задается аргументом или -b, это одно и то же; без них рабочая база
 проекта (X-prod). Для рабочей базы нужен --allow-prod, а агенту права prod-act и
-allow-prod-writes.
+allow-prod-writes. План (-n) обходится без --allow-prod.
 
 Сначала база сверяется с git, как в one diff: берется свежая конфигурация базы
 данных от ее агента. Если на базе есть правки, которых нет в git, отказ (код 5),
@@ -85,7 +85,7 @@ diff, когда новую конфигурацию примут (F7), а до 
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
   one push shop-test --merge Role.Кладовщик --drop-rights
   one push -b shop-test                          то же, что one push shop-test
-  one push -n --allow-prod                       план, ничего не меняя
+  one push -n                                    план, ничего не меняя
   one push --allow-prod -d                       доставка в фоне, печатает номер операции`,
 		Args:              args(0, 1),
 		ValidArgsFunction: operands(a.completeBase(viaAgent)),
@@ -125,8 +125,8 @@ diff, когда новую конфигурацию примут (F7), а до 
 			if err != nil {
 				return err
 			}
-			if b.Role == config.RoleProd && !allowProd {
-				return config.Refused("база %s рабочая (role: prod): доставка на нее только с --allow-prod", b.Name)
+			if err := a.prodAllowed(b, "доставка", allowProd); err != nil {
+				return err
 			}
 			unlock, err := a.lockProject(cp)
 			if err != nil {
@@ -655,8 +655,8 @@ func (a *app) agentCompare(c *cobra.Command, b *config.Base, full, detach bool) 
 // agentRollback is one cfg rollback of a base reached through its agent;
 // it returns where the .cf saved is, "" with detach.
 func (a *app) agentRollback(c *cobra.Command, b *config.Base, allowProd, detach bool, res *agent.RollbackResult) (string, error) {
-	if b.Role == config.RoleProd && !allowProd {
-		return "", config.Refused("база %s рабочая (role: prod): возврат на ней только с --allow-prod", b.Name)
+	if err := a.prodAllowed(b, "возврат", allowProd); err != nil {
+		return "", err
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {

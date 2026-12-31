@@ -73,11 +73,7 @@ try {
 }
 finally {
     Write-Step 'Открываю вход'
-    foreach ($try in 1..24) {   # прерванная операция еще может идти, тогда агент откажет
-        & one cluster unlock -b $Base --allow-prod @jobs
-        if ($LASTEXITCODE -eq 0) { break }
-        Start-Sleep 5
-    }
+    & one cluster unlock -b $Base --allow-prod @jobs   # дождется и прерванной операции
     if ($LASTEXITCODE -ne 0) { Write-Warning "Вход в $Base не открылся: one cluster unlock -b $Base --allow-prod $jobs" }
 }
 Write-Host "`n$Base обновлена: $(Split-Path $cf -Leaf)" -ForegroundColor Green

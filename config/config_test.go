@@ -543,6 +543,58 @@ func TestEnvBase(t *testing.T) {
 	}
 }
 
+// TestPlace: a base named by its folder, by base@folder or by a connection
+// string is the one the settings describe there: its role goes with it.
+func TestPlace(t *testing.T) {
+	c := home(t, "shop")
+	makeBase(t, c.Home, "live")
+	makeBase(t, c.Home, "shop-one")
+	makeBase(t, c.Home, "other")
+	live := filepath.Join(c.Home, "live")
+	c.Bases = map[string]*BaseSpec{
+		"shop-prod": {File: live, Role: RoleProd, User: "admin", Password: "env:SHOP_PW"},
+		"a-live":    {File: live, Role: RoleData}, // the same base twice: prod is stronger
+		"crm-prod":  {Server: "1c.example.com", Ref: "crm", Role: RoleProd, Agent: "srv1"},
+		"crm-test":  {Server: "1c.example.com", Ref: "crm_test", Role: RoleTest},
+		"far":       {Agent: "srv1", Role: RoleProd},
+	}
+	t.Chdir(c.Home)
+	for _, tc := range []struct {
+		name, base, user string
+		role             Role
+	}{
+		{live, "shop-prod", "admin", RoleProd},
+		{strings.ToUpper(live) + `\`, "shop-prod", "admin", RoleProd},
+		{`.\live`, "shop-prod", "admin", RoleProd},
+		{"crm-test@live", "shop-prod", "admin", RoleProd},
+		{`File="` + live + `";`, "shop-prod", "admin", RoleProd},
+		{"file=" + strings.ToUpper(live), "shop-prod", "admin", RoleProd},
+		{"File=" + live + ";Usr=guest;", "shop-prod", "guest", RoleProd},
+		{`Srvr="1c.example.com";Ref="crm";`, "crm-prod", "", RoleProd},
+		{"Srvr=1C.EXAMPLE.COM:1541;Ref=CRM", "crm-prod", "", RoleProd},
+		{"Srvr=1c.example.com;Ref=crm_test", "crm-test", "", RoleTest},
+		{"Srvr=1c.example.com;Ref=other", "other", "", ""},
+		{"Srvr=1c.example.com:2541;Ref=crm", "crm", "", ""}, // another cluster
+		{filepath.Join(c.Home, "shop-one"), "shop-one", "", RoleDev},
+		{"File=" + filepath.Join(c.Home, "shop-one"), "shop-one", "", RoleDev},
+	} {
+		b, err := c.Resolve(tc.name, ".", KindData)
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if b.Name != tc.base || b.Role != tc.role || b.User != tc.user || b.Agent != nil || b.Stated != (c.Bases[tc.base] != nil) {
+			t.Errorf("%s = %+v, want %s, role %q, user %q", tc.name, b, tc.base, tc.role, tc.user)
+		}
+		if ref := b.Password.String(); (ref == "env:SHOP_PW") != (tc.user == "admin") {
+			t.Errorf("%s: password %s of the user %s", tc.name, ref, b.User)
+		}
+	}
+	if b, err := c.Resolve(t.TempDir(), ".", KindData); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a folder with no base = %+v, %v", b, err)
+	}
+}
+
 func TestSamePath(t *testing.T) {
 	dir := t.TempDir()
 	for _, d := range []string{"a", "b"} {

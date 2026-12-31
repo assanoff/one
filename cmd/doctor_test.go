@@ -400,13 +400,19 @@ func TestVerboseAndPreviewAgent(t *testing.T) {
 		"diff shop":                                  "/DumpDBCfg",
 		"pull shop":                                  "/DumpDBCfg",
 		"push shop-test":                             "/LoadCfg",
-		"push shop-prod --allow-prod":                "/DumpDBCfg",
+		"push shop-prod":                             "/DumpDBCfg",
+		"cfg rollback -b shop-prod":                  "/RollbackCfg",
 		"run -b shop-test --command x":               "ENTERPRISE",
 		"cfg load " + s.release(t) + " -b shop-test": "/LoadCfg",
 	} {
 		code, _, stderr := run(t, append(strings.Fields(line), "--dry-run")...)
 		if code != ExitOK || !strings.Contains(stderr, want) || !strings.Contains(stderr, s.agentDir) {
 			t.Errorf("one %s -n: exit %d, no %s of the server in\n%s", line, code, want, stderr)
+		}
+		for l := range strings.Lines(stderr) {
+			if !strings.HasPrefix(l, "==> план: ") {
+				t.Errorf("one %s -n: a line that does not say it is a plan: %s", line, l)
+			}
 		}
 	}
 	if left := s.left(t); len(left) > 0 {

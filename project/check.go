@@ -7,6 +7,7 @@ package project
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -16,6 +17,9 @@ import (
 	"strings"
 
 	"github.com/spf13/fileflow"
+
+	"github.com/assanoff/one/git"
+	"github.com/assanoff/one/platform"
 )
 
 // checkModes are the modes /CheckModules takes, without the leading "-".
@@ -75,18 +79,22 @@ func checkArgs(modes []string) ([]string, error) {
 
 // CheckOptions are the switches of CheckModules.
 type CheckOptions struct {
-	Extended bool // -ExtendedModulesCheck
-	Baseline bool // take the errors of this check as the known ones
+	Modes    []string // instead of the project's; such a check says nothing of a load
+	Extended bool     // -ExtendedModulesCheck
+	Baseline bool     // take the errors of this check as the known ones
 }
 
 // CheckModules runs the module check of the main configuration. The errors
 // known before, the baseline of the base in .one\check, are counted, not
 // failed on: a configuration may carry hundreds of old ones, and a check
 // that always fails is not looked at. Only an error the baseline lacks
-// fails it; one gone is dropped from the baseline. The first check, with
-// no baseline yet, makes it.
+// fails it; one gone is dropped from the baseline. The first check has no
+// baseline yet: it shows all the errors and keeps the old ones (firstErrors).
 func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
-	modes := p.CheckModes
+	modes := o.Modes
+	if len(modes) == 0 {
+		modes = p.CheckModes
+	}
 	if len(modes) == 0 {
 		modes = defaultCheckModes(p.Root)
 	}
@@ -100,7 +108,7 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 		args = append(args, "-ExtendedModulesCheck")
 	}
 	r := *p.Runner
-	r.NoLog = true // the errors of the baseline are not printed: only the new ones
+	r.NoLog = true // of the errors only some are printed: printErrors
 	res, runErr := r.Designer(ctx, p.Conn, "check", args...)
 	if p.Preview {
 		return runErr
@@ -130,57 +138,113 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 	if err != nil {
 		return err
 	}
-	if o.Baseline || !had {
-		if err := writeBaseline(file, errs); err != nil {
+	// done keeps whether the check has passed: a deploy makes it again until then.
+	done := func(passed bool) error {
+		if len(o.Modes) > 0 {
+			return nil
+		}
+		return p.setLeft(stepCheck, !passed)
+	}
+	if o.Baseline {
+		if err := errors.Join(writeBaseline(file, errs), done(true)); err != nil {
 			return err
 		}
-		switch {
-		case o.Baseline:
-			p.Say("Базовый список ошибок проверки (%d): %s", len(errs), file)
-		case len(errs) > 0:
-			p.Say("Базового списка ошибок проверки еще не было: ошибки этой проверки (%d) записаны как известные в %s. "+
-				"Дальше код 1 только на новые; все ошибки в логе %s", len(errs), file, res.LogFile)
-		default:
-			p.Done("Проверка модулей: ошибок нет")
-		}
+		p.Say("Базовый список ошибок проверки (%d): %s", len(errs), file)
 		return nil
 	}
-	fresh, old := sortErrors(known, errs)
-	fixed := 0
-	for _, n := range known {
-		fixed += n
-	}
-	fixed -= len(old)
-	if fixed > 0 || len(fresh) > 0 {
-		// The baseline keeps the old errors still there: a fixed one is gone.
-		if err := writeBaseline(file, old); err != nil {
+	var fresh, old []checkError
+	was, fixed := "как в базовом списке", 0
+	if had {
+		fresh, old = sortErrors(known, errs)
+		for _, n := range known {
+			fixed += n
+		}
+		fixed -= len(old)
+	} else {
+		was = "записаны как известные"
+		if fresh, old, err = p.firstErrors(ctx, errs); err != nil {
 			return err
 		}
 	}
-	summary := fmt.Sprintf("старых ошибок %d (как в базовом списке)", len(old))
+	// The baseline keeps the old errors still there: a fixed one is gone.
+	if err := errors.Join(writeBaseline(file, old), done(len(fresh) == 0)); err != nil {
+		return err
+	}
+	if len(errs) == 0 {
+		p.Done("Проверка модулей: ошибок нет")
+		return nil
+	}
+	summary := fmt.Sprintf("старых ошибок %d (%s)", len(old), was)
 	if fixed > 0 {
 		summary += fmt.Sprintf(", исправлено %d", fixed)
 	}
+	if !had && len(old) > 0 {
+		p.Say("Старые ошибки (%d), модули как в коммите:", len(old))
+		p.printErrors(old, res.LogFile)
+	}
 	if len(fresh) == 0 {
-		if len(old) == 0 {
-			p.Done("Проверка модулей: ошибок нет")
-		} else {
-			p.Done("Проверка модулей: %s, новых нет", summary)
-		}
+		p.Done("Проверка модулей: %s, новых нет", summary)
 		return nil
 	}
 	p.Say("Проверка модулей: новые ошибки (%d):", len(fresh))
-	for i, e := range fresh {
+	p.printErrors(fresh, res.LogFile)
+	return fmt.Errorf("проверка модулей: новых ошибок %d (выше), %s: %s. "+
+		"Если это не ошибки, а так и задумано: one cfg check --baseline", len(fresh), summary, file)
+}
+
+// firstErrors parts the errors of the first check of a base, which has no
+// known ones to go by: an error in an object whose files differ from HEAD is
+// new, the rest are old. Without a commit to compare with none can be called
+// old.
+func (p *Project) firstErrors(ctx context.Context, errs []checkError) (fresh, old []checkError, err error) {
+	if len(errs) == 0 {
+		return nil, nil, nil
+	}
+	head := ""
+	if p.Root != "" && git.IsRepo(p.Root) {
+		if head, err = p.Repo().Head(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
+	if head == "" {
+		p.Say("Первая проверка модулей %s: коммита, с которым сравнить, нет, все ошибки считаются новыми", p.Base.Name)
+		return errs, nil, nil
+	}
+	p.Say("Первая проверка модулей %s: новые ошибки те, что в объектах, измененных после коммита", p.Base.Name)
+	changed, err := p.Repo().Lines(ctx, "status", "--porcelain", "--no-renames", "--untracked-files=all")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range errs {
+		path := e.path()
+		if path != "" && slices.ContainsFunc(changed, func(l string) bool {
+			rest, ok := strings.CutPrefix(l[len("XY "):], path)
+			return ok && (rest == ".xml" || strings.HasPrefix(rest, "/"))
+		}) {
+			fresh = append(fresh, e)
+		} else {
+			old = append(old, e)
+		}
+	}
+	return fresh, old, nil
+}
+
+// maxErrors are how many errors of a check are printed: the log has them all.
+const maxErrors = 10
+
+func (p *Project) printErrors(errs []checkError, log string) {
+	for i, e := range errs[:min(len(errs), maxErrors)] {
 		// One place checked in several modes is one head with a line a mode.
-		if i == 0 || e.head != fresh[i-1].head {
+		if i == 0 || e.head != errs[i-1].head {
 			p.Line("%s", e.head)
 		}
 		if e.code != "" {
 			p.Line("    %s", e.code)
 		}
 	}
-	return fmt.Errorf("проверка модулей: новых ошибок %d (выше), %s: %s. "+
-		"Если это не ошибки, а так и задумано: one cfg check --baseline", len(fresh), summary, file)
+	if n := len(errs) - maxErrors; n > 0 {
+		p.Line("... и еще %d, все в логе %s", n, log)
+	}
 }
 
 // checkError is one error of the module check: its line with the module
@@ -202,6 +266,20 @@ func (e checkError) key() string {
 		head = m[1] + ": " + m[2]
 	}
 	return head + "\n    " + strings.Join(strings.Fields(e.code), " ")
+}
+
+// path is where the files of the object with the module of e lie in the tree,
+// without .xml: CommonModules/Отчеты, Ext for a module of the configuration
+// itself; "" for an error of no module.
+func (e checkError) path() string {
+	m := checkHead.FindStringSubmatch(e.head)
+	switch {
+	case m == nil:
+		return ""
+	case !strings.Contains(m[1], "."):
+		return "Ext"
+	}
+	return objectPath(topObject(platform.ObjectName(m[1])))
 }
 
 // parseCheck reads the errors of the lines of a check log without its

@@ -322,6 +322,7 @@ func newJobListCmd(a *app) *cobra.Command {
 		Long: `Операции, которые агенты помнят со своего последнего запуска, новые сверху: номер,
 операция, база, состояние, начало, длительность, чей ключ, агент. Состояния:
 queued в очереди, running идет, done выполнена, failed ошибка, canceled прервана.
+Планов (-n) в списке нет: они ничего не делали; one job log <номер> их печатает.
 
 Все агенты из настроек опрашиваются одновременно, -b спрашивает только агента
 этой базы. Агент, который не ответил за agent-wait, назван в stderr, остальные
@@ -358,6 +359,9 @@ queued в очереди, running идет, done выполнена, failed ош
 					silent = append(silent, r.err)
 				}
 				for _, op := range r.got {
+					if op.Preview { // it did nothing
+						continue
+					}
 					op.Result = nil
 					jobs = append(jobs, job{Agent: r.agent.Name, Op: op})
 				}
@@ -810,7 +814,7 @@ func jobPaths(c *cobra.Command, out string, files []string) ([]string, error) {
 func (a *app) getFiles(c *cobra.Command, cl *agent.Client, j *job, paths []string) error {
 	for i, name := range j.Files {
 		if a.preview {
-			say(a, c, "скачать %s в %s\n    (--preview: не скачивалось)", name, paths[i])
+			say(a, c, "скачать %s в %s", name, paths[i])
 			continue
 		}
 		say(a, c, "скачиваю %s", name)
@@ -852,8 +856,7 @@ act на ее базу. --allow-prod и для рабочей базы не ну
 			case !j.under():
 				return ended()
 			case a.preview:
-				say(a, c, "остановить %s %s, операция %s (агент %s)\n    (--preview: не останавливалась)",
-					j.what(), j.Base, j.ID, j.Agent)
+				say(a, c, "остановить %s %s, операция %s (агент %s)", j.what(), j.Base, j.ID, j.Agent)
 				return nil
 			}
 			ctx, cancel := context.WithTimeout(c.Context(), a.cfg.AgentWait)

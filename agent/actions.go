@@ -34,7 +34,7 @@ func stamp() string { return time.Now().Format("20060102-150405") }
 
 // say writes a step of an operation to its log.
 func say(op *Op, format string, args ...any) {
-	_, _ = fmt.Fprintf(op.log, "==> "+format+"\n", args...)
+	_, _ = fmt.Fprintf(op.log, platform.Step(op.Preview)+format+"\n", args...)
 }
 
 // connOf is how 1cv8 reaches b: as its admin, else its data user.
@@ -493,7 +493,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		return loaded(fmt.Errorf("конфигурация после доставки не выгружена: %w", err))
 	}
 	if op.Preview {
-		say(op, "это план: база не менялась")
+		say(op, "база не меняется")
 		return nil
 	}
 	res.CF = after

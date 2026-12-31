@@ -81,9 +81,10 @@ func changeable(b *config.Base) bool { return viaAgent(b) || here(b) }
 // anyConfig are the bases that have a configuration to dump or compare.
 func anyConfig(b *config.Base) bool { return viaAgent(b) || there(b) }
 
-// removable are the bases one base rm removes.
+// removable are the bases one base rm removes: by their role, and those one
+// made itself unless the settings give them another.
 func removable(b *config.Base) bool {
-	return fileHere(b) && (b.Role == config.RoleDev || b.Role == config.RoleScratch)
+	return fileHere(b) && (b.Role == config.RoleDev || b.Role == config.RoleScratch || !b.Stated && ib.Made(b.File))
 }
 
 // restorable are the file bases a .dt goes to, there or not yet.

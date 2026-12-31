@@ -98,3 +98,107 @@ func TestBaseRm(t *testing.T) {
 		t.Errorf("somebody's file was removed: %v", err)
 	}
 }
+
+// TestNamedByPlace: a role holds however the base is named; a connection string
+// is one for the commands of file bases too.
+func TestNamedByPlace(t *testing.T) {
+	h := ibHome(t)
+	fakePlatform(t)
+	code := filepath.Join(h, "code.bsl")
+	if err := os.WriteFile(code, []byte("Результат = 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	live, build := filepath.Join(h, "live"), filepath.Join(h, "build")
+	for _, base := range []string{"live", live, strings.ToUpper(live), "build@" + live, "File=" + live, `File="` + live + `";`} {
+		for _, args := range [][]string{
+			{"exec", code},
+			{"call", "М.Ф"},
+			{"run", "--command", "x"},
+			{"cfg", "load", code},
+			{"base", "open"},
+			{"base", "restore", code, "--yes"},
+		} {
+			code, _, stderr := run(t, append(args, "-b", base)...)
+			if code != ExitRefused || !strings.Contains(stderr, "рабочая (role: prod)") {
+				t.Errorf("one %s -b %s = %d\n%s", args, base, code, stderr)
+			}
+		}
+		if code, _, stderr := run(t, "base", "rm", base, "--yes"); code != ExitRefused || !strings.Contains(stderr, "роль prod") {
+			t.Errorf("base rm %s = %d\n%s", base, code, stderr)
+		}
+	}
+	for _, base := range []string{build, "File=" + build, `File="` + build + `";`} {
+		for _, args := range [][]string{{"base", "dump", "-b"}, {"base", "open", "-b"}, {"base", "check", "-b"}, {"base", "rm"}} {
+			code, _, stderr := run(t, append(args, base, "-n")...)
+			if code != ExitOK || !strings.Contains(stderr, build) {
+				t.Errorf("one %s %s -n = %d\n%s", args, base, code, stderr)
+			}
+		}
+	}
+}
+
+// TestBaseRmMade: the bases one made go without a role; a role of the
+// settings is stronger, and a base neither made by one nor described stays.
+func TestBaseRmMade(t *testing.T) {
+	h := ibHome(t)
+	exe := filepath.Join(h, "1cv8.exe")
+	buildPlatform(t, exe)
+	t.Setenv("ONE_PLATFORM", exe)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(h, "state"))
+	work := filepath.Join(h, "work")
+	at := func(name string) string { return filepath.Join(work, name) }
+	if err := os.MkdirAll(at("byhand"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"byhand/1Cv8.1CD", "x.dt"} {
+		if err := os.WriteFile(at(filepath.FromSlash(f)), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(work)
+	for _, args := range [][]string{
+		{"base", "copy", "copy", at("copied")},
+		{"base", "copy", "copy", at("copied2")},
+		{"base", "create", at("created")},
+		{"base", "restore", at("x.dt"), "-b", "shop"}, // the data of the project, by the conventions
+		{"base", "create", filepath.Join(h, "gone")},  // described: scratch
+	} {
+		if code, _, stderr := run(t, args...); code != ExitOK {
+			t.Fatalf("one %q = %d\n%s", args, code, stderr)
+		}
+	}
+	// The base described as data was made by one all the same.
+	if err := os.WriteFile(filepath.Join(h, "copy", ".one-base"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, offered, _ := run(t, "__complete", "base", "rm", ""); !strings.Contains(offered, "shop\t") || strings.Contains(offered, "copy\t") {
+		t.Errorf("Tab offers\n%s", offered)
+	}
+	for _, tc := range []struct {
+		base string
+		code int
+		gone string
+	}{
+		{at("byhand"), ExitRefused, ""},
+		{"build@byhand", ExitRefused, ""},
+		{"copy", ExitRefused, ""},
+		{filepath.Join(h, "copy"), ExitRefused, ""},
+		{"build@" + filepath.Join(h, "copy"), ExitRefused, ""}, // described by its folder
+		{"build@nosuch", ExitNotFound, ""},
+		{at("copied"), ExitOK, at("copied")},
+		{"copy@../work/copied2", ExitOK, at("copied2")}, // from the current folder
+		{at("created"), ExitOK, at("created")},
+		{"shop", ExitOK, filepath.Join(h, "shop")},
+	} {
+		if code, _, stderr := run(t, "base", "rm", tc.base); tc.code == ExitOK && code != ExitUsage {
+			t.Errorf("base rm %s without --yes = %d\n%s", tc.base, code, stderr)
+		}
+		code, _, stderr := run(t, "base", "rm", tc.base, "--yes")
+		if code != tc.code {
+			t.Errorf("base rm %s = %d, want %d\n%s", tc.base, code, tc.code, stderr)
+		}
+		if _, err := os.Stat(tc.gone); tc.gone != "" && !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", tc.gone, err)
+		}
+	}
+}

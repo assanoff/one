@@ -159,49 +159,265 @@ func TestDeployRuns(t *testing.T) {
 	}
 }
 
-// TestCheckBaseline: the first check makes the baseline; a moved line is an
-// old error, another call a new one; a fixed error leaves the baseline.
-func TestCheckBaseline(t *testing.T) {
+// TestDBBehind: after a load the database is behind until it is updated or the
+// base is another; only of the base loaded.
+func TestDBBehind(t *testing.T) {
 	p := tree(t, files...)
-	var out strings.Builder
-	p.Out = &out
-	log := ""
-	p.Runner = &platform.Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Out: &out}
+	var fail error
+	p.Runner = &platform.Runner{Exe: "1cv8.exe", LogDir: t.TempDir()}
+	p.Runner.Exec = func(context.Context, string, []string) error {
+		return fail
+	}
+	ctx, cf := t.Context(), filepath.Join(p.Root, "README.md")
+	loadCfg := func(update bool) func() error {
+		return func() error { return p.LoadCfg(ctx, cf, update) }
+	}
+	update := func() error { return p.UpdateDB(ctx) }
+	load := func() error {
+		pl := &Plan{Objects: []string{"Catalogs/Цены"}, Files: []string{"Catalogs/Цены.xml"}, fact: true}
+		return p.deploy(ctx, pl, DeployOptions{NoCheck: true})
+	}
+	for _, tc := range []struct {
+		name string
+		do   func() error
+		fail error
+		want bool
+	}{
+		{"nothing loaded", func() error { return nil }, nil, false},
+		{"files loaded", load, nil, true},
+		{"not updated", update, errors.New("код 1"), true},
+		{"updated", update, nil, false},
+		{".cf loaded", loadCfg(false), nil, true},
+		{".cf loaded and updated", loadCfg(true), nil, false},
+		{"loaded again", load, nil, true},
+		{"another base in its place", p.ForgetState, nil, false},
+		{"and again", load, nil, true},
+	} {
+		fail = tc.fail
+		if err := tc.do(); (err != nil) != (tc.fail != nil) {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := p.DBBehind(); got != tc.want {
+			t.Errorf("%s: behind %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	other := &Project{Root: p.Root, Base: &config.Base{Name: "y-one", File: `C:\bases\y-one`}}
+	if other.DBBehind() {
+		t.Error("another base is behind too")
+	}
+}
+
+// checkBench is a project in git, nothing committed, whose module check says log;
+// out is what one said of it.
+func checkBench(t *testing.T) (p *Project, log *string, out *strings.Builder) {
+	t.Helper()
+	log, out = new(""), &strings.Builder{}
+	p = &Project{Root: t.TempDir(), Name: "x", Base: &config.Base{Name: "x-one", File: `C:\bases\x-one`}, Out: out}
+	if err := git.Init(t.Context(), p.Root); err != nil {
+		t.Skip("нет git:", err)
+	}
+	for _, f := range []string{
+		"Configuration.xml", "Ext/SessionModule.bsl", "CommonModules/Отчеты.xml", "CommonModules/Отчеты/Ext/Module.bsl",
+		"CommonModules/ОтчетыПечать/Ext/Module.bsl",
+	} {
+		write(t, p.Root, f)
+	}
+	p.Runner = &platform.Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Out: out}
 	p.Runner.Exec = func(_ context.Context, _ string, args []string) error {
 		path := args[slices.Index(args, "/Out")+1]
-		if err := os.WriteFile(path, []byte("\xEF\xBB\xBF"+strings.ReplaceAll(log, "\n", "\r\n")), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte("\xEF\xBB\xBF"+strings.ReplaceAll(*log, "\n", "\r\n")), 0o644); err != nil {
 			return err
 		}
-		if log == "" {
+		if *log == "" {
 			return nil
 		}
 		return errors.New("код 101")
 	}
-	e := func(module string, line int, msg, code string) string {
-		return fmt.Sprintf("{%s(%d,3)}: %s\n\t\t%s (Проверка: Сервер)\n", module, line, msg, code)
+	return p, log, out
+}
+
+func commit(t *testing.T, p *Project) {
+	t.Helper()
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"}} {
+		if _, err := p.Repo().Run(t.Context(), args...); err != nil {
+			t.Fatal(err)
+		}
 	}
+}
+
+// moduleError is an error as the log of the module check has it.
+func moduleError(module string, line int, msg, code string) string {
+	return fmt.Sprintf("{%s(%d,3)}: %s\n\t\t%s (Проверка: Сервер)\n", module, line, msg, code)
+}
+
+// TestFirstCheck: the errors of the first check are shown; those in the
+// objects changed since the commit fail it and do not become known.
+func TestFirstCheck(t *testing.T) {
+	const undef = "Переменная не определена (Итог)"
+	reports := moduleError("ОбщийМодуль.Отчеты.Модуль", 1, undef, "<<?>>Итог = 1;")
+	other := moduleError("ОбщийМодуль.ОтчетыПечать.Модуль", 2, undef, "<<?>>Итог = 2;")
+	session := moduleError("МодульСеанса", 3, undef, "<<?>>Итог = 3;")
+	many := ""
+	for i := range 12 {
+		many += moduleError("ОбщийМодуль.ОтчетыПечать.Модуль", i, undef, fmt.Sprintf("<<?>>Много(%d);", i))
+	}
+	for _, tc := range []struct {
+		name, log string
+		commit    bool
+		change    string // a file written after the commit
+		noRepo    bool
+		fresh     string // of the error; "" for none
+		says      []string
+	}{
+		{name: "nothing changed", log: reports + session, commit: true, says: []string{"Старые ошибки (2)", "Итог = 1", "Итог = 3", "новых нет"}},
+		{
+			name: "one changed", log: reports + other, commit: true, change: "CommonModules/Отчеты/Ext/Module.bsl",
+			fresh: "новых ошибок 1 (выше), старых ошибок 1", says: []string{"Старые ошибки (1)", "Итог = 2", "новые ошибки (1)", "Итог = 1"},
+		},
+		{
+			name: "module of the configuration", log: reports + session, commit: true, change: "Ext/SessionModule.bsl",
+			fresh: "новых ошибок 1 (выше)", says: []string{"новые ошибки (1)", "Итог = 3"},
+		},
+		{
+			name: "new object", log: other + moduleError("ОбщийМодуль.Новый.Модуль", 1, undef, "<<?>>Новое;"), commit: true,
+			change: "CommonModules/Новый/Ext/Module.bsl", fresh: "новых ошибок 1 (выше)", says: []string{"новые ошибки (1)", "Новое"},
+		},
+		{name: "many", log: many, commit: true, says: []string{"Старые ошибки (12)", "Много(9)", "... и еще 2, все в логе"}},
+		{name: "no commit", log: reports + other, fresh: "новых ошибок 2 (выше)", says: []string{"коммита, с которым сравнить, нет", "Итог = 1"}},
+		{name: "no git", log: reports, noRepo: true, fresh: "новых ошибок 1 (выше)", says: []string{"коммита, с которым сравнить, нет"}},
+		{name: "no errors", says: []string{"ошибок нет"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, log, out := checkBench(t)
+			*log = tc.log
+			if tc.commit {
+				commit(t, p)
+			}
+			if tc.change != "" {
+				write(t, p.Root, tc.change)
+				put(t, p.Root, tc.change, "Итог = 1;", time.Now())
+			}
+			if tc.noRepo {
+				if err := os.RemoveAll(filepath.Join(p.Root, ".git")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for try := range 2 { // the second check has a baseline, and says the same
+				err := p.CheckModules(t.Context(), CheckOptions{})
+				if (err != nil) != (tc.fresh != "") || err != nil && !strings.Contains(err.Error(), tc.fresh) {
+					t.Errorf("check %d: %v, want %q\n%s", try+1, err, tc.fresh, out)
+				}
+				for _, s := range tc.says {
+					if try == 0 && !strings.Contains(out.String(), s) {
+						t.Errorf("no %q in\n%s", s, out)
+					}
+				}
+			}
+			if strings.Contains(out.String(), "Много(10)") {
+				t.Errorf("all the errors are printed:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestDeployChecksAgain: until a check of the modules passes a deploy checks
+// them with nothing to load too. A load left unchecked is not passed.
+func TestDeployChecksAgain(t *testing.T) {
+	p, log, out := checkBench(t)
+	broken := moduleError("ОбщийМодуль.Отчеты.Модуль", 1, "Переменная не определена (Итог)", "<<?>>Итог = 1;")
+	put(t, p.snapDir("files"), dumpInfoName, "v1", time.Now())
+	checks, said := 0, p.Runner.Exec
+	p.Runner.Exec = func(ctx context.Context, exe string, args []string) error {
+		if !slices.Contains(args, "/CheckModules") {
+			return nil
+		}
+		checks++
+		return said(ctx, exe, args)
+	}
+	ctx := t.Context()
+	some := &Plan{Objects: []string{"CommonModules/Отчеты"}, Files: []string{"CommonModules/Отчеты.xml"}, fact: true}
+	none := &Plan{fact: true}
+	check := func(o CheckOptions) func(*Plan, DeployOptions) error {
+		return func(*Plan, DeployOptions) error {
+			return p.CheckModules(ctx, o)
+		}
+	}
+	deploy := func(pl *Plan, o DeployOptions) error {
+		return p.deploy(ctx, pl, o)
+	}
+	for _, tc := range []struct {
+		name   string
+		do     func(*Plan, DeployOptions) error
+		pl     *Plan
+		o      DeployOptions
+		log    string
+		checks int
+		fails  bool
+		left   bool // unchecked after it
+	}{
+		{"an error is loaded", deploy, some, DeployOptions{}, broken, 1, true, true},
+		{"nothing to load", deploy, none, DeployOptions{}, broken, 1, true, true},
+		{"nothing to load, the database asked for", deploy, none, DeployOptions{UpdateDB: true}, broken, 1, true, true},
+		{"--no-check", deploy, none, DeployOptions{NoCheck: true}, broken, 0, false, true},
+		{"it passes", deploy, none, DeployOptions{}, "", 1, false, false},
+		{"passed before", deploy, none, DeployOptions{}, broken, 0, false, false},
+		{"loaded with --no-check", deploy, some, DeployOptions{NoCheck: true}, "", 0, false, true},
+		{"checked by itself, other modes", check(CheckOptions{Modes: []string{"Server"}}), nil, DeployOptions{}, "", 1, false, true},
+		{"checked by itself", check(CheckOptions{}), nil, DeployOptions{}, "", 1, false, false},
+		{"fails by itself", check(CheckOptions{}), nil, DeployOptions{}, broken, 1, true, true},
+		{"taken for known", check(CheckOptions{Baseline: true}), nil, DeployOptions{}, broken, 1, false, false},
+	} {
+		*log, checks = tc.log, 0
+		out.Reset()
+		err := tc.do(tc.pl, tc.o)
+		if (err != nil) != tc.fails || checks != tc.checks || p.Unchecked() != tc.left {
+			t.Errorf("%s: %v, checks %d, unchecked %v; want %d, %v\n%s", tc.name, err, checks, p.Unchecked(), tc.checks, tc.left, out)
+		}
+	}
+	for _, run := range []string{"/CheckModules", "/LoadConfigFromFiles"} {
+		if err := p.setLeft(stepCheck, false); err != nil {
+			t.Fatal(err)
+		}
+		p.Runner.Exec = func(_ context.Context, _ string, args []string) error {
+			if slices.Contains(args, run) {
+				return errors.New("прервано")
+			}
+			return nil
+		}
+		if err := deploy(some, DeployOptions{}); err == nil || !p.Unchecked() {
+			t.Errorf("%s broken off: %v, unchecked %v", run, err, p.Unchecked())
+		}
+	}
+	if err := p.ForgetState(); err != nil || !p.Unchecked() {
+		t.Errorf("another base in its place: %v, unchecked %v", err, p.Unchecked())
+	}
+}
+
+// TestCheckBaseline: the first check makes the baseline; a moved line is an
+// old error, another call a new one; a fixed error leaves the baseline.
+func TestCheckBaseline(t *testing.T) {
+	p, said, out := checkBench(t)
+	commit(t, p)
+	e := moduleError
 	m, undef := "ОбщийМодуль.Отчеты.Модуль", "Переменная не определена (ТиповыеОтчеты)"
 	a := e(m, 10, undef, "<<?>>ТиповыеОтчеты.Инициализировать(Отчет);")
 	b := e(m, 40, undef, "<<?>>ТиповыеОтчеты.Схема(Отчет);")
 	ctx, o := t.Context(), CheckOptions{}
 
-	log = a + b
-	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "еще не было") {
+	*said = a + b
+	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "старых ошибок 2 (записаны как известные)") {
 		t.Fatalf("the first check: %v\n%s", err, out.String())
-	}
-	if strings.Contains(out.String(), "Инициализировать") {
-		t.Errorf("the errors of the baseline are printed:\n%s", out.String())
 	}
 
 	out.Reset()
-	log = e(m, 12, undef, "<<?>>ТиповыеОтчеты.Инициализировать(Отчет);") + e(m, 42, undef, "<<?>>ТиповыеОтчеты.Схема(Отчет);")
+	*said = e(m, 12, undef, "<<?>>ТиповыеОтчеты.Инициализировать(Отчет);") + e(m, 42, undef, "<<?>>ТиповыеОтчеты.Схема(Отчет);")
 	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "старых ошибок 2 (как в базовом списке), новых нет") {
 		t.Errorf("lines moved: %v\n%s", err, out.String())
 	}
 
 	out.Reset()
 	c := e(m, 50, undef, "<<?>>ТиповыеОтчеты.Новая(Отчет);")
-	log = a + b + c
+	*said = a + b + c
 	err := p.CheckModules(ctx, o)
 	if err == nil || !strings.Contains(err.Error(), "новых ошибок 1") || !strings.Contains(out.String(), "Новая(Отчет)") ||
 		strings.Contains(out.String(), "Схема(Отчет)") {
@@ -209,11 +425,11 @@ func TestCheckBaseline(t *testing.T) {
 	}
 
 	out.Reset()
-	log = a
+	*said = a
 	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "старых ошибок 1 (как в базовом списке), исправлено 1") {
 		t.Errorf("one fixed: %v\n%s", err, out.String())
 	}
-	log = a + b // fixed is gone from the baseline: back, it is new
+	*said = a + b // fixed is gone from the baseline: back, it is new
 	if err := p.CheckModules(ctx, o); err == nil {
 		t.Error("an error fixed and back is not new")
 	}
@@ -227,17 +443,12 @@ func TestCheckBaseline(t *testing.T) {
 	}
 
 	out.Reset()
-	log = a + b + "Модуль не откомпилирован\n" // a line unknown among errors: an error
+	*said = a + b + "Модуль не откомпилирован\n" // a line unknown among errors: an error
 	if err := p.CheckModules(ctx, o); err == nil || !strings.Contains(out.String(), "Модуль не откомпилирован") {
 		t.Errorf("an unknown line: %v\n%s", err, out.String())
 	}
 
-	log = "Не удалось открыть базу\n" // not errors of modules: the platform failed
-	p.Runner.Exec = func(_ context.Context, _ string, args []string) error {
-		path := args[slices.Index(args, "/Out")+1]
-		_ = os.WriteFile(path, []byte(log), 0o644)
-		return errors.New("код 1")
-	}
+	*said = "Не удалось открыть базу\n" // not errors of modules: the platform failed
 	if err := p.CheckModules(ctx, o); err == nil || !strings.Contains(err.Error(), "не выполнена") {
 		t.Errorf("a failed run: %v", err)
 	}

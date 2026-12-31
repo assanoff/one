@@ -108,7 +108,7 @@ status, на сервере с агентом как one agent status.
 	f.StringVarP(&a.dir, "dir", "C", "", "рабочий каталог вместо текущего")
 	f.StringVar(&a.configFile, "config", "", "файл настроек (по умолчанию $ONE_CONFIG, $XDG_CONFIG_HOME/one/config.yaml или ~/.config/one/config.yaml)")
 	f.StringVar(&a.platform, "platform", "", "версия платформы или путь к 1cv8.exe (по умолчанию самая новая)")
-	f.Duration("timeout", 0, "предел одного запуска платформы (по умолчанию 2h)")
+	f.Duration("timeout", 0, "предел одного запуска платформы и ожидания занятой базы у агента (по умолчанию 2h)")
 	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя (то же: --dry-run)")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "только ошибки")
 	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации; вызовы самого one: --debug")

@@ -224,6 +224,45 @@ func TestJobWaitLostLink(t *testing.T) {
 	}
 }
 
+// TestBusyLostLink: while the operation in the way is waited for the link may
+// break off too; without it for good nothing has begun, so its outcome is known.
+func TestBusyLostLink(t *testing.T) {
+	s, w := wired(t)
+	for _, tc := range []struct {
+		limit string // link-wait
+		mend  bool
+		code  int
+		says  string
+	}{
+		{"1m", true, ExitOK, "связь с агентом loc восстановлена"},
+		{"1s", false, ExitError, "операция на базе shop-test не начата: "},
+	} {
+		t.Setenv("ONE_LINK_WAIT", tc.limit)
+		free := s.hold(t, "shop-test")
+		id := detached(t, "cfg", "dump", "-b", "shop-test")
+		w.cut()
+		w.mend(t)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			w.used(t)
+			w.cut()
+			if tc.mend {
+				free()
+				w.mend(t)
+			}
+		})
+		code, _, errOut := run(t, "cfg", "rollback", "-b", "shop-test")
+		wg.Wait()
+		if code != tc.code || !strings.Contains(errOut, "операция "+id) || !strings.Contains(errOut, tc.says) {
+			t.Errorf("link-wait %s: %d, want %d and %q\n%s", tc.limit, code, tc.code, tc.says, errOut)
+		}
+		free()
+		w.cut()
+		w.mend(t)
+		run(t, "job", "wait", id)
+	}
+}
+
 // TestJobWaitAnswered: what the agent answers after a break is the end of the
 // wait: it does not know the operation, or takes the key no more.
 func TestJobWaitAnswered(t *testing.T) {
