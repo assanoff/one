@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -26,21 +27,37 @@ func TestWrongCall(t *testing.T) {
 		{"query", "нужно указать <запрос|->\nвызов: one query <запрос|->\nсправка: one query -h\n"},
 		{"query a b", "лишний аргумент b\nвызов: one query <запрос|->\n"},
 		{"base copy shop", "нужно указать <из> <в>, а есть только shop\nвызов: one base copy <из> <в>\n"},
-		{"deploy extra", "лишний аргумент extra: команда работает без аргументов\nвызов: one deploy\n"},
+		{"load extra", "лишний аргумент extra: команда работает без аргументов\nвызов: one load\n"},
 		{"completion bash x", "лишний аргумент x"},
-		{"deploy --full --merge", "--full и --merge вместе нельзя: нужен один из них\nвызов: one deploy\n"},
-		{"deploy --bogus", "нет флага --bogus\nвызов: one deploy\nсправка: one deploy -h\n"},
-		{"deploy -full", "нет флага -f (в -full)\n"},
+		{"load --full --merge", "--full и --merge вместе нельзя: нужен один из них\nвызов: one load\n"},
+		{"load --bogus", "нет флага --bogus\nвызов: one load\nсправка: one load -h\n"},
+		{"load -full", "нет флага -f (в -full)\n"},
 		{"push -z", "нет флага -z\n"},
-		{"deploy -b", "флагу --base нужно значение\n"},
+		{"load -b", "флагу --base нужно значение\n"},
 		{"run --timeout soon", "--timeout soon: нужен срок"},
 		{"query --limit x a", "--limit x: нужно целое число"},
-		{"deploy --full=x", "--full x: нужно true или false"},
-		{"deploy --=x", "так флаг не пишется: --=x"},
-		{"ext rm", "нужен флаг --name\nвызов: one ext rm --name <имя>\nсправка: one ext rm -h\n"},
-		{"ext apply", "нужен флаг --name"},
+		{"load --full=x", "--full x: нужно true или false"},
+		{"load --=x", "так флаг не пишется: --=x"},
+		{"ext rm", "нужно указать <имя>\nвызов: one ext rm <имя>\nсправка: one ext rm -h\n"},
+		{"ext build", "нужно указать <src>\nвызов: one ext build <src> --for <каталог|база> [-o <каталог>]\n"},
+		{"ext build src", "нужен флаг --for\nвызов: one ext build <src> --for <каталог|база> [-o <каталог>]\n"},
+		{"ext rm --name x", "нет флага --name\nвызов: one ext rm <имя>\n"},
+		{"base restore C:\\1C\\shop.dt -b shop --yes", "файл задает --from: one base restore shop --from C:\\1C\\shop.dt\nвызов: one base restore <база> --from <файл.dt>\n"},
+		{"base restore shop.dt", "файл задает --from: one base restore БАЗА --from shop.dt\n"},
+		{"base restore shop", "нужен флаг --from\n"},
+		{"release C:\\1C\\shop.cf --no-check", "куда писать, говорит -o: one release -o C:\\1C\\shop.cf --no-check\nвызов: one release [-o <файл.cf|каталог>]\n"},
+		{"release shop", "лишний аргумент shop: команда работает без аргументов\nвызов: one release [-o <файл.cf|каталог>]\n"},
+		{"cfg dump -b shop x.cf", "куда писать, говорит -o: one cfg dump -b shop -o x.cf\n"},
+		{"base dump x.dt", "куда писать, говорит -o: one base dump -o x.dt\nвызов: one base dump [база] [-o <файл.dt>]\n"},
+		{"base dump shop C:/Temp/x.dt", "куда писать, говорит -o: one base dump shop -o C:/Temp/x.dt\n"},
+		{"base dump shop crm", "лишний аргумент crm\n"},
+		{"epf build src x.epf", "куда писать, говорит -o: one epf build src -o x.epf\n"},
+		{"epf build", "нужно указать <каталог|файл.xml>\nвызов: one epf build <каталог|файл.xml> [-o <файл.epf>]\n"},
+		{"describe Catalogs.Items --contains x", "--contains отбирает из списка"},
 		{"base open --thin --thick", "--thin и --thick вместе нельзя"},
-		{"run --command x --execute y.epf", "--command и --execute вместе нельзя: нужен один из них\nвызов: one run (--command <строка> | --execute <файл.epf>)\n"},
+		{"run --command x y.epf", "обработка y.epf и --command вместе нельзя: нужно одно из двух\nвызов: one run (<файл.epf> | --command <строка>)\n"},
+		{"run", "нужна обработка или --command"},
+		{"run --execute y.epf", "нет флага --execute\nвызов: one run (<файл.epf> | --command <строка>)\n"},
 		{"base open --designer --jobs", "--designer и --jobs вместе нельзя"},
 		{"status --all shop", "--all и имена проектов (shop) вместе нельзя: нужно одно из двух\nвызов: one status [--all | <проект>...]\n"},
 		{"pull shop crm --all", "--all и имена проектов (shop, crm) вместе нельзя"},
@@ -48,17 +65,38 @@ func TestWrongCall(t *testing.T) {
 		{"diff --apply", "нет флага --apply\n"},
 		{"pull --apply shop", "--apply не нужен: one pull переносит правки прода; только сверить: one diff\n" +
 			"вызов: one pull [--all | <проект>...]\n"},
-		{"cfg compare", "нет команды one cfg compare, вместо нее one cfg diff\nсправка: one cfg -h\n"},
-		{"cfg compare -b shop-one --with main --json=false", "вместо нее one cfg diff\n"},
-		{"help cfg compare", "вместо нее one cfg diff\n"},
+		{"cfg compare -b shop-one --with main --json=false", "нет команды one cfg compare, вместо нее one diff\nсправка: one cfg -h\n"},
 		{"epf unpack x.epf -o src", "нет команды one epf unpack, вместо нее one epf export\n"},
+		{"deploy --update-db", "нет команды one deploy, вместо нее one load\nсправка: one -h\n"},
+		{"cluster lock -b shop --code x", "нет команды one cluster lock, вместо нее one base lock\n"},
+		{"cluster session list", "нет команды one cluster session list, вместо нее one session ls\n"},
+		{"cluster", "нет команды one cluster, вместо нее one session ("},
+		{"help cluster unlock", "нет команды one cluster unlock, вместо нее one base unlock\n"},
+		{"agent user add alice --scope read", "нет команды one agent user add, вместо нее one agent key add\nсправка: one agent -h\n"},
+		{"agent user", "нет команды one agent user, вместо нее one agent key\n"},
+		{"agent user bogus", "нет команды one agent user, вместо нее one agent key\n"},
+		{"ext apply --name x", "вместо нее one ext load --update-db\n"},
+		{"agent notify test ci", "лишний аргумент ci\nвызов: one agent notify <получатель>\n"},
+		{"platform com", "лишний аргумент com: команда работает без аргументов\nвызов: one platform\n"},
 		{"stauts", "нет команды one stauts; есть похожая: one status\nсправка: one -h\n"},
 		{"stauts --all", "нет команды one stauts;"},
 		{"stauts -h", "нет команды one stauts;"},
 		{"-n bogus", "нет команды one bogus\n"},
+		{"copy a b", "нет команды one copy; есть one base copy\nсправка: one -h\n"},
+		{"lock shop --code x", "нет команды one lock; есть one base lock\n"},
+		{"ps", "есть one session ls\n"},
+		{"backup", "есть one base dump\n"},
+		{"build", "есть one release, one ext build, one epf build\n"},
+		{"logs", "есть one job log\n"},
+		{"get", "есть one describe, one job get\n"},
+		{"apply", "есть one load\n"},
+		{"plan", "нет команды one plan; что сделает команда, покажет ее флаг -n: one load -n\n"},
+		{"cfg ls", "нет команды one cfg ls; есть one ls, one base ls, one ext ls\n"},
+		{"base sesion", "нет команды one base sesion; есть похожая: one session\n"},
+		{"chek", "есть похожая: one cfg check, one base check\n"},
 		{"cfg chek", "нет команды one cfg chek; есть похожая: one cfg check\nсправка: one cfg -h\n"},
 		{"cfg chek --baseline", "нет команды one cfg chek;"},
-		{"cluster session kil 12", "есть похожая: one cluster session kill\n"},
+		{"session kil 12", "есть похожая: one session kill\n"},
 		{"help bogus", "нет команды one bogus"},
 		{"help cfg bogus", "нет команды one cfg bogus"},
 	} {
@@ -81,8 +119,12 @@ func TestRenamed(t *testing.T) {
 		if path, _ := find(old); path == old {
 			t.Errorf("%s is still a command", old)
 		}
-		if path, rest := find(now); path != now || len(rest) > 0 {
-			t.Errorf("%s: no command %s", old, now)
+		now, _, _ = strings.Cut(now, " (") // the difference
+		now, flag, _ := strings.Cut(now, " --")
+		path, rest := find(now)
+		c, _, _ := NewRootCmd().Find(strings.Fields(now)[1:])
+		if path != now || len(rest) > 0 || flag != "" && c.Flags().Lookup(flag) == nil {
+			t.Errorf("%s: no command %s --%s", old, now, flag)
 		}
 	}
 	if _, out, _ := run(t, "pull", "-h"); strings.Contains(out, "--apply") {
@@ -93,7 +135,7 @@ func TestRenamed(t *testing.T) {
 // TestGroupHelp: a command that only holds others prints its help.
 func TestGroupHelp(t *testing.T) {
 	emptyHome(t)
-	for _, call := range []string{"", "cfg", "cluster session", "completion", "help cfg", "help help"} {
+	for _, call := range []string{"", "cfg", "session", "completion", "help cfg", "help help"} {
 		code, out, stderr := run(t, strings.Fields(call)...)
 		if code != ExitOK || !strings.Contains(out, "Использование:") {
 			t.Errorf("one %s: exit %d\n%s%s", call, code, out, stderr)
@@ -109,7 +151,7 @@ func TestGroupHelp(t *testing.T) {
 func TestWrongCallJSON(t *testing.T) {
 	emptyHome(t)
 	for _, call := range []string{
-		"deploy --bogus --json", "--json deploy --bogus", "deploy --json=true --bogus", "deploy --bogus --json=true",
+		"load --bogus --json", "--json load --bogus", "load --json=true --bogus", "load --bogus --json=true",
 		"run --timeout soon --json", "stauts --json", "query --json", "cfg chek --json", "ext rm --json",
 	} {
 		_, out, stderr := run(t, strings.Fields(call)...)
@@ -124,7 +166,7 @@ func TestWrongCallJSON(t *testing.T) {
 			t.Errorf("one %s: stdout %q, stderr %q: %v", call, out, stderr, err)
 		}
 	}
-	for _, call := range []string{"deploy --bogus", "deploy --bogus --json=false", "deploy --bogus -- --json"} {
+	for _, call := range []string{"load --bogus", "load --bogus --json=false", "load --bogus -- --json"} {
 		if _, _, stderr := run(t, strings.Fields(call)...); !strings.HasPrefix(stderr, "one: ") {
 			t.Errorf("one %s: stderr %q", call, stderr)
 		}
@@ -162,7 +204,7 @@ func TestHelpTexts(t *testing.T) {
 // TestArgsChecked: every command that runs checks its arguments itself, so
 // that no English text of cobra gets out.
 func TestArgsChecked(t *testing.T) {
-	free := map[string]bool{"one help": true, "one cluster session kill": true}
+	free := map[string]bool{"one help": true, "one session kill": true}
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		if c.HasParent() && c.Args == nil && !free[c.CommandPath()] {
@@ -222,8 +264,8 @@ func TestHelpOrder(t *testing.T) {
 		title string
 		want  string
 	}{
-		{root, "Каждый день:", "status deploy release push query ls init diff pull"},
-		{ag, "Начало:", "init base user serve trust status doctor"},
+		{root, "Каждый день:", "status load release push query ls init diff pull"},
+		{ag, "Начало:", "init base key serve connect status config"},
 	} {
 		var got []string
 		for _, c := range tc.c.Commands() {
@@ -233,6 +275,20 @@ func TestHelpOrder(t *testing.T) {
 			t.Errorf("%s: %s\nwant %s", tc.c.Groups()[0].Title, all, tc.want)
 		}
 	}
+}
+
+// TestLs: every list is ls and answers to list too.
+func TestLs(t *testing.T) {
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		if c.Name() == "list" || c.Name() == "ls" && !slices.Equal(c.Aliases, []string{"list"}) {
+			t.Errorf("%s, other names %q", c.CommandPath(), c.Aliases)
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(NewRootCmd())
 }
 
 // TestCommandsPage: docs/commands.md has every command, described by its

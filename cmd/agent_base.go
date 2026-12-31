@@ -29,10 +29,10 @@ func newAgentBaseCmd(a *app) *cobra.Command {
 пароли в secrets.yaml; самих баз 1С они не меняют. Работающий агент увидит новую
 базу после перезапуска.`,
 		Example: `  one agent base add shop-prod
-  one agent base list
+  one agent base ls
   one agent base rm shop-prod`,
 	}
-	c.AddCommand(newAgentBaseAddCmd(a), newAgentBaseListCmd(a), newAgentBaseRmCmd(a))
+	c.AddCommand(newAgentBaseAddCmd(a), newAgentBaseLsCmd(a), newAgentBaseRmCmd(a))
 	return c
 }
 
@@ -309,7 +309,7 @@ func (a *app) tryUser(c *cobra.Command, cfg *agent.Config, b *agent.Base, acc ac
 	return true
 }
 
-// agentBaseRow is a base in base list.
+// agentBaseRow is a base in agent base ls.
 type agentBaseRow struct {
 	Name  string      `json:"name"`
 	Role  config.Role `json:"role"`
@@ -340,15 +340,16 @@ func newAccountRow(cfg *agent.Config, acc agent.Account) (r accountRow, err erro
 	return r, err
 }
 
-func newAgentBaseListCmd(a *app) *cobra.Command {
+func newAgentBaseLsCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
-		Use:   "list",
-		Short: "Базы агента, роли и есть ли пароли",
+		Use:     "ls",
+		Aliases: []string{"list"},
+		Short:   "Базы агента, роли и есть ли пароли",
 		Long: `Показывает базы из agent.yaml: роль, где лежит, пользователи 1С и заданы ли их
 пароли.`,
-		Example: `  one agent base list
-  one agent base list --json`,
+		Example: `  one agent base ls
+  one agent base ls --json`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			cfg, err := agent.LoadConfig(dir)
@@ -397,7 +398,7 @@ func newAgentBaseRmCmd(a *app) *cobra.Command {
 				return err
 			}
 			if _, ok := was.Bases[argv[0]]; !ok {
-				return config.NotFound("нет базы %s: one agent base list", argv[0])
+				return config.NotFound("нет базы %s: one agent base ls", argv[0])
 			}
 			return a.unset(c, was, "bases."+argv[0])
 		},

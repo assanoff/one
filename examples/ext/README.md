@@ -7,9 +7,9 @@
 ```sh
 one ext build src --for ~/one/conf/shop                 # build\Магазин
 one ext load build/Магазин -b shop-one --update-db
-one ext list -b shop-one
+one ext ls -b shop-one
 one call -b shop-one УчетТоваров.Оценка_Стоимость '"MUG-01"'   # 16800: 14 штук по 1200
-one ext rm --name Оценка -b shop-one --yes
+one ext rm Оценка -b shop-one --yes
 ```
 
 На что посмотреть:
@@ -18,5 +18,5 @@ one ext rm --name Оценка -b shop-one --yes
   запуска и UUID заимствованных объектов. Поэтому одно расширение собирают под разные
   конфигурации. В `--for` можно назвать и базу: `--for shop-one`.
 - `src/CommonModules/УчетТоваров.xml`: в `ExtendedConfigurationObject` записан UUID модуля в конфигурации.
-- `load` без `--update-db` только загружает расширение. Применить его позже: `one ext apply`.
+- `load` без `--update-db` только загружает расширение. Применить: еще раз `load` с `--update-db`.
 - `rm` удаляет расширение вместе с данными, которые оно хранило.

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,11 +19,10 @@ import (
 
 	"github.com/assanoff/one/agent"
 	"github.com/assanoff/one/cluster"
-	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/ib"
 )
 
-// clusterLimit is how long agent doctor waits for the cluster.
+// clusterLimit is how long doctor waits for the cluster.
 const clusterLimit = 10 * time.Second
 
 // Free space on the disk of the agent's files: a .dt of a working base is
@@ -31,80 +32,61 @@ const (
 	diskFull = 1 << 30
 )
 
-func newAgentDoctorCmd(a *app) *cobra.Command {
-	var dir string
-	c := &cobra.Command{
-		Use:   "doctor",
-		Short: "Проверка сервера с агентом",
-		Long: `Показывает, что с агентом не так и как исправить; текущее состояние показывает
-one agent status. Запускается на сервере, лучше от имени администратора.
-
-Проверяет: agent.yaml (ключи, базы, получатели, ссылки на пароли и секреты, для
-зашифрованных спросит мастер-пароль, без него скажет, что они не проверены);
-кто читает каталог агента; срок сертификата; порт (слушает ли его сам агент или
-занял другой); платформу и COM-коннектор; отвечает ли кластер и есть ли в нем
-базы агента (только чтение); место на диске; действующие ключи пользователей.
-
-Строки и код возврата как у one doctor. Ничего не меняет, 1С не запускает, в
-базы не входит.`,
-		Example: `  one agent doctor
-  one agent doctor --agent-dir D:\one-agent --json`,
-		Args: args(0, 0),
-		RunE: func(c *cobra.Command, _ []string) error {
-			d := &checkup{}
-			if err := checkServer(c, d, dir); err != nil {
-				return err
-			}
-			return a.printCheckup(c, d)
-		},
-	}
-	agentDir(c, &dir)
-	return c
+// agentHere reports whether dir is the folder of an agent, be it one this
+// user may not read.
+func agentHere(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, agent.ConfigFile))
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// checkServer fails only when a person does not give the master password:
-// what is wrong with the server is in d.
-func checkServer(c *cobra.Command, d *checkup, dir string) error {
-	ctx := c.Context()
-	d.ok("one", version())
+// readAgent reads the settings of the agent in dir and opens its secrets, nil
+// when there is nothing to check by. It fails only when a person leaves the
+// question for the master password: what is wrong with the rest is in d.
+func readAgent(c *cobra.Command, d *checkup, dir string) (*agent.Config, error) {
 	cfg, wrong := agent.ReadConfig(dir)
 	for _, err := range wrong {
+		if errors.Is(err, fs.ErrPermission) {
+			d.warn(agent.ConfigFile, "не проверен: "+err.Error(), "запустите от имени администратора")
+			return nil, nil
+		}
 		d.fail(agent.ConfigFile, err.Error(), "")
 	}
-	if cfg == nil { // nothing to check by
-		return nil
+	if cfg == nil {
+		return nil, nil
 	}
 	switch err := cfg.Secrets.Unlock(person(c)); {
 	case err == nil:
 	case errors.Is(err, agent.ErrLocked):
 		d.warn("секреты", "не проверены, нужен мастер-пароль", "запустите в терминале или задайте "+agent.PasswordEnv)
-	case errors.Is(err, config.ErrRefused), errors.Is(err, context.Canceled):
-		return err
+	case errors.Is(err, context.Canceled):
+		return nil, err
 	default:
 		d.fail(agent.SecretsFile, err.Error(), "")
 	}
 	if len(wrong) == 0 {
 		d.ok(agent.ConfigFile, fmt.Sprintf("%s, баз %d", cfg.Path(agent.ConfigFile), len(cfg.Names())))
 	}
+	return cfg, nil
+}
+
+// checkServer checks what of the server the agent alone needs.
+func checkServer(ctx context.Context, d *checkup, cfg *agent.Config) {
 	if len(cfg.Names()) == 0 {
-		d.warn("базы", "в agent.yaml ни одной: агенту нечего отдавать", "one agent base add")
+		d.warn("базы агента", "в agent.yaml ни одной: агенту нечего отдавать", "one agent base add")
 	}
 	checkAccess(d, cfg)
 	checkSecrets(d, cfg)
 	checkCert(d, cfg)
 	checkPort(ctx, d, cfg)
-	p, _ := checkPlatform(d, cfg.Platform)
-	checkConnector(d, p, len(cfg.Names()) > 0)
 	checkCluster(ctx, d, cfg)
 	checkDisk(d, cfg)
-	checkUsers(d, cfg)
-	return nil
+	checkKeys(d, cfg)
 }
 
 // checkAccess tells who may read the folder and the secrets in it: a file
 // moved there keeps the rights it had.
 func checkAccess(d *checkup, cfg *agent.Config) {
-	const what = "права на каталог"
+	const what = "права на каталог агента"
 	var who []string
 	for _, path := range []string{
 		cfg.Dir, cfg.Path(agent.SecretsFile), cfg.Path(agent.EnvFile), cfg.Path(agent.SecretsDir), cfg.Path(agent.KeyFile),
@@ -131,7 +113,7 @@ func checkAccess(d *checkup, cfg *agent.Config) {
 // checkSecrets reads every password and secret agent.yaml names, and says
 // nothing of it.
 func checkSecrets(d *checkup, cfg *agent.Config) {
-	const what = "пароли"
+	const what = "пароли агента"
 	refs := cfg.Refs()
 	read := 0
 	for _, r := range refs {
@@ -154,9 +136,9 @@ func checkSecrets(d *checkup, cfg *agent.Config) {
 }
 
 func checkCert(d *checkup, cfg *agent.Config) {
-	const what = "сертификат"
+	const what = "сертификат агента"
 	const fix = "новый: one agent init --no-encryption --agent-dir <пустой каталог>, перенесите из него tls сюда, " +
-		"перезапустите агента и повторите one agent trust на своих машинах"
+		"перезапустите агента и повторите one agent connect на своих машинах"
 	cert, err := agent.ReadCert(cfg.Path(agent.CertFile))
 	if err == nil {
 		if _, err = cfg.Certificate(); errors.Is(err, agent.ErrLocked) {
@@ -227,9 +209,9 @@ func checkCluster(ctx context.Context, d *checkup, cfg *agent.Config) {
 		case b.Ref != "":
 			refs = append(refs, b)
 		case b.File != "" && !ib.IsBase(b.File):
-			d.fail("база "+name, "нет файловой базы "+b.File, "one agent config set bases."+name+".file КАТАЛОГ")
+			d.fail("база агента "+name, "нет файловой базы "+b.File, "one agent config set bases."+name+".file КАТАЛОГ")
 		case b.File != "":
-			d.ok("база "+name, string(b.Role)+", "+b.File)
+			d.ok("база агента "+name, string(b.Role)+", "+b.File)
 		}
 	}
 	const what = "кластер"
@@ -252,9 +234,9 @@ func checkCluster(ctx context.Context, d *checkup, cfg *agent.Config) {
 	d.ok(what, fmt.Sprintf("%s отвечает, баз в нем %d", k.Agent, len(have)))
 	for _, b := range refs {
 		if _, ok := have[strings.ToLower(b.Ref)]; ok {
-			d.ok("база "+b.Name, string(b.Role)+", в кластере "+b.Ref)
+			d.ok("база агента "+b.Name, string(b.Role)+", в кластере "+b.Ref)
 		} else {
-			d.fail("база "+b.Name, "в кластере нет базы "+b.Ref, "one agent config set bases."+b.Name+".ref ИМЯ")
+			d.fail("база агента "+b.Name, "в кластере нет базы "+b.Ref, "one agent config set bases."+b.Name+".ref ИМЯ")
 		}
 	}
 }
@@ -281,8 +263,8 @@ func checkDisk(d *checkup, cfg *agent.Config) {
 	}
 }
 
-func checkUsers(d *checkup, cfg *agent.Config) {
-	const what = "пользователи"
+func checkKeys(d *checkup, cfg *agent.Config) {
+	const what = "ключи агента"
 	users, err := agent.OpenUsers(cfg.Path(agent.UsersFile)).List()
 	if err != nil {
 		d.fail(what, err.Error(), "исправьте "+agent.UsersFile)
@@ -301,10 +283,10 @@ func checkUsers(d *checkup, cfg *agent.Config) {
 	}
 	switch {
 	case len(active) == 0:
-		d.warn(what, "ни одного действующего ключа: к агенту никто не войдет", "one agent user add <имя>")
+		d.warn(what, "ни одного действующего: к агенту никто не войдет", "one agent key add <имя>")
 	case len(ending) > 0:
-		d.warn(what, "скоро кончаются ключи: "+strings.Join(ending, ", "), "one agent user rotate <имя>")
+		d.warn(what, "скоро кончаются: "+strings.Join(ending, ", "), "one agent key rotate <имя>")
 	default:
-		d.ok(what, fmt.Sprintf("с действующим ключом %d: %s", len(active), strings.Join(active, ", ")))
+		d.ok(what, fmt.Sprintf("действующих %d: %s", len(active), strings.Join(active, ", ")))
 	}
 }

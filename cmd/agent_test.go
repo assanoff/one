@@ -86,28 +86,28 @@ func TestAgentExitCodes(t *testing.T) {
 		code int
 	}{
 		{[]string{"agent", "init", "--agent-dir", dir}, ExitRefused},
-		{[]string{"agent", "user", "add", "bob", "--agent-dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "Bob", "--bases", "*", "--agent-dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "bob", "--scope", "root", "--bases", "*", "--agent-dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--expires", "soon", "--agent-dir", dir}, ExitUsage},
-		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--agent-dir", dir}, ExitOK},
-		{[]string{"agent", "user", "add", "bob", "--bases", "*", "--agent-dir", dir}, ExitRefused},
-		{[]string{"agent", "user", "revoke", "nobody", "--agent-dir", dir}, ExitNotFound},
-		{[]string{"agent", "user", "revoke", "bob", "--agent-dir", dir}, ExitOK},
-		{[]string{"agent", "user", "rotate", "bob", "--agent-dir", dir}, ExitOK},
-		{[]string{"agent", "user", "list", "--agent-dir", filepath.Join(h, "none")}, ExitNotFound},
+		{[]string{"agent", "key", "add", "bob", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "key", "add", "Bob", "--bases", "*", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "key", "add", "bob", "--scope", "root", "--bases", "*", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "key", "add", "bob", "--bases", "*", "--expires", "soon", "--agent-dir", dir}, ExitUsage},
+		{[]string{"agent", "key", "add", "bob", "--bases", "*", "--agent-dir", dir}, ExitOK},
+		{[]string{"agent", "key", "add", "bob", "--bases", "*", "--agent-dir", dir}, ExitRefused},
+		{[]string{"agent", "key", "revoke", "nobody", "--agent-dir", dir}, ExitNotFound},
+		{[]string{"agent", "key", "revoke", "bob", "--agent-dir", dir}, ExitOK},
+		{[]string{"agent", "key", "rotate", "bob", "--agent-dir", dir}, ExitOK},
+		{[]string{"agent", "key", "ls", "--agent-dir", filepath.Join(h, "none")}, ExitNotFound},
 		{[]string{"agent", "serve", "--agent-dir", filepath.Join(h, "none")}, ExitNotFound},
-		{[]string{"agent", "trust", "srv1", "http://a"}, ExitUsage},
-		{[]string{"agent", "trust", "Srv", "https://a"}, ExitUsage},
-		{[]string{"agent", "trust", "srv1", "https://a", "--key", "plain"}, ExitUsage},
+		{[]string{"agent", "connect", "srv1", "http://a"}, ExitUsage},
+		{[]string{"agent", "connect", "Srv", "https://a"}, ExitUsage},
+		{[]string{"agent", "connect", "srv1", "https://a", "--key", "plain"}, ExitUsage},
 	} {
 		if code, _, errOut := run(t, tc.args...); code != tc.code {
 			t.Errorf("one %s = %d, want %d: %s", strings.Join(tc.args, " "), code, tc.code, errOut)
 		}
 	}
-	code, out, _ = run(t, "agent", "user", "list", "--agent-dir", dir)
+	code, out, _ = run(t, "agent", "key", "ls", "--agent-dir", dir)
 	if code != ExitOK || !strings.Contains(out, "bob") || !strings.Contains(out, "действует") {
-		t.Errorf("user list = %d:\n%s", code, out)
+		t.Errorf("key ls = %d:\n%s", code, out)
 	}
 }
 

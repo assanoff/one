@@ -35,7 +35,7 @@ func (p Platform) Exe(name string) string {
 // Designer is 1cv8.exe, the thick client that runs the Designer.
 func (p Platform) Designer() string { return p.Exe("1cv8.exe") }
 
-// Tools names what this version has, for "platform list".
+// Tools names what this version has, for one platform.
 func (p Platform) Tools() []string {
 	var have []string
 	for _, t := range []struct{ file, name string }{

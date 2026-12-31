@@ -73,8 +73,8 @@ func (s *Server) permission(ctx context.Context, op *Op, a cluster.Auth) (string
 	case l.SessionsDeny && l.Code != "": // before its hours too: they may begin while op runs
 		return l.Code, nil
 	case l.Denies(time.Now()):
-		return "", config.Refused("вход в %s закрыт без кода разрешения: one cluster unlock -b %s%s или "+
-			"one cluster lock с --code", b.Name, b.Name, allowProd(b))
+		return "", config.Refused("вход в %s закрыт без кода разрешения: one base unlock %s%s или "+
+			"one base lock с --code", b.Name, b.Name, allowProd(b))
 	}
 	return "", nil
 }

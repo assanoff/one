@@ -60,9 +60,9 @@ func diffHome(t *testing.T) string {
 	return h
 }
 
-// TestCfgDiff: with two names the one compares two configurations, with one
-// or none the two of a base, as F7 will.
-func TestCfgDiff(t *testing.T) {
+// TestDiff: with two names one compares two configurations, with --pending the
+// two of a base, as F7 will.
+func TestDiff(t *testing.T) {
 	h := diffHome(t)
 	before, after := filepath.Join(h, "old.cf"), filepath.Join(h, "new.cf")
 	const pending = "/CompareCfg -FirstConfigurationType DBConfiguration -SecondConfigurationType MainConfiguration " +
@@ -72,21 +72,22 @@ func TestCfgDiff(t *testing.T) {
 		code int
 		says []string
 	}{
-		{"-n", ExitOK, []string{filepath.Join(h, "shop-one"), pending + "Brief"}},
-		{"-n --full", ExitOK, []string{pending + "Full"}},
-		{"copy -n --objects", ExitOK, []string{filepath.Join(h, "copy"), pending}},
-		{"-b copy -n", ExitOK, []string{filepath.Join(h, "copy"), pending}},
-		{"-b copy copy -n", ExitOK, []string{pending}},
-		{"live -n", ExitOK, []string{filepath.Join(h, "live"), pending}}, // prod is only read
-		{"gone", ExitNotFound, []string{"нет файловой базы"}},
-		{before, ExitUsage, []string{"файл .cf", "one cfg diff shop-one vendor.cf"}},
-		{"none.cf", ExitUsage, []string{"one cfg diff shop-one vendor.cf"}},
-		{"vendor", ExitUsage, []string{"one cfg diff shop-one vendor.cf"}},
-		{"-b vendor", ExitUsage, []string{"one cfg diff shop-one vendor.cf"}},
-		{"--db", ExitUsage, []string{"--db нужен только для двух"}},
-		{"copy --by-name", ExitUsage, []string{"--by-name нужен только для двух"}},
-		{"-b copy " + after, ExitUsage, []string{"база названа дважды", "one cfg diff copy " + after}},
-		{"-b copy live vendor", ExitUsage, []string{"-b copy лишний"}},
+		{"--pending -n", ExitOK, []string{filepath.Join(h, "shop-one"), pending + "Brief"}},
+		{"--pending -n --full", ExitOK, []string{pending + "Full"}},
+		{"--pending copy -n --objects", ExitOK, []string{filepath.Join(h, "copy"), pending}},
+		{"--pending live -n", ExitOK, []string{filepath.Join(h, "live"), pending}}, // prod is only read
+		{"--pending gone", ExitNotFound, []string{"нет файловой базы"}},
+		{"--pending vendor", ExitUsage, []string{"это файл .cf", "one diff vendor <вторая>"}},
+		{"--pending copy live", ExitUsage, []string{"лишний аргумент live"}},
+		{"--pending --db", ExitUsage, []string{"--db работает только с двумя конфигурациями"}},
+		{"--pending copy --by-name", ExitUsage, []string{"--by-name работает только с двумя"}},
+		{"--pending --all", ExitUsage, []string{"--all работает только в сверке проекта с продом"}},
+		{"gone", ExitNotFound, []string{"нет проекта gone"}},
+		{"copy", ExitUsage, []string{"copy не проект", "one diff copy <вторая>", "one diff --pending copy\n"}},
+		{before, ExitUsage, []string{"не проект, а база или файл .cf", "one diff " + before + " <вторая>"}},
+		{"--full", ExitUsage, []string{"--full работает только с двумя конфигурациями или с --pending"}},
+		{"-b copy", ExitUsage, []string{"нет флага -b"}},
+		{"live copy --prod-dir x", ExitUsage, []string{"--prod-dir работает только в сверке"}},
 		{"live copy vendor", ExitUsage, []string{"лишний аргумент vendor"}},
 		{"copy --with main", ExitUsage, []string{"нет флага --with"}},
 		{before + " " + after + " --db", ExitUsage, []string{"--db работает для баз"}},
@@ -100,22 +101,22 @@ func TestCfgDiff(t *testing.T) {
 		{"live copy -n", ExitOK, []string{filepath.Join(h, "live") + " ", "/DumpCfg", "first.cf", "second.cf"}}, // prod is only read
 		{"shop-one " + after + " -n --db", ExitOK, []string{"/DumpDBCfg"}},
 	} {
-		code, out, stderr := run(t, append([]string{"cfg", "diff"}, strings.Fields(tc.args)...)...)
+		code, out, stderr := run(t, append([]string{"diff"}, strings.Fields(tc.args)...)...)
 		if code != tc.code || out != "" {
-			t.Errorf("one cfg diff %s: exit %d, want %d, stdout %q\n%s", tc.args, code, tc.code, out, stderr)
+			t.Errorf("one diff %s: exit %d, want %d, stdout %q\n%s", tc.args, code, tc.code, out, stderr)
 		}
 		for _, s := range tc.says {
 			if !strings.Contains(stderr, s) {
-				t.Errorf("one cfg diff %s: no %q in\n%s", tc.args, s, stderr)
+				t.Errorf("one diff %s: no %q in\n%s", tc.args, s, stderr)
 			}
 		}
 	}
 }
 
-// TestCfgDiffAgent: the .cf of a base behind an agent is dumped by it with a
+// TestDiffAgentBases: the .cf of a base behind an agent is dumped by it with a
 // key that only reads, the main configuration or with --db the other one,
 // and nothing stays there.
-func TestCfgDiffAgent(t *testing.T) {
+func TestDiffAgentBases(t *testing.T) {
 	s := newStand(t)
 	s.set(t, "shop-prod", conf("<a>1</a>\n"))
 	s.set(t, "shop-test", conf("<a>1</a>\n"))
@@ -131,7 +132,7 @@ func TestCfgDiffAgent(t *testing.T) {
 		{[]string{"--objects"}, "Catalog.Товары\n"},
 		{[]string{"--objects", "--db"}, ""},
 	} {
-		code, out, errOut := run(t, append([]string{"cfg", "diff", "shop-prod", "shop-test"}, tc.args...)...)
+		code, out, errOut := run(t, append([]string{"diff", "shop-prod", "shop-test"}, tc.args...)...)
 		if code != ExitOK || out != tc.out || strings.Count(errOut, "cfg.dump") != 2 {
 			t.Errorf("%q: exit %d, %q\n%s", tc.args, code, out, errOut)
 		}
@@ -141,9 +142,9 @@ func TestCfgDiffAgent(t *testing.T) {
 	}
 }
 
-// TestCfgDiffOne: what F7 will change on one base, by its agent with a key
+// TestDiffPending: what F7 will change on one base, by its agent with a key
 // that only reads and here, in the same words and the same JSON.
-func TestCfgDiffOne(t *testing.T) {
+func TestDiffPending(t *testing.T) {
 	s := newStand(t)
 	files := conf("<a>1</a>\n")
 	files["Catalogs/Бренды.xml"] = "<a>1</a>\n"
@@ -157,16 +158,16 @@ func TestCfgDiffOne(t *testing.T) {
 	s.set(t, "shop-prod", files)
 	s.key(t, "reader", "read")
 	for _, base := range []string{"shop-test", there} {
-		code, out, errOut := run(t, "cfg", "diff", base)
+		code, out, errOut := run(t, "diff", "--pending", base)
 		if code != ExitOK || !strings.Contains(out, "***Справочник.Бренды") ||
 			!strings.Contains(errOut, "первая: конфигурация базы данных; вторая: основная конфигурация; отличается объектов: 1") {
 			t.Errorf("%s: exit %d\n%s%s", base, code, out, errOut)
 		}
-		if code, out, errOut = run(t, "cfg", "diff", "-b", base, "--objects"); code != ExitOK || out != "Catalog.Бренды\n" {
+		if code, out, errOut = run(t, "diff", "--pending", base, "--objects"); code != ExitOK || out != "Catalog.Бренды\n" {
 			t.Errorf("%s --objects: exit %d\n%s%s", base, code, out, errOut)
 		}
 		var d cfgDiff
-		code, out, errOut = run(t, "cfg", "diff", base, "--json")
+		code, out, errOut = run(t, "diff", "--pending", base, "--json")
 		if err := json.Unmarshal([]byte(out), &d); err != nil {
 			t.Fatalf("%v\n%s%s", err, out, errOut)
 		}
@@ -175,7 +176,7 @@ func TestCfgDiffOne(t *testing.T) {
 			t.Errorf("%s --json: exit %d, %+v\n%s", base, code, d, errOut)
 		}
 	}
-	code, out, errOut := run(t, "cfg", "diff", "shop-prod")
+	code, out, errOut := run(t, "diff", "--pending", "shop-prod")
 	if code != ExitOK || out != "" || !strings.Contains(errOut, "отличий нет: конфигурация базы данных и основная конфигурация") {
 		t.Errorf("nothing pending: exit %d\n%s%s", code, out, errOut)
 	}
@@ -196,7 +197,7 @@ func TestCfgMergeExitCodes(t *testing.T) {
 		code int
 		says string
 	}{
-		{"vendor", ExitUsage, "one cfg diff <база> <источник> --objects"},
+		{"vendor", ExitUsage, "one diff <база> <источник> --objects"},
 		{"--take Catalog.Товары", ExitUsage, "нужно указать <источник>"},
 		{"vendor --take Товары", ExitUsage, "нужно полное имя объекта"},
 		{"vendor --take Справочник.Товары.Реквизит.Цена", ExitUsage, "объект берется целиком, например Catalog.Товары"},
@@ -245,19 +246,19 @@ func TestBaseCheck(t *testing.T) {
 		says []string
 	}{
 		{"-n", ExitOK, []string{shop, "/IBCheckAndRepair -LogAndRefsIntegrity -TestOnly"}},
-		{"-b copy --repair -n", ExitOK, []string{"before-repair-", "-ReIndex -LogIntegrity -RecalcTotals -BadRefNone", "-TestOnly"}},
-		{"-b copy --repair --bad-refs clear --no-backup -n", ExitOK, []string{"-LogAndRefsIntegrity -RecalcTotals -BadRefClear"}},
-		{"-b copy --repair", ExitUsage, []string{"Подтвердите флагом --yes"}},
-		{"-b copy --bad-refs clear", ExitUsage, []string{"--bad-refs работает только вместе с --repair"}},
-		{"-b copy --no-backup", ExitUsage, []string{"--no-backup работает только вместе с --repair"}},
-		{"-b copy --repair --bad-refs all", ExitUsage, []string{"нужно clear или create"}},
-		{"-b copy --repair --bad-refs=", ExitUsage, []string{"нужно clear или create"}},
-		{"-b live", ExitRefused, []string{"база live рабочая"}},
-		{"-b live --repair --yes", ExitRefused, []string{"база live рабочая"}},
-		{"-b server", ExitRefused, []string{"роль не указана"}},
-		{"-b vendor", ExitRefused, []string{"файл .cf"}},
-		{"-b gone", ExitNotFound, nil},
-		{"copy", ExitUsage, []string{"лишний аргумент"}},
+		{"copy --repair -n", ExitOK, []string{"before-repair-", "-ReIndex -LogIntegrity -RecalcTotals -BadRefNone", "-TestOnly"}},
+		{"copy --repair --bad-refs clear --no-backup -n", ExitOK, []string{"-LogAndRefsIntegrity -RecalcTotals -BadRefClear"}},
+		{"copy --repair", ExitUsage, []string{"Подтвердите флагом --yes"}},
+		{"copy --bad-refs clear", ExitUsage, []string{"--bad-refs работает только вместе с --repair"}},
+		{"copy --no-backup", ExitUsage, []string{"--no-backup работает только вместе с --repair"}},
+		{"copy --repair --bad-refs all", ExitUsage, []string{"нужно clear или create"}},
+		{"copy --repair --bad-refs=", ExitUsage, []string{"нужно clear или create"}},
+		{"live", ExitRefused, []string{"база live рабочая"}},
+		{"live --repair --yes", ExitRefused, []string{"база live рабочая"}},
+		{"server", ExitRefused, []string{"роль не указана"}},
+		{"vendor", ExitRefused, []string{"файл .cf"}},
+		{"gone", ExitNotFound, nil},
+		{"copy live", ExitUsage, []string{"лишний аргумент live"}},
 	} {
 		code, _, stderr := run(t, append([]string{"base", "check"}, strings.Fields(tc.args)...)...)
 		if code != tc.code {
@@ -278,7 +279,7 @@ func TestBaseCheck(t *testing.T) {
 func TestBaseCheckAgent(t *testing.T) {
 	ops := fakeAgent(t)
 	for _, b := range []string{"shop-prod", "shop-test"} {
-		code, _, stderr := run(t, "base", "check", "-b", b, "--repair", "--yes")
+		code, _, stderr := run(t, "base", "check", b, "--repair", "--yes")
 		if got := ops(); code != ExitRefused || len(got) > 0 || !strings.Contains(stderr, "делает человек") {
 			t.Errorf("%s: exit %d, operations %q\n%s", b, code, got, stderr)
 		}

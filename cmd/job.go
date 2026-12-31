@@ -40,7 +40,7 @@ func newJobCmd(a *app) *cobra.Command {
 Номер ищется у агента --agent, а без него сразу у всех агентов из настроек;
 сколько ждать ответа, задает agent-wait в файле настроек.`,
 	}
-	c.AddCommand(newJobListCmd(a), newJobStatusCmd(a), newJobLogCmd(a), newJobWaitCmd(a), newJobGetCmd(a),
+	c.AddCommand(newJobLsCmd(a), newJobStatusCmd(a), newJobLogCmd(a), newJobWaitCmd(a), newJobGetCmd(a),
 		newJobCancelCmd(a))
 	return c
 }
@@ -313,11 +313,11 @@ func (a *app) completeJob(agentName *string, ops func(context.Context, *agent.Cl
 	}
 }
 
-func newJobListCmd(a *app) *cobra.Command {
+func newJobLsCmd(a *app) *cobra.Command {
 	var agentName, base, state string
 	c := &cobra.Command{
-		Use:     "list",
-		Aliases: []string{"ls"},
+		Use:     "ls",
+		Aliases: []string{"list"},
 		Short:   "Список операций агентов",
 		Long: `Операции, которые агенты помнят со своего последнего запуска, новые сверху: номер,
 операция, база, состояние, начало, длительность, чей ключ, агент. Состояния:
@@ -330,8 +330,8 @@ queued в очереди, running идет, done выполнена, failed ош
 
 В конвейере нет заголовка, поля через табуляцию. В --json нет результатов
 операций, их печатает one job status.`,
-		Example: `  one job list
-  one job list -b shop-prod
+		Example: `  one job ls
+  one job ls -b shop-prod
   one job ls --state running --json`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -544,8 +544,9 @@ func newJobLogCmd(a *app) *cobra.Command {
 	var agentName string
 	var follow bool
 	c := &cobra.Command{
-		Use:   "log <номер>",
-		Short: "Журнал операции",
+		Use:        "log <номер>",
+		SuggestFor: []string{"logs"},
+		Short:      "Журнал операции",
 		Long: `Печатает в stdout журнал операции: ее шаги и вывод Конфигуратора. У идущей операции
 это то, что в нем уже есть; с -f новое печатается по мере появления, до конца
 операции. Ctrl+C прекращает печать, а не операцию. Код 0, чем бы операция ни
@@ -629,8 +630,8 @@ func newJobWaitCmd(a *app) *cobra.Command {
 		Long: `Ждет конца операции и завершается с тем же кодом, с каким завершилась бы команда
 без -d: 0, если операция выполнена, иначе 1, 5 и другие. В stdout печатается то,
 что напечатала бы та команда: сообщения и результат exec, call и run, отчет
-cfg diff. Файлы операции скачивает one job get. Доставку one push сверяет с git
-только сам, без -d; здесь код говорит о доставке.
+one diff --pending. Файлы операции скачивает one job get. Доставку one push
+сверяет с git только сам, без -d; здесь код говорит о доставке.
 
 Ждет без предела. --for ограничивает ожидание. Общий флаг --timeout здесь ни при
 чем: это предел запуска платформы. Ctrl+C прекращает ожидание, а не операцию.
@@ -734,7 +735,7 @@ func newJobGetCmd(a *app) *cobra.Command {
 	var agentName, out string
 	var rm bool
 	c := &cobra.Command{
-		Use:   "get <номер>",
+		Use:   "get <номер> [-o <файл|каталог>]",
 		Short: "Скачивание файлов операции",
 		Long: `Скачивает файлы, которые операция оставила на агенте: .dt от base dump, .cf от cfg
 dump, основную конфигурацию до и после one push. Печатает пути в stdout по одному
@@ -784,7 +785,7 @@ dump, основную конфигурацию до и после one push. П�
 		},
 	}
 	a.jobAgentFlag(c, &agentName)
-	c.Flags().StringVarP(&out, "output", "o", "", "файл или каталог (по умолчанию текущий каталог, имена как на агенте)")
+	outputFlag(c, &out, "файл или каталог (по умолчанию текущий каталог, имена как на агенте)")
 	c.Flags().BoolVar(&rm, "rm", false, "удалить файлы на агенте, когда они скачаны")
 	c.ValidArgsFunction = operands(a.completeJob(&agentName, withFiles))
 	return c
@@ -838,7 +839,8 @@ func newJobCancelCmd(a *app) *cobra.Command {
 останавливается. Прервать операцию может тот, кто ее запустил, или ключ с правом
 act на ее базу. --allow-prod и для рабочей базы не нужен: операция названа
 номером, а остановка ничего на базу не приносит. Доставка, прерванная на загрузке,
-могла изменить основную конфигурацию: это покажет one cfg diff <база>.
+могла изменить основную конфигурацию: это покажет one diff --pending
+<база>.
 
 Если операция уже кончилась, отказ (код 5).`,
 		Example: `  one job cancel op_06B9QASGPR14N0CF
@@ -878,7 +880,7 @@ act на ее базу. --allow-prod и для рабочей базы не ну
 				say(a, c, "операция %s прервана: %s %s", j.ID, j.what(), j.Base)
 			}
 			if slices.Contains([]string{"push", "cfg.load", "cfg.rollback"}, j.Op.Op) && !j.Preview {
-				say(a, c, "изменилась ли основная конфигурация, покажет one cfg diff %s", j.Base)
+				say(a, c, "изменилась ли основная конфигурация, покажет one diff --pending %s", j.Base)
 			}
 			if a.json {
 				return printJSON(c, j)

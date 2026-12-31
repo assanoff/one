@@ -239,7 +239,7 @@ func TestAgentConfigView(t *testing.T) {
 }
 
 // TestAgentBase: base add with a person and without one, what it says of the
-// sign-in, base list and base rm.
+// sign-in, base ls and base rm.
 func TestAgentBase(t *testing.T) {
 	const start = "allow-from: [127.0.0.1]\nlisten: 127.0.0.1:0\n# all of them\nbases: {} # none\n"
 	var tried []string
@@ -281,7 +281,7 @@ func TestAgentBase(t *testing.T) {
 
 	answers(t, answer{"базы кластера: 1 Shop, 2 crm\nкакая из них, номер или имя [Shop]", ""}, answer{"роль, prod | test | dev | data | scratch [prod]", "x"},
 		answer{"неизвестная роль \"x\" (prod, test, dev, data, scratch)\nроль", ""}, answer{"чтения данных (-: в базе нет пользователей) [ro]", ""}, answer{"пароль ro", "s3cret-1"}, answer{"Конфигуратора (-: не нужен) [admin]", "root"}, answer{"пароль root", "s3cret-2"})
-	try(0, "==> ro входит\n==> root входит\n==> записано: база shop-prod\n==> дальше: one agent user add ИМЯ", "base", "add", "shop-prod")
+	try(0, "==> ro входит\n==> root входит\n==> записано: база shop-prod\n==> дальше: one agent key add ИМЯ", "base", "add", "shop-prod")
 	triedAre("Shop ro:s3cret-1", "Shop root:s3cret-2")
 	if secret("bases.shop-prod.data.password") != "s3cret-1" || secret("bases.shop-prod.admin.password") != "s3cret-2" {
 		t.Error("the passwords are not in secrets.yaml")
@@ -330,18 +330,18 @@ func TestAgentBase(t *testing.T) {
 	try(0, "==> без пользователя входит", "base", "add", "plain", "--file", dir, "--data-user=", "--admin-user=")
 	triedAre(dir + " :")
 
-	list := try(0, "", "base", "list")
+	list := try(0, "", "base", "ls")
 	for _, line := range []string{
 		"shop-prod  prod  Shop@localhost  ro, пароль задан  root, пароль задан", "erp prod erp@localhost ro, пароль не задан admin, пароль не задан",
 		"crm-test test crm@localhost ro, без пароля admin, пароль задан", "copy data " + filepath.Join(dir, "copy") + " ro, без пароля нет",
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(list), " "), strings.Join(strings.Fields(line), " ")) {
-			t.Errorf("base list has no %q:\n%s", line, list)
+			t.Errorf("base ls has no %q:\n%s", line, list)
 		}
 	}
 	var rows []agentBaseRow
-	if err := json.Unmarshal([]byte(try(0, "", "base", "list", "--json")), &rows); err != nil || len(rows) != 5 {
-		t.Errorf("base list --json: %v, %+v", err, rows)
+	if err := json.Unmarshal([]byte(try(0, "", "base", "ls", "--json")), &rows); err != nil || len(rows) != 5 {
+		t.Errorf("base ls --json: %v, %+v", err, rows)
 	}
 
 	try(4, "нет базы none", "base", "rm", "none")
@@ -433,18 +433,18 @@ func TestUserAddTells(t *testing.T) {
 		listen string
 		want   string
 	}{
-		{[]string{"1c.example.com"}, ":3246", "one agent trust srv.1 https://1c.example.com:3246 --fingerprint "},
-		{nil, ":3246", "one agent trust с адресом этого сервера"},
-		{nil, "192.0.2.10:3246", "one agent trust srv.1 https://192.0.2.10:3246 --fingerprint "},
+		{[]string{"1c.example.com"}, ":3246", "one agent connect srv.1 https://1c.example.com:3246 --fingerprint "},
+		{nil, ":3246", "one agent connect с адресом этого сервера"},
+		{nil, "192.0.2.10:3246", "one agent connect srv.1 https://192.0.2.10:3246 --fingerprint "},
 		{[]string{"1c.example.com"}, "127.0.0.1:3246", ""},
 	} {
 		dir, _ := configured(t, agent.ModeOpen, "name: SRV.1\nlisten: '"+tc.listen+"'\nallow-from: [127.0.0.1]\n")
 		if _, err := agent.OpenSecrets(dir).Renew(t.Context(), "", false, tc.hosts); err != nil {
 			t.Fatal(err)
 		}
-		code, out, errOut := inDir(t, dir, "user", "add", "alice", "--scope", "read", "--bases", "*")
+		code, out, errOut := inDir(t, dir, "key", "add", "alice", "--scope", "read", "--bases", "*")
 		if code != 0 || !strings.HasPrefix(out, "one_k1_") || strings.Count(out, "\n") != 1 ||
-			!strings.Contains(errOut, tc.want) || (tc.want == "") == strings.Contains(errOut, "agent trust") {
+			!strings.Contains(errOut, tc.want) || (tc.want == "") == strings.Contains(errOut, "agent connect") {
 			t.Errorf("%+v: code %d\n%s%s", tc, code, out, errOut)
 		}
 	}

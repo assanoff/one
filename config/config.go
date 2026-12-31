@@ -60,7 +60,7 @@ type BaseSpec struct {
 	Agent      string   `mapstructure:"agent"`   // read through this agent, under the same name
 }
 
-// AgentSpec is an one agent on a 1C server, as one agent trust writes it.
+// AgentSpec is an one agent on a 1C server, as one agent connect writes it.
 type AgentSpec struct {
 	URL         string `mapstructure:"url"`
 	Fingerprint string `mapstructure:"fingerprint"` // of its certificate
@@ -172,7 +172,7 @@ func (a *AgentSpec) Check() error {
 	case !strings.HasPrefix(a.URL, "https://"):
 		return fmt.Errorf("url %q: нужен https://сервер:порт", a.URL)
 	case a.Fingerprint == "":
-		return errors.New("нет fingerprint: one agent trust сверит и запишет его")
+		return errors.New("нет fingerprint: one agent connect сверит и запишет его")
 	}
 	if err := CheckRef(a.Key); err != nil {
 		return fmt.Errorf("key: %w", err)

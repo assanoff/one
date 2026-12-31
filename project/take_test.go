@@ -476,7 +476,7 @@ func TestTakeRefused(t *testing.T) {
 	}{
 		{"a file not loaded", "Catalog.Товары", func(t *testing.T, b *bench) {
 			put(t, b.Root, "Catalogs/Склады.xml", "<MetaDataObject><Catalog>x</Catalog></MetaDataObject>", time.Now().Add(time.Minute))
-		}, config.ErrRefused, "сначала загрузите их: one deploy"},
+		}, config.ErrRefused, "сначала загрузите их: one load"},
 		{"an edit in the base", "Catalog.Товары", func(t *testing.T, b *bench) {
 			b.base["Catalog.Склады"] = "in the Designer"
 		}, config.ErrRefused, "правки, которых нет ни в рабочем дереве, ни в git"},

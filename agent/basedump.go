@@ -65,7 +65,7 @@ func baseDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error 
 func busyBase(b *Base, sessions []string) error {
 	hint := "закройте их и повторите"
 	if b.Ref != "" {
-		hint = fmt.Sprintf("все сеансы: one cluster session list -b %s; завершить: one cluster session kill -b %s%s",
+		hint = fmt.Sprintf("все сеансы: one session ls %s; завершить: one session kill %s%s",
 			b.Name, b.Name, allowProd(b))
 	}
 	return config.Refused("база %s занята, .dt не выгружен:\n    %s\n%s", b.Name, strings.Join(sessions, "\n    "), hint)

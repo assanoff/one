@@ -38,7 +38,7 @@ const (
 	NoticeFailed   = "failed"
 	NoticeCanceled = "canceled"
 	NoticeWaiting  = "waiting" // a push is done, and the database waits for F7
-	NoticeTest     = "test"    // of no operation: one agent notify test
+	NoticeTest     = "test"    // of no operation: one agent notify
 )
 
 // noticeEvents are the events a recipient may ask for.

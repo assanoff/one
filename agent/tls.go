@@ -30,7 +30,7 @@ import (
 // MakeCert makes a self-signed certificate for the agent and its key, both in
 // PEM, for the host names and addresses given plus this machine's name and
 // localhost. Clients do not trust it by a CA: they keep its fingerprint (one
-// agent trust) and compare it at every connection.
+// agent connect) and compare it at every connection.
 func MakeCert(hosts []string) (certPEM, keyPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -194,7 +194,7 @@ func PinnedTLS(fingerprint string) *tls.Config {
 			if !SameFingerprint(got, fingerprint) {
 				return fmt.Errorf("%w: отпечаток %s, а записан %s; "+
 					"если агент переустановлен, сверьте отпечаток с one agent status на сервере "+
-					"и повторите one agent trust", ErrCertificate, got, fingerprint)
+					"и повторите one agent connect", ErrCertificate, got, fingerprint)
 			}
 			return nil
 		},

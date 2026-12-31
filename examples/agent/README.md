@@ -11,7 +11,7 @@
 ## Попробовать на своей машине
 
 Сервер 1С для этого не нужен: агент обслуживает и файловые базы. Понадобятся проект из
-[shop](../shop/) и зарегистрированный COM-коннектор (`one platform com`).
+[shop](../shop/) и зарегистрированный COM-коннектор (`one platform`).
 
 База из выпуска в роли рабочей, каталог агента и ключ (из каталога проекта `shop`):
 
@@ -20,7 +20,7 @@ one base create C:/1C/bases/shop-test --from "$(one release)"
 export ONE_AGENT_DIR=C:/1C/agent-try
 one agent init --listen 127.0.0.1:3230 --no-encryption --allow-from 127.0.0.1
 one agent base add shop-test --file C:/1C/bases/shop-test --role dev --data-user= --admin-user=
-export ONE_AGENT_KEY_TRY=$(one agent user add me --scope read,act --bases '*')
+export ONE_AGENT_KEY_TRY=$(one agent key add me --scope read,act --bases '*')
 ```
 
 Запустите агента в другом окне и не закрывайте его:
@@ -29,10 +29,10 @@ export ONE_AGENT_KEY_TRY=$(one agent user add me --scope read,act --bases '*')
 one agent serve --agent-dir C:/1C/agent-try
 ```
 
-Подключите его: `trust` покажет отпечаток и допишет `config.yaml`. Базу добавьте туда же, в `bases`:
+Подключите его: `connect` покажет отпечаток и допишет `config.yaml`. Базу добавьте туда же, в `bases`:
 
 ```sh
-one agent trust try https://127.0.0.1:3230
+one agent connect try https://127.0.0.1:3230
 ```
 
 ```yaml
@@ -46,9 +46,9 @@ bases:
 one query -b shop-test 'ВЫБРАТЬ Наименование ИЗ Справочник.Товары'
 sed -b -i 's/Остаток товара на сейчас/Остаток товара на складе/' CommonModules/УчетТоваров/Ext/Module.bsl
 git commit -am "Комментарий к остатку"
-one deploy --update-db && one release
+one load --update-db && one release
 one push shop-test                       # в основную конфигурацию
-one cfg diff shop-test                   # что изменит F7
+one diff --pending shop-test             # что изменит F7
 one cfg rollback -b shop-test            # передумали
 ```
 
@@ -69,4 +69,4 @@ powershell -ExecutionPolicy Bypass -File C:\1C\deliver.ps1 -Base shop-prod -Mess
 
 Ключу нужны права `read`, `act` и `prod-act`, а агенту `allow-prod-writes: true`. Пока скрипт ждет F7,
 вход закрыт. Если закрыть его окно крестиком, вход так и останется закрытым, откройте его сами:
-`one cluster unlock -b shop-prod --allow-prod --jobs`.
+`one base unlock shop-prod --allow-prod --jobs`.

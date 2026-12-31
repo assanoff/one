@@ -3,12 +3,12 @@
 
   1. one release                 .cf из HEAD, сверенный с git
   2. one push                    .cf в основную конфигурацию; пользователи работают
-  3. one cluster lock            вход закрыт, открыть его можно кодом
-  4. one cluster session kill    сеансы завершены
+  3. one base lock               вход закрыт, открыть его можно кодом
+  4. one session kill            сеансы завершены
   5. one base dump --keep        копия .dt остается на сервере
   6. человек: Конфигуратор, F7   только он меняет базу данных
-  7. one cfg diff                F7 принял все, что доставлено
-  8. one cluster unlock          вход открыт
+  7. one diff --pending          F7 принял все, что доставлено
+  8. one base unlock             вход открыт
 
 Что бы ни случилось после шага 3 (отказ, Ctrl+C), вход открывается обратно.
 Запускать в каталоге проекта:
@@ -32,7 +32,7 @@ function Invoke-One {
     if ($LASTEXITCODE -ne 0) { throw "one $($args[0..1] -join ' '): код $LASTEXITCODE" }
 }
 
-function Get-Pending { Invoke-One cfg diff $Base --json -q | ConvertFrom-Json }
+function Get-Pending { Invoke-One diff --pending $Base --json -q | ConvertFrom-Json }
 
 function Write-Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 
@@ -47,7 +47,7 @@ if ((Get-Pending).same) { Write-Host 'Принимать нечего: база 
 $jobs = @()
 try {
     Write-Step 'Закрываю вход'
-    $lock = 'cluster', 'lock', '-b', $Base, '--allow-prod', '--message', $Message, '--code', $Code
+    $lock = 'base', 'lock', $Base, '--allow-prod', '--message', $Message, '--code', $Code
     $was = Invoke-One @lock --json | ConvertFrom-Json
     # Регламентные задания, выключенные до нас (копия базы), так и остаются.
     if (-not $was.scheduled_jobs_deny) {
@@ -56,10 +56,10 @@ try {
     }
 
     Write-Step 'Сеансы'
-    Invoke-One cluster session kill -b $Base --allow-prod --message $Message --yes
+    Invoke-One session kill $Base --allow-prod --message $Message --yes
 
     Write-Step 'Копия базы: остается на сервере'
-    Invoke-One base dump -b $Base --keep
+    Invoke-One base dump $Base --keep
 
     Write-Step 'Очередь за вами'
     Write-Host "Откройте Конфигуратор базы $Base с параметром /UC$Code, нажмите F7 и закройте его."
@@ -73,7 +73,7 @@ try {
 }
 finally {
     Write-Step 'Открываю вход'
-    & one cluster unlock -b $Base --allow-prod @jobs   # дождется и прерванной операции
-    if ($LASTEXITCODE -ne 0) { Write-Warning "Вход в $Base не открылся: one cluster unlock -b $Base --allow-prod $jobs" }
+    & one base unlock $Base --allow-prod @jobs   # дождется и прерванной операции
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Вход в $Base не открылся: one base unlock $Base --allow-prod $jobs" }
 }
 Write-Host "`n$Base обновлена: $(Split-Path $cf -Leaf)" -ForegroundColor Green

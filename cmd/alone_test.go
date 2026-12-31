@@ -38,8 +38,8 @@ func TestNextStep(t *testing.T) {
 		{"no base", projectStatus{Head: head, Dirty: file, Dev: devStatus{Base: "shop-one", create: "shop-one", Missing: true, Full: "x"}}, "one base create shop-one"},
 		{"no base, though loaded once", projectStatus{Head: head, Dev: devStatus{Base: "shop-one", create: `D:\my bases\shop`, Missing: true, Synced: true}}, `one base create 'D:\my bases\shop'`},
 		{"the base of another project", projectStatus{Head: head, Dirty: file, Dev: devStatus{Owner: `C:\1C\shop`}}, ""},
-		{"files not loaded", projectStatus{Head: head, Dirty: file, Dev: devStatus{Objects: file}, Prod: same}, "one deploy"},
-		{"not checked", projectStatus{Head: head, Dirty: file, Dev: devStatus{Base: "shop-one", Synced: true, Unchecked: true}, Prod: same}, "one deploy"},
+		{"files not loaded", projectStatus{Head: head, Dirty: file, Dev: devStatus{Objects: file}, Prod: same}, "one load"},
+		{"not checked", projectStatus{Head: head, Dirty: file, Dev: devStatus{Base: "shop-one", Synced: true, Unchecked: true}, Prod: same}, "one load"},
 		{"not committed", projectStatus{Head: head, Dirty: file, Dev: synced}, "git commit"},
 		{"the first commit", projectStatus{Dirty: file, Dev: synced}, "git commit"},
 		{"no git", projectStatus{Dev: synced}, ""},
@@ -66,7 +66,7 @@ func TestNextStep(t *testing.T) {
 func TestStatusNext(t *testing.T) {
 	h := emptyHome(t)
 	shop := filepath.Join(h, "conf", "shop")
-	const create, deploy = "    дальше: one base create shop-one", "    дальше: one deploy"
+	const create, deploy = "    дальше: one base create shop-one", "    дальше: one load"
 	status := func(want string, argv ...string) {
 		t.Helper()
 		code, out, stderr := run(t, append([]string{"status"}, argv...)...)
@@ -82,7 +82,7 @@ func TestStatusNext(t *testing.T) {
 
 	_, out, _ := run(t, "status", "--json")
 	var list []projectStatus
-	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) != 1 || list[0].Next != "one deploy" {
+	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) != 1 || list[0].Next != "one load" {
 		t.Errorf("status --json: %v\n%s", err, out)
 	}
 	if err := putFiles(filepath.Join(h, "conf"), map[string]string{"crm/Configuration.xml": ""}); err != nil {
@@ -119,7 +119,7 @@ func TestStatusNewBase(t *testing.T) {
 	if _, out, _ := run(t, "status"); !strings.Contains(out, "shop-one = рабочее дерево, но проверка модулей не пройдена") {
 		t.Errorf("a check that has not passed:\n%s", out)
 	}
-	next("one deploy")
+	next("one load")
 	if err := os.Remove(left); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestStatusNewBase(t *testing.T) {
 	if err := a.forget(strings.ToUpper(base)); err != nil {
 		t.Fatal(err)
 	}
-	next("one deploy")
+	next("one load")
 
 	far := t.TempDir()
 	if err := putFiles(far, map[string]string{"shop/Configuration.xml": "", "shop/.env": "ONE_IB_PATH=" + filepath.Join(h, "my bases") + "\n"}); err != nil {

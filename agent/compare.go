@@ -154,7 +154,7 @@ const briefLines = 40
 func brief(c *platform.Comparison) string {
 	lines := strings.Split(c.Report, "\n")
 	if n := len(lines); n > briefLines {
-		lines = append(lines[:briefLines:briefLines], fmt.Sprintf("\t... и еще строк: %d (все покажет one cfg diff)", n-briefLines))
+		lines = append(lines[:briefLines:briefLines], fmt.Sprintf("\t... и еще строк: %d (все покажет one diff --pending)", n-briefLines))
 	}
 	return strings.Join(lines, "\n")
 }

@@ -17,8 +17,8 @@ one ls                                       # список баз
 one query -b shop 'ВЫБРАТЬ Наименование ИЗ Справочник.Товары'
 one exec -b shop --rollback check.bsl        # выполнить код с откатом изменений
 one base create C:/Temp/try --from shop.cf   # создать базу из .cf
-one cfg diff shop-one shop-prod              # сравнить конфигурации двух баз
-one cluster session list -b shop-prod        # сеансы рабочей базы
+one diff shop-one shop-prod                  # сравнить конфигурации двух баз
+one session ls shop-prod                     # сеансы рабочей базы
 ```
 
 ## Возможности
@@ -26,11 +26,11 @@ one cluster session list -b shop-prod        # сеансы рабочей ба�
 | Область | Операции | Команды |
 |---|---|---|
 | Информационные базы | создание, копирование, выгрузка и загрузка `.dt`, проверка целостности | `one base` |
-| Конфигурация | выгрузка, загрузка, сравнение, объединение, проверка модулей | `one cfg` |
+| Конфигурация | выгрузка, загрузка, сравнение, объединение, проверка модулей | `one cfg`, `one diff` |
 | Данные | запросы, метаданные, выполнение кода, пакетный запуск клиента | `one query`, `one exec`, `one run` |
 | Расширения, внешние обработки и отчеты | сборка из XML, загрузка в базу, выгрузка в XML | `one ext`, `one epf` |
-| Разработка в git | загрузка изменений в базу, выпуск `.cf` из коммита, доставка | `one deploy`, `one release`, `one push` |
-| Сервер 1С | просмотр и завершение сеансов, блокировка входа | `one cluster` |
+| Разработка в git | загрузка изменений в базу, выпуск `.cf` из коммита, доставка | `one load`, `one release`, `one push` |
+| Сервер 1С | просмотр и завершение сеансов, блокировка входа | `one session`, `one base lock` |
 
 ## Применение
 
@@ -66,9 +66,9 @@ one пока не запускает: там работают только ко�
 
 ```sh
 one base create shop --from shop.cf        # база C:\Users\<имя>\one\shop из .cf
-one base open -b shop                      # открыть в клиенте
+one base open shop                         # открыть в клиенте
 one describe -b shop Справочник.Товары     # реквизиты и табличные части
-one base dump -b shop -o C:/Temp/shop.dt   # выгрузить в .dt
+one base dump shop -o C:/Temp/shop.dt      # выгрузить в .dt
 ```
 
 База в другом каталоге или с паролем описывается в `C:\Users\<имя>\.config\one\config.yaml`:
@@ -87,7 +87,7 @@ bases:
 ```sh
 one init shop --prod-dir C:/1C/prod   # проект из C:/1C/prod/shop.cf, каталог ~/one/conf/shop
 cd ~/one/conf/shop
-one deploy --update-db   # загрузка изменений в базу разработки, проверка модулей
+one load --update-db     # загрузка изменений в базу разработки, проверка модулей
 one release              # выпуск .cf из коммита со сверкой с git
 one push --allow-prod    # доставка в рабочую базу через агента
 ```

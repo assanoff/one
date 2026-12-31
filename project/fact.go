@@ -162,7 +162,7 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 	}
 	if len(d.edits) > 0 && !overwrite {
 		return nil, refused("в %s правки, которых нет ни в рабочем дереве, ни в git (файлов: %d):\n%s\n"+
-			"если они нужны: one cfg export и коммит; если не нужны: one deploy --overwrite",
+			"если они нужны: one cfg export и коммит; если не нужны: one load --overwrite",
 			p.Base.Name, len(d.edits), firstLines(d.edits, 20))
 	}
 	if len(d.old) > 0 {

@@ -112,24 +112,24 @@ func TestNotify(t *testing.T) {
 	}
 }
 
-// TestNotifyTest: one agent notify test and its codes; no agent runs.
+// TestNotifyTest: one agent notify and its codes; no agent runs.
 func TestNotifyTest(t *testing.T) {
 	s := newStand(t)
 	got := s.notified(t)
 	s.srv.Close()
-	code, out, errOut := run(t, "agent", "notify", "test", "ci")
+	code, out, errOut := run(t, "agent", "notify", "ci")
 	if code != ExitOK || out != "" || !strings.Contains(errOut, "оповещение ci доставлено: Пробное оповещение ci от one на srv1") {
 		t.Errorf("ci = %d %q\n%s", code, out, errOut)
 	}
 	if n := <-got; n.Event != agent.NoticeTest || n.Op != "" {
 		t.Errorf("sent %+v", n)
 	}
-	code, out, errOut = run(t, "agent", "notify", "test", "ci", "--json")
+	code, out, errOut = run(t, "agent", "notify", "ci", "--json")
 	var n agent.Notice
 	if err := json.Unmarshal([]byte(out), &n); code != ExitOK || err != nil || n.ID != (<-got).ID {
 		t.Errorf("--json = %d, %v\n%s%s", code, err, out, errOut)
 	}
-	if code, _, errOut = run(t, "agent", "notify", "test", "ci", "-n"); code != ExitOK || len(got) != 0 ||
+	if code, _, errOut = run(t, "agent", "notify", "ci", "-n"); code != ExitOK || len(got) != 0 ||
 		!strings.Contains(errOut, "отправить пробное оповещение ci (http)") {
 		t.Errorf("-n = %d, sent %d\n%s", code, len(got), errOut)
 	}
@@ -142,19 +142,19 @@ func TestNotifyTest(t *testing.T) {
 		{"off", ExitError, "оповещение off не доставлено: url: нет переменной окружения NO_SUCH_URL"},
 		{"crm", ExitNotFound, "нет получателя crm (notify: ci, gone, off)"},
 	} {
-		if code, _, errOut = run(t, "agent", "notify", "test", tc.name); code != tc.code || !strings.Contains(errOut, tc.want) {
+		if code, _, errOut = run(t, "agent", "notify", tc.name); code != tc.code || !strings.Contains(errOut, tc.want) {
 			t.Errorf("%s = %d\n%s", tc.name, code, errOut)
 		}
 	}
-	code, out, _ = run(t, "agent", "doctor")
-	if want := "внимание\tпароли\tnotify.off.url: "; !strings.Contains(out, want) {
+	code, out, _ = run(t, "doctor")
+	if want := "внимание\tпароли агента\tnotify.off.url: "; !strings.Contains(out, want) {
 		t.Errorf("doctor = %d, no %q in\n%s", code, want, out)
 	}
 	path := filepath.Join(s.agentDir, agent.ConfigFile)
 	if err := os.WriteFile(path, []byte("allow-from: [127.0.0.1]\nnotify: {ci: {type: mail}}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut = run(t, "agent", "notify", "test", "ci"); code != ExitError || !strings.Contains(errOut, "notify ci: неизвестный type") {
+	if code, _, errOut = run(t, "agent", "notify", "ci"); code != ExitError || !strings.Contains(errOut, "notify ci: неизвестный type") {
 		t.Errorf("wrong settings = %d\n%s", code, errOut)
 	}
 }

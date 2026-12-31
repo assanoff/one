@@ -40,7 +40,7 @@ func Init() error {
 func Connector() (*ole.IDispatch, error) {
 	unk, err := oleutil.CreateObject(ProgID)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w; возможно, COM-коннектор не зарегистрирован, проверьте: one platform com", ProgID, err)
+		return nil, fmt.Errorf("%s: %w; возможно, COM-коннектор не зарегистрирован, проверьте: one platform", ProgID, err)
 	}
 	defer unk.Release()
 	d, err := unk.QueryInterface(ole.IID_IDispatch)

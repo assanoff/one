@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,7 +107,25 @@ func (a *app) fileSource(cp *config.Project) (prod.Source, error) {
 	return prod.Find(dir, cp.Name)
 }
 
-// projects are the projects named, or all of them, or the one of the current
+// projectNamed is the project called name, or whose prod base is; nil for
+// none.
+func (a *app) projectNamed(name string) *config.Project {
+	if p := a.cfg.Project(name); p != nil {
+		return p
+	}
+	names := slices.Sorted(maps.Keys(a.cfg.Projects))
+	if n, ok := strings.CutSuffix(name, "-prod"); ok {
+		names = append(names, n)
+	}
+	for _, n := range names {
+		if p := a.cfg.Project(n); p != nil && strings.EqualFold(p.Prod, name) {
+			return p
+		}
+	}
+	return nil
+}
+
+// projects are the projects named, by their prod bases too, or all of them, or the one of the current
 // folder. Outside of one with none named it is an error of command; "" takes
 // them all.
 func (a *app) projects(names []string, all bool, command string) ([]*config.Project, error) {
@@ -146,7 +165,7 @@ func (a *app) projects(names []string, all bool, command string) ([]*config.Proj
 	}
 	var ps []*config.Project
 	for _, n := range names {
-		cp := a.cfg.Project(n)
+		cp := a.projectNamed(n)
 		if cp == nil {
 			where := "ни в conf, ни в projects"
 			if a.cfg.Conf != "" {
@@ -248,65 +267,8 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 	return nil
 }
 
-func newDiffCmd(a *app) *cobra.Command {
-	c := &cobra.Command{
-		Use:   "diff [--all | <проект>...]",
-		Short: "Сверка проекта с продом",
-		Long: `Сравнивает конфигурацию прода с git и печатает отчет, в проекте ничего не
-меняется. Конфигурацию прода дает сама рабочая база: если X-prod описана с
-agent:, ее агент выгружает конфигурацию базы данных, ту, по которой работают
-пользователи. Ключу хватает права read, сеансы не мешают, на агенте файл не
-остается. Если агент не ответил или база открыта Конфигуратором, это ошибка:
-файл вместо базы берется только с --prod-dir, он может быть старым. Без agent:
-берется файл .cf: cf проекта в файле настроек, иначе X.cf в prod-dir.
-
-.cf загружается в отдельную базу .one\prod\base, выгружается в .one\prod\files и
-сравнивается с git. Находится коммит, ближайший к проду (последний выпущенный),
-и отличия делятся на группы:
-
-  на проде, нет в git        правка прода;
-  удалено на проде           прошлая сверка файл там видела, git его не удалял:
-                             тоже правка прода;
-  старая версия              файл прода равен прежней версии из git: правка
-                             проекта на проде пропала или еще не доставлена;
-  конфликт                   файл изменен и в проекте, и на проде;
-  правки уже в git           на проде другая версия файла, но все ее строки в git
-                             есть: правки прода перенесли руками;
-  у нас, еще нет на проде    коммиты после выпущенного и то из них, что
-                             one push --merge не доставлял;
-  запись XML                 отступы, пустые теги и порядок там, где платформа
-                             ставит его сама (права роли, типы, события): это
-                             не правка; порядок реквизитов, значений
-                             перечисления, элементов формы считается правкой.
-
-Новый объект, доставленный через one push --merge, база хранит в другой записи:
-стандартные реквизиты расписаны. Совпадает ли он с git, one проверяет
-Конфигуратором в .one\prod\base и запоминает ответ. Если ответа нет, это правка.
-
-Состав прода на прошлую сверку one хранит в .one\prod\absent-files.txt. Если
-прошлой сверки не было, все, чего нет на проде, считается недоставленным, а в
-отчете отмечено, что one этого не знает.
-
-Патч правок прода: .one\prod\prod.diff. Если .cf не менялся с прошлой сверки,
-сверка идет по прошлой выгрузке. Правки прода переносит в проект one pull.
-
-Через агента в отчете есть и правки основной конфигурации, которые еще не
-приняты (F7): пользователи по ним не работают, поэтому в сверку с git они не
-входят.
-
-С -n через агента печатается план без отчета. С файлом отчет есть, если файл не
-менялся: он читает прошлую выгрузку и ничего не пишет.
-
-Код 0 и при отличиях. Без аргументов проект текущего каталога.`,
-		Example: `  one diff                         текущий проект и прод
-  one diff --all --json            все проекты, отчет в JSON
-  one diff --prod-dir C:\1C\prod   по файлу C:\1C\prod\shop.cf, не через агента`,
-	}
-	a.withProd(c, false)
-	return c
-}
-
 func newPullCmd(a *app) *cobra.Command {
+	var all bool
 	c := &cobra.Command{
 		Use:   "pull [--all | <проект>...]",
 		Short: "Перенос правок прода в проект и X-one",
@@ -330,8 +292,14 @@ func newPullCmd(a *app) *cobra.Command {
   one pull shop crm                в названные проекты
   one pull --prod-dir C:\1C\prod   из файла C:\1C\prod\shop.cf, не через агента
   one pull -n                      что будет сделано`,
+		Args:              allOrNamed(&all),
+		ValidArgsFunction: a.complete(a.projectNames),
+		RunE: func(c *cobra.Command, names []string) error {
+			return a.withProd(c, names, all, true)
+		},
 	}
-	a.withProd(c, true)
+	c.Flags().BoolVar(&all, "all", false, "все проекты")
+	prodDirFlag(c)
 	// one pull carried the edits only with --apply.
 	c.Flags().Bool("apply", false, "не нужен: one pull переносит правки прода")
 	_ = c.Flags().MarkHidden("apply")
@@ -344,42 +312,35 @@ func newPullCmd(a *app) *cobra.Command {
 	return c
 }
 
-// withProd gives c the arguments and the work of one diff and one pull: the
-// projects compared with prod; with carry the edits of prod come here.
-func (a *app) withProd(c *cobra.Command, carry bool) {
-	var all bool
-	c.Args = allOrNamed(&all)
-	c.ValidArgsFunction = a.complete(a.projectNames)
-	c.RunE = func(c *cobra.Command, names []string) error {
-		ps, err := a.projects(names, all, c.Name())
+// withProd compares the projects with prod for one diff and one pull; with
+// carry the edits of prod come here.
+func (a *app) withProd(c *cobra.Command, names []string, all, carry bool) error {
+	ps, err := a.projects(names, all, c.Name())
+	if err != nil {
+		return err
+	}
+	a.sayNoProjects(c, ps)
+	reports := []*prod.Report{}
+	var errs []error
+	for _, cp := range ps {
+		r, err := a.prodOf(c, cp, carry)
 		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", cp.Name, err))
+		}
+		if r != nil {
+			reports = append(reports, r)
+			if !a.json {
+				printReport(c.OutOrStdout(), r, prod.Prod)
+				printUnaccepted(c.OutOrStdout(), r.Unaccepted, cp.Prod)
+			}
+		}
+	}
+	if a.json {
+		if err := printJSON(c, reports); err != nil {
 			return err
 		}
-		a.sayNoProjects(c, ps)
-		reports := []*prod.Report{}
-		var errs []error
-		for _, cp := range ps {
-			r, err := a.prodOf(c, cp, carry)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", cp.Name, err))
-			}
-			if r != nil {
-				reports = append(reports, r)
-				if !a.json {
-					printReport(c.OutOrStdout(), r, prod.Prod)
-					printUnaccepted(c.OutOrStdout(), r.Unaccepted, cp.Prod)
-				}
-			}
-		}
-		if a.json {
-			if err := printJSON(c, reports); err != nil {
-				return err
-			}
-		}
-		return errors.Join(errs...)
 	}
-	c.Flags().BoolVar(&all, "all", false, "все проекты")
-	prodDirFlag(c)
+	return errors.Join(errs...)
 }
 
 // prodOf compares one project with prod and, with carry, brings the edits of
@@ -456,7 +417,7 @@ func printUnaccepted(w io.Writer, c *platform.Comparison, base string) {
 		return
 	}
 	_, _ = fmt.Fprintf(w, "    в основной конфигурации %s правки, не принятые F7, в сверку они не входят "+
-		"(подробно: one cfg diff %s):\n", base, base)
+		"(подробно: one diff --pending %s):\n", base, base)
 	objects := c.Objects()
 	if len(objects) == 0 {
 		objects = []string{"сама конфигурация: свойства, модули приложения или порядок объектов"}

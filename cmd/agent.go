@@ -42,17 +42,17 @@ func newAgentCmd(a *app) *cobra.Command {
 клиент 1С (one exec, call, run), показывает и меняет кластер. Доступ по HTTPS с
 ключом; ключи выдаются только на сервере.
 
-Все команды, кроме trust, выполняются на сервере, trust на машине разработчика.
-Там же базы, которые отдает агент, показывает one ls --agent <имя>.`,
+Все команды, кроме connect, выполняются на сервере, connect на машине
+разработчика. Там же базы, которые отдает агент, показывает one ls --agent <имя>.`,
 		Example: `  one agent init --host 1c.example.com    настройка по вопросам, до работающего агента
   one agent base add shop-prod            какую базу отдавать
-  one agent user add alice --scope read --bases '*'
+  one agent key add alice --scope read --bases '*'
   one agent serve                         запуск в текущем окне
-  one agent trust srv1 https://1c.example.com:3230   на машине разработчика`,
+  one agent connect srv1 https://1c.example.com:3230   на машине разработчика`,
 	}
-	group(c, "first", "Начало:", newAgentInitCmd(a), newAgentBaseCmd(a), newAgentUserCmd(a), newAgentServeCmd(a), newAgentTrustCmd(a))
-	group(c, "later", "Потом:", newAgentStatusCmd(a), newAgentDoctorCmd(a), newAgentConfigCmd(a), newAgentPasswdCmd(a),
-		newAgentNotifyCmd(a), newAgentInstallCmd(a), newAgentUninstallCmd(a))
+	group(c, "first", "Начало:", newAgentInitCmd(a), newAgentBaseCmd(a), newAgentKeyCmd(a), newAgentServeCmd(a), newAgentConnectCmd(a))
+	group(c, "later", "Потом:", newAgentStatusCmd(a), newAgentConfigCmd(a), newAgentPasswdCmd(a), newAgentNotifyCmd(a),
+		newAgentInstallCmd(a), newAgentUninstallCmd(a))
 	return c
 }
 
@@ -64,7 +64,7 @@ func agentHome() string {
 // agentDir adds --agent-dir, the agent's folder; the global -C/--dir is
 // another thing, the folder one works in.
 func agentDir(c *cobra.Command, dir *string) {
-	c.Flags().StringVar(dir, "agent-dir", agentHome(), "каталог агента: agent.yaml, пользователи, аудит, файлы ($ONE_AGENT_DIR)")
+	c.Flags().StringVar(dir, "agent-dir", agentHome(), "каталог агента: agent.yaml, ключи, аудит, файлы ($ONE_AGENT_DIR)")
 	c.PreRunE = func(*cobra.Command, []string) error {
 		var err error
 		*dir, err = filepath.Abs(*dir)
@@ -82,7 +82,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 		Long: `Создает каталог агента: agent.yaml с примерами, secrets.yaml для паролей и
 сертификат HTTPS (свой, на 10 лет). Права на каталог только у SYSTEM,
 администраторов и текущего пользователя. Печатает отпечаток сертификата: с ним
-сверяется one agent trust на машине разработчика.
+сверяется one agent connect на машине разработчика.
 
 Спрашивает мастер-пароль, которым шифруются секреты (Enter: без шифрования),
 спрашивать ли его при каждом запуске агента и с каких сетей можно к агенту
@@ -90,7 +90,7 @@ func newAgentInitCmd(a *app) *cobra.Command {
 каталога агента. Все это меняет one agent passwd.
 
 Потом ведет до работающего агента: добавляет базы (one agent base add), выдает
-первый ключ (one agent user add) и запускает агента в этом окне (one agent
+первый ключ (one agent key add) и запускает агента в этом окне (one agent
 serve). Каждый шаг можно пропустить. Ctrl+C прекращает вопросы: записанное
 остается, а следующая команда печатается.
 
@@ -393,7 +393,7 @@ func (a *app) next(c *cobra.Command, cfg *agent.Config) {
 	case len(cfg.Names()) == 0:
 		words = "base add"
 	case !slices.ContainsFunc(users, active):
-		words = "user add ИМЯ --scope read,act --bases '*'"
+		words = "key add ИМЯ --scope read,act --bases '*'"
 	}
 	say(a, c, "дальше: %s", agentLine(c, cfg.Dir, words))
 }
@@ -538,7 +538,7 @@ func newAgentStatusCmd(a *app) *cobra.Command {
 		Short: "Состояние агента: порт, сертификат, базы, файлы, операции",
 		Long: `Показывает текущее состояние агента: слушает ли он порт, отпечаток сертификата,
 базы, место под файлы, последние операции. Ошибки настройки и их исправление
-показывает one agent doctor. Работает на сервере, по каталогу агента.`,
+показывает one doctor. Работает на сервере, по каталогу агента.`,
 		Example: `  one agent status
   one agent status --agent-dir D:\one-agent --json`,
 		Args: args(0, 0),
@@ -640,7 +640,7 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 	row("отпечаток", st.Fingerprint)
 	row("базы", strconv.Itoa(len(st.Bases))+": "+strings.Join(st.Bases, ", "))
 	row("секреты", modeText[st.Secrets])
-	row("пользователи", strconv.Itoa(st.Users)+" с действующим ключом")
+	row("ключи", "действующих "+strconv.Itoa(st.Users))
 	keep := "не удаляются (limits.keep-files)"
 	if st.KeepFiles != "0s" {
 		keep = "старше " + st.KeepFiles + " удаляются"
@@ -674,21 +674,22 @@ func printAgentStatus(w io.Writer, st agentStatus) error {
 	return t.Flush()
 }
 
-func newAgentUserCmd(a *app) *cobra.Command {
+func newAgentKeyCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
-		Use:   "user",
-		Short: "Пользователи агента и их ключи",
-		Long: `Команды работают только на сервере. Ключ печатается один раз, при add и rotate,
-его нужно сразу сохранить в менеджер паролей. Агент хранит отпечаток ключа
-(SHA-256), не сам ключ; права и базы меняются без нового ключа.
+		Use:   "key",
+		Short: "Ключи агента: кому, какие права, на какие базы",
+		Long: `Команды работают только на сервере. Ключ выдается для имени: человека, машины или
+программы. Он печатается один раз, при add и rotate, его нужно сразу сохранить в
+менеджер паролей. Агент хранит отпечаток ключа (SHA-256), не сам ключ; права и
+базы меняются без нового ключа.
 
 Права: read чтение и выгрузка .cf; act действия на базах, кроме прода; prod-act
 действия на проде; metrics доступ к /metrics.`,
-		Example: `  one agent user add alice --scope read,act --bases '*'
-  one agent user list
-  one agent user revoke alice`,
+		Example: `  one agent key add alice --scope read,act --bases '*'
+  one agent key ls
+  one agent key revoke alice`,
 	}
-	c.AddCommand(newAgentUserAddCmd(a), newAgentUserListCmd(a), newAgentUserRotateCmd(a), newAgentUserRevokeCmd(a))
+	c.AddCommand(newAgentKeyAddCmd(a), newAgentKeyLsCmd(a), newAgentKeyRotateCmd(a), newAgentKeyRevokeCmd(a))
 	return c
 }
 
@@ -711,18 +712,17 @@ func (a *app) printKey(c *cobra.Command, name, key string) error {
 	return err
 }
 
-func newAgentUserAddCmd(a *app) *cobra.Command {
+func newAgentKeyAddCmd(a *app) *cobra.Command {
 	var dir, expires string
 	var scopes, bases []string
 	c := &cobra.Command{
-		Use:   "add <имя>",
-		Short: "Создание пользователя и его ключа",
-		Long: `Создает пользователя с правами --scope на базы --bases и печатает его ключ. Ключ
-печатается один раз. Без имени в терминале спрашивает имя и то из прав и баз,
-чего нет во флагах.`,
-		Example: `  one agent user add alice --scope read,act --bases '*'
-  one agent user add bot --scope read --bases '*-prod' --expires 90d
-  one agent user add prometheus --scope metrics`,
+		Use:   "add <имя> [--bases <базы>]",
+		Short: "Новый ключ для имени",
+		Long: `Выдает ключ для имени с правами --scope на базы --bases и печатает его, один раз.
+Без имени в терминале спрашивает имя и то из прав и баз, чего нет во флагах.`,
+		Example: `  one agent key add alice --scope read,act --bases '*'
+  one agent key add bot --scope read --bases '*-prod' --expires 90d
+  one agent key add prometheus --scope metrics`,
 		Args: func(c *cobra.Command, argv []string) error {
 			if len(argv) == 0 && a.whom(c) != nil {
 				return nil
@@ -762,14 +762,14 @@ func newAgentUserAddCmd(a *app) *cobra.Command {
 				}
 			}
 			if a.preview {
-				say(a, c, "пользователь %s: права %s, базы %s", name, strings.Join(scopes, ","), strings.Join(bases, " "))
+				say(a, c, "ключ для %s: права %s, базы %s", name, strings.Join(scopes, ","), strings.Join(bases, " "))
 				return nil
 			}
 			if err := a.addUser(c, cfg, name, scopes, bases, until); err != nil {
 				return err
 			}
 			a.next(c, cfg)
-			a.sayTrust(c, cfg)
+			a.sayConnect(c, cfg)
 			return nil
 		},
 	}
@@ -790,23 +790,23 @@ func (a *app) addUser(c *cobra.Command, cfg *agent.Config, name string, scopes, 
 	return a.printKey(c, name, key)
 }
 
-// sayTrust prints how one gets to the agent from another machine; the address
+// sayConnect prints how one gets to the agent from another machine; the address
 // only when init was told it or listen has it.
-func (a *app) sayTrust(c *cobra.Command, cfg *agent.Config) {
+func (a *app) sayConnect(c *cobra.Command, cfg *agent.Config) {
 	host, port, _ := calledBy(cfg, cfg.Listen)
 	if ip, err := netip.ParseAddr(host); host == "localhost" || err == nil && ip.IsLoopback() {
 		return // nobody comes from another machine
 	}
 	fp, err := agent.CertFingerprint(cfg.Path(agent.CertFile))
 	if err != nil || host == "" {
-		say(a, c, "на машине разработчика: one agent trust с адресом этого сервера, отпечаток покажет one agent status")
+		say(a, c, "на машине разработчика: one agent connect с адресом этого сервера, отпечаток покажет one agent status")
 		return
 	}
 	name := strings.ToLower(cfg.Name)
 	if agent.CheckName("агента", name) != nil {
 		name = "srv1"
 	}
-	say(a, c, "на машине разработчика: one agent trust %s https://%s --fingerprint %s", name, net.JoinHostPort(host, port), fp)
+	say(a, c, "на машине разработчика: one agent connect %s https://%s --fingerprint %s", name, net.JoinHostPort(host, port), fp)
 }
 
 // parseExpires reads a term from now (90d, 720h) or a date.
@@ -825,21 +825,22 @@ func parseExpires(s string, now time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("--expires %q: срок (90d, 720h) или дата в будущем (2027-03-01)", s)
 }
 
-// userRow is a user in user list.
+// userRow is a user in agent key ls.
 type userRow struct {
 	*agent.User
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	State    string     `json:"state"`
 }
 
-func newAgentUserListCmd(a *app) *cobra.Command {
+func newAgentKeyLsCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
-		Use:   "list",
-		Short: "Список пользователей и состояние их ключей",
-		Long:  `Для каждого пользователя: права, базы, состояние и срок ключа, последний вызов.`,
-		Example: `  one agent user list
-  one agent user list --json`,
+		Use:     "ls",
+		Aliases: []string{"list"},
+		Short:   "Список имен и состояние их ключей",
+		Long:    `Для каждого имени: права, базы, состояние и срок ключа, последний вызов.`,
+		Example: `  one agent key ls
+  one agent key ls --json`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			users, err := agentUsers(dir)
@@ -903,14 +904,14 @@ func userNames(cfg *agent.Config) []string {
 	return names
 }
 
-func newAgentUserRevokeCmd(a *app) *cobra.Command {
+func newAgentKeyRevokeCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "revoke <имя>",
-		Short: "Отзыв ключа пользователя",
-		Long:  `Ключ перестает действовать сразу. Новый ключ выдает one agent user rotate.`,
-		Example: `  one agent user revoke alice
-  one agent user revoke alice -n   что будет сделано`,
+		Short: "Отзыв ключа имени",
+		Long:  `Ключ перестает действовать сразу. Новый ключ выдает one agent key rotate.`,
+		Example: `  one agent key revoke alice
+  one agent key revoke alice -n   что будет сделано`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)
@@ -933,15 +934,14 @@ func newAgentUserRevokeCmd(a *app) *cobra.Command {
 	return c
 }
 
-func newAgentUserRotateCmd(a *app) *cobra.Command {
+func newAgentKeyRotateCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
 		Use:   "rotate <имя>",
-		Short: "Замена ключа пользователя",
-		Long: `Выдает пользователю новый ключ и печатает его один раз; старый перестает
-работать.`,
-		Example: `  one agent user rotate alice
-  one agent user rotate alice | clip   ключ сразу в буфер обмена`,
+		Short: "Замена ключа имени",
+		Long:  `Выдает имени новый ключ и печатает его один раз; старый перестает работать.`,
+		Example: `  one agent key rotate alice
+  one agent key rotate alice | clip   ключ сразу в буфер обмена`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			users, err := agentUsers(dir)

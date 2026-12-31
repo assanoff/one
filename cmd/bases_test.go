@@ -89,12 +89,13 @@ func TestComplete(t *testing.T) {
 		{"exec -b ", "a-test " + changed, false},
 		{"run -b ", "a-test " + changed, false},
 		{"cfg load x.cf -b ", "a-test " + changed, false},
-		{"deploy -b ", changed, false},
+		{"load -b ", changed, false},
 		{"cfg merge x.cf -b ", changed, false},
-		{"base check -b ", changed, false},
-		{"ext list -b ", "data dev srv srv-unsaid temp shop-one", false},
-		{"cluster session list -b ", "a-prod a-test", false},
-		{"cluster lock -b ", "a-prod a-test", false},
+		{"base check ", changed, false},
+		{"ext ls -b ", "data dev srv srv-unsaid temp shop-one", false},
+		{"session ls ", "a-prod a-test", false},
+		{"session kill ", "a-prod a-test", false},
+		{"base lock ", "a-prod a-test", false},
 		{"push -b ", "a-prod a-test", false},
 		{"push ", "a-prod a-test", false},
 		{"push a-prod ", "", false},
@@ -103,23 +104,23 @@ func TestComplete(t *testing.T) {
 		{"base create ", "new", false},
 		{"base copy ", "data dev live temp shop-one", false},
 		{"base copy dev ", "", true},
-		{"base open -b ", "data dev temp shop-one", false},
+		{"base open ", "data dev temp shop-one", false},
 		{"base dump -b ", "a-prod a-test data dev live temp shop-one", false},
-		{"base restore x.dt -b ", "data dev new temp shop-one", false},
-		{"cfg diff ", "a-prod a-test data dev live srv srv-unsaid temp vendor shop-one our.cf", true},
-		{"cfg diff dev v", "vendor", true},
-		{"cfg diff dev vendor ", "", false},
-		{"cfg diff -b ", "a-prod a-test data dev live srv srv-unsaid temp shop-one", false},
-		{"cfg diff --w", "", false},
-		{"cfg c", "changes check", false},
+		{"base restore ", "--from data dev new temp shop-one", false},
+		{"diff ", "shop a-prod a-test data dev live srv srv-unsaid temp vendor shop-one our.cf", true},
+		{"diff dev v", "vendor", true},
+		{"diff dev vendor ", "", false},
+		{"diff --pending ", "a-prod a-test data dev live srv srv-unsaid temp shop-one", false},
+		{"diff --pending dev ", "", false},
+		{"diff --all ", "", false},
+		{"cfg c", "check", false},
 		{"epf ", "build export", false},
-		{"diff ", "shop", false},
 		{"pull ", "shop", false},
 		{"pull --a", "--all", false},
 		{"cfg merge o", "our.cf", true},
 		{`query -b C:\1C\`, "", true},
-		{"agent trust ", "srv1 srv2", false},
-		{"agent trust srv1 ", "", false},
+		{"agent connect ", "srv1 srv2", false},
+		{"agent connect srv1 ", "", false},
 		{"ls --agent ", "srv1 srv2", false},
 		{"base ls --agent=srv2", "srv2", false},
 		{"ls ", "", false},
@@ -148,13 +149,13 @@ func TestCompleteNoSettings(t *testing.T) {
 	}
 }
 
-// TestLs: every name of the list is the same list.
-func TestLs(t *testing.T) {
+// TestLsBases: every name of the list is the same list.
+func TestLsBases(t *testing.T) {
 	h := manyBases(t)
 	t.Chdir(filepath.Join(h, "conf", "shop"))
-	_, want, _ := run(t, "base", "list")
+	_, want, _ := run(t, "base", "ls")
 	if lines := strings.Count(want, "\n"); lines != 11 || strings.Contains(want, "ИМЯ") {
-		t.Errorf("base list in a pipe:\n%s", want)
+		t.Errorf("base ls in a pipe:\n%s", want)
 	}
 	for _, name := range []string{"ls", "list", "base ls", "ib ls"} {
 		if code, out, stderr := run(t, strings.Fields(name)...); code != ExitOK || out != want {
@@ -195,7 +196,7 @@ func TestLsAgent(t *testing.T) {
 bases:
   shop-prod: {agent: loc, role: prod}
 `)
-	for _, call := range [][]string{{"ls", "--agent"}, {"ls", "--agent", "loc"}, {"base", "list", "--agent=loc"}} {
+	for _, call := range [][]string{{"ls", "--agent"}, {"ls", "--agent", "loc"}, {"base", "ls", "--agent=loc"}} {
 		code, out, stderr := run(t, call...)
 		if code != ExitOK || out != "shop-prod\tprod\tда\nshop-test\tdev\tнет\n" ||
 			!strings.Contains(stderr, "\n  shop-test: {agent: loc, role: dev}\n") {

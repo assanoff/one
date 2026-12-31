@@ -91,7 +91,7 @@ func (a *app) runAsking(c *cobra.Command, ask asker, check, run cobra.Positional
 			return err
 		}
 		asked = true
-		if !lack.base {
+		if _, word := c.Annotations[byWord]; word || !lack.base {
 			argv, line = append(argv, answer), append(line, answer)
 			continue
 		}
@@ -109,7 +109,7 @@ func (a *app) runAsking(c *cobra.Command, ask asker, check, run cobra.Positional
 // tabWords are the words Tab offers for what c lacks.
 func tabWords(c *cobra.Command, lack lackError, argv []string) []cobra.Completion {
 	complete := c.ValidArgsFunction
-	if lack.base {
+	if lack.base && c.Flags().Lookup("base") != nil {
 		complete, _ = c.GetFlagCompletionFunc("base")
 	}
 	if complete == nil || lack.base && c.Flags().Changed("base") {

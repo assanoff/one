@@ -35,7 +35,7 @@
 {{define "login"}}{{template "head" .}}
 <form class="login" method="post" action="/v1/login">
 <h1>one agent</h1>
-<p class="muted">{{.Host}}, вход ключом, который выдает <code>one agent user add</code> на сервере</p>
+<p class="muted">{{.Host}}, вход ключом, который выдает <code>one agent key add</code> на сервере</p>
 {{if .Bad}}<p class="err">Ключ неверен, отозван или истек.</p>{{end}}
 <input type="password" name="key" placeholder="one_k1_..." autocomplete="off" autofocus required>
 <button type="submit">Войти</button>
@@ -52,14 +52,14 @@
 <tr><th>Отпечаток сертификата</th><td><code>{{.Fingerprint}}</code></td></tr>
 </table>
 <details><summary>Как команда</summary>
-<pre>one agent trust {{.Host}} https://{{.Addr}}
+<pre>one agent connect {{.Host}} https://{{.Addr}}
 curl {{.Curl}} https://{{.Addr}}/v1/info</pre></details>
 {{template "foot" .}}{{end}}
 
 {{define "bases"}}{{template "head" .}}
 <h1>Базы</h1>
 {{if not .Bases}}<p class="muted">У ключа нет баз. Базы описывают в agent.yaml, доступ к ним дает на сервере
-<code>one agent user add ИМЯ --scope read,act --bases '*'</code>.</p>{{else}}
+<code>one agent key add ИМЯ --scope read,act --bases '*'</code>.</p>{{else}}
 {{range .Bases}}<section class="card">
 <h2><a href="/ui/bases/{{.Name}}">{{.Name}}</a> {{template "base-tag" .}}</h2>
 {{template "base-about" .}}
@@ -68,11 +68,11 @@ curl {{.Curl}} https://{{.Addr}}/v1/info</pre></details>
 </section>
 {{end}}
 <details><summary>Как команда</summary>
-{{with index .Bases 0}}<pre>one cfg diff {{.Name}}
-one cfg dump -b {{.Name}} {{.Name}}.cf
-one cfg dump -b {{.Name}} --db {{.Name}}-db.cf
+{{with index .Bases 0}}<pre>one diff --pending {{.Name}}
+one cfg dump -b {{.Name}} -o {{.Name}}.cf
+one cfg dump -b {{.Name}} --db -o {{.Name}}-db.cf
 one cfg rollback -b {{.Name}}{{.AllowProd}}
-one base dump -b {{.Name}} --keep
+one base dump {{.Name}} --keep
 curl {{$.Curl}} https://{{$.Addr}}/v1/bases
 curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cfg.compare", "base": "{{.Name}}"}'</pre>{{end}}</details>
 {{end}}
@@ -168,7 +168,7 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "cfg.compare", "bas
 <details><summary>Как команда</summary>
 {{with .Base}}<pre>{{if index .Can "push"}}one push {{.Name}}{{.AllowProd}}
 one push {{.Name}}{{.AllowProd}} --cf {{.Name}}.cf --merge Catalog.Товары
-{{end}}one cfg diff {{.Name}} {{.Name}}.cf --full
+{{end}}one diff {{.Name}} {{.Name}}.cf --full
 {{if index .Can "push"}}curl {{$.Curl}} -T {{.Name}}.cf https://{{$.Addr}}/v1/files/{{.Name}}-push-1.cf
 curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "push", "base": "{{.Name}}", "args": {"file": "{{.Name}}-push-1.cf"}}'
 {{end}}</pre>{{end}}</details>
@@ -208,10 +208,10 @@ curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d '{"op": "push", "base": "{{
 </section>{{end}}
 <div hx-get="/ui/cluster/state?base={{.Base | urlquery}}" hx-trigger="op-ended from:body, reread" hx-swap="innerHTML" id="cluster-state">{{template "cluster-state" .}}</div>
 <details><summary>Как команда</summary>
-<pre>one cluster session list -b {{.Base}}
-one cluster lock -b {{.Base}}{{.AllowProd}} --message "Обновление" --code КОД --jobs
-one cluster session kill -b {{.Base}}{{.AllowProd}} --message "Обновление" --yes
-one cluster unlock -b {{.Base}}{{.AllowProd}} --jobs
+<pre>one session ls {{.Base}}
+one base lock {{.Base}}{{.AllowProd}} --message "Обновление" --code КОД --jobs
+one session kill {{.Base}}{{.AllowProd}} --message "Обновление" --yes
+one base unlock {{.Base}}{{.AllowProd}} --jobs
 curl {{$.Curl}} "https://{{$.Addr}}/v1/cluster/sessions?base={{.Base}}"
 printf %s '{"op": "cluster.lock", "base": "{{.Base}}", "args": {"message": "Обновление", "code": "КОД", "jobs": true}}' | curl {{$.Curl}} -X POST https://{{$.Addr}}/v1/ops -d @-</pre></details>
 {{end}}{{end}}
@@ -335,7 +335,7 @@ printf %s {{.Body}} | curl {{.Curl}} https://{{.Addr}}/v1/data/{{.Base}}/query -
 {{range .Items}}<tr><td><button class="link" hx-get="/ui/describe?base={{$.Base | urlquery}}&amp;name={{.FullName | urlquery}}" hx-target="#object">{{.Name}}</button></td><td>{{.Synonym}}</td></tr>{{end}}
 </table></div>{{end}}
 <details><summary>Как команда</summary>
-<pre>one metadata -b {{.Base}} {{.Kind}}
+<pre>one describe -b {{.Base}} {{.Kind}}
 curl {{.Page.Curl}} "https://{{.Page.Addr}}/v1/data/{{.Base}}/metadata?kind={{.Kind | urlquery}}"</pre></details>{{end}}
 
 {{define "describe"}}{{with .Object}}<h2>{{.FullName}}{{with .Synonym}}: {{.}}{{end}}</h2>

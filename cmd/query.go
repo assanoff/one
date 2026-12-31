@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
 )
 
@@ -24,7 +26,7 @@ const dataLong = `
 X, если она есть, иначе база проекта X-one. Пользователь и пароль берутся из
 настроек базы (password: env:ИМЯ).
 Рабочие базы (role: prod) one напрямую не читает, только через агента.
-Работа идет через COM-коннектор (one platform com), в конце соединение
+Работа идет через COM-коннектор (one platform), в конце соединение
 закрывается.`
 
 // formats are the ways query prints rows.
@@ -167,91 +169,112 @@ func decodeJSON(s string) (any, error) {
 	return v, nil
 }
 
-func newMetadataCmd(a *app) *cobra.Command {
+func newDescribeCmd(a *app) *cobra.Command {
 	var base, contains string
 	c := &cobra.Command{
-		Use:   "metadata <вид>",
-		Short: "Список объектов метаданных одного вида",
-		Long: `Объекты вида, по имени. Вид на любом языке, во множественном или единственном
-числе: Catalogs, Справочники, Catalog, Справочник.
+		Use:        "describe <вид|Вид.Имя>",
+		SuggestFor: []string{"get"},
+		Short:      "Объекты метаданных одного вида или состав одного объекта",
+		Long: `Вид дает список его объектов по имени. Вид на любом языке, во множественном или
+единственном числе: Catalogs, Справочники, Catalog, Справочник.
 Виды: ` + strings.Join(data.Kinds(), ", ") + `.
+
+Полное имя, тоже на любом языке, дает состав объекта: поля с типами в записи языка
+запросов (Строка(150), Число(15,2), Справочник.Номенклатура), табличные части,
+значения перечисления.
 ` + dataLong,
-		Example: `  one metadata Справочники
-  one metadata Document --contains заказ
-  one metadata -b shop CommonModules --json`,
+		Example: `  one describe Справочники
+  one describe Документы --contains заказ -b shop
+  one describe Справочник.Номенклатура
+  one describe РегистрНакопления.ТоварыНаСкладах -b shop --json`,
 		Args:              args(1, 1),
 		ValidArgsFunction: operands(cobra.FixedCompletions(data.Kinds(), cobra.ShellCompDirectiveNoFileComp)),
 		RunE: func(c *cobra.Command, operands []string) error {
-			if _, err := data.Kind(operands[0]); err != nil {
-				return usageError{err}
+			name := operands[0]
+			full := strings.Contains(name, ".")
+			if full && contains != "" {
+				return wrongCall(c, "--contains отбирает из списка, ему нужен вид, а %s это один объект", name)
 			}
 			b, err := a.dataBase(c, base, false)
 			if err != nil {
 				return err
 			}
-			var items []data.MetaItem
-			err = a.withReader(c, b, func(conn reader) (err error) {
-				items, err = conn.Metadata(c.Context(), operands[0], contains)
-				return err
-			})
-			switch {
-			case err != nil:
-				return err
-			case a.json:
-				return printJSON(c, items)
-			case len(items) == 0:
-				// Nothing on stdout: a pipe counts 0 lines.
-				if isTerminal(c.OutOrStdout()) {
-					say(a, c, "таких объектов нет")
-				}
-				return nil
+			switch _, noKind := data.Kind(name); {
+			case full:
+				return a.describe(c, b, name)
+			case noKind != nil:
+				return cmp.Or(a.withoutKind(c, b, name), noKind)
 			}
-			tw := columns(c.OutOrStdout())
-			for _, it := range items {
-				_, _ = fmt.Fprintf(tw, "%s\t%s\n", it.FullName, it.Synonym)
-			}
-			return tw.Flush()
+			return a.listObjects(c, b, name, contains)
 		},
 	}
 	a.baseFlag(c, &base, readable)
-	c.Flags().StringVar(&contains, "contains", "", "только объекты, в имени или синониме которых есть эта строка")
+	c.Flags().StringVar(&contains, "contains", "", "для вида: только объекты, в имени или синониме которых есть эта строка")
 	return c
 }
 
-func newDescribeCmd(a *app) *cobra.Command {
-	var base string
-	c := &cobra.Command{
-		Use:   "describe <Вид.Имя>",
-		Short: "Состав объекта: реквизиты, измерения, ресурсы, табличные части",
-		Long: `Описание одного объекта метаданных: поля с типами в записи языка запросов
-(Строка(150), Число(15,2), Справочник.Номенклатура), табличные части, значения
-перечисления. Имя полное, на любом языке: Справочник.Номенклатура,
-Catalog.Номенклатура.
-` + dataLong,
-		Example: `  one describe Справочник.Номенклатура
-  one describe -b shop РегистрНакопления.ТоварыНаСкладах --json`,
-		Args: args(1, 1),
-		RunE: func(c *cobra.Command, operands []string) error {
-			b, err := a.dataBase(c, base, false)
-			if err != nil {
-				return err
-			}
-			var obj *data.MetaObject
-			err = a.withReader(c, b, func(conn reader) (err error) {
-				obj, err = conn.Describe(c.Context(), operands[0])
-				return err
-			})
-			if err != nil {
-				return err
-			}
-			if a.json {
-				return printJSON(c, obj)
-			}
-			return printObject(c.OutOrStdout(), obj)
-		},
+// listObjects prints the objects of a kind.
+func (a *app) listObjects(c *cobra.Command, b *config.Base, kind, contains string) error {
+	var items []data.MetaItem
+	err := a.withReader(c, b, func(conn reader) (err error) {
+		items, err = conn.Metadata(c.Context(), kind, contains)
+		return err
+	})
+	switch {
+	case err != nil:
+		return err
+	case a.json:
+		return printJSON(c, items)
+	case len(items) == 0:
+		// Nothing on stdout: a pipe counts 0 lines.
+		if isTerminal(c.OutOrStdout()) {
+			say(a, c, "таких объектов нет")
+		}
+		return nil
 	}
-	a.baseFlag(c, &base, readable)
-	return c
+	tw := columns(c.OutOrStdout())
+	for _, it := range items {
+		_, _ = fmt.Fprintf(tw, "%s\t%s\n", it.FullName, it.Synonym)
+	}
+	return tw.Flush()
+}
+
+// withoutKind is the error of an object named without its kind, with the
+// full names it has in b; nil when b has no such object.
+func (a *app) withoutKind(c *cobra.Command, b *config.Base, name string) error {
+	var found []string
+	err := a.withReader(c, b, func(conn reader) error {
+		for _, full := range data.FullNames(name) {
+			obj, err := conn.Describe(c.Context(), full)
+			switch {
+			case err == nil:
+				found = append(found, obj.FullName)
+			case !errors.Is(err, config.ErrNotFound):
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil || len(found) == 0 {
+		return err
+	}
+	return config.NotFound("нет вида %s, есть %s", name, strings.Join(found, ", "))
+}
+
+// describe prints what one object is made of.
+func (a *app) describe(c *cobra.Command, b *config.Base, name string) error {
+	var obj *data.MetaObject
+	err := a.withReader(c, b, func(conn reader) (err error) {
+		obj, err = conn.Describe(c.Context(), name)
+		return err
+	})
+	switch {
+	case err != nil:
+		return err
+	case a.json:
+		return printJSON(c, obj)
+	}
+	return printObject(c.OutOrStdout(), obj)
 }
 
 // printObject writes a described object for a person: one section a

@@ -65,11 +65,29 @@ func TestPrintJSON(t *testing.T) {
 	}
 }
 
+// TestDescribeNoKind: an object named without its kind is found in every one.
+func TestDescribeNoKind(t *testing.T) {
+	fakeAgent(t)
+	for name, want := range map[string]string{
+		"Товары": "нет вида Товары, есть Справочник.Товары\n",
+		"Обмен":  "нет вида Обмен, есть Обработка.Обмен, Отчет.Обмен\n",
+		"Прочее": "вид \"Прочее\" не известен: AccountingRegisters, ",
+	} {
+		code, out, stderr := run(t, "describe", name, "-b", "shop-test")
+		if code != ExitNotFound || out != "" || !strings.Contains(stderr, want) {
+			t.Errorf("describe %s: exit %d\n%s%s", name, code, out, stderr)
+		}
+	}
+	if code, out, stderr := run(t, "describe", "Справочник.Товары", "-b", "shop-test"); code != ExitOK || !strings.HasPrefix(out, "Справочник.Товары") {
+		t.Errorf("by the full name: exit %d\n%s%s", code, out, stderr)
+	}
+}
+
 // TestEmptyLists: the lists of the commands themselves.
 func TestEmptyLists(t *testing.T) {
 	fakeAgent(t)
 	for _, call := range []string{
-		"cluster session list --json", "metadata -b shop-test Catalogs --json",
+		"session ls --json", "describe -b shop-test Catalogs --json",
 	} {
 		if code, out, stderr := run(t, strings.Fields(call)...); code != ExitOK || out != "[]\n" {
 			t.Errorf("one %s: exit %d, %q\n%s", call, code, out, stderr)
@@ -77,7 +95,7 @@ func TestEmptyLists(t *testing.T) {
 	}
 	noSettings(t)
 	t.Setenv("ONE_HOME", t.TempDir()) // no projects
-	if code, out, stderr := run(t, "base", "list", "--json"); code != ExitOK || out != "[]\n" {
+	if code, out, stderr := run(t, "base", "ls", "--json"); code != ExitOK || out != "[]\n" {
 		t.Errorf("no bases: exit %d, %q\n%s", code, out, stderr)
 	}
 }

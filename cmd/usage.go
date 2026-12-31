@@ -8,6 +8,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +47,7 @@ func args(least, most int) cobra.PositionalArgs {
 		switch {
 		case len(a) < least:
 			_, need, _ := strings.Cut(c.Use, " ")
+			need, _, _ = strings.Cut(strings.ReplaceAll(need, " [-", " -"), " -") // the flags after them
 			err := wrongCall(c, "нужно указать %s", need)
 			if len(a) > 0 {
 				err = wrongCall(c, "нужно указать %s, а есть только %s", need, strings.Join(a, " "))
@@ -61,6 +64,31 @@ func args(least, most int) cobra.PositionalArgs {
 		return nil
 	}
 }
+
+// outputFlag is -o of a command that writes a file or a folder. When the call
+// names that place as a word, the error has the call as it should be.
+func outputFlag(c *cobra.Command, p *string, usage string) {
+	c.Flags().StringVarP(p, "output", "o", "", usage)
+	check := c.Args
+	c.Args = func(c *cobra.Command, words []string) error {
+		err := check(c, words)
+		if len(words) == 0 || c.Flags().Changed("output") {
+			return err
+		}
+		place := words[len(words)-1]
+		// A .dt is never what a command with -o reads: base dump would take it for a base.
+		if !isDT(place) && (err == nil || !isPath(place) && filepath.Ext(place) == "") {
+			return err
+		}
+		line := slices.Clone(os.Args[1:])
+		if i := slices.Index(line, place); i >= 0 {
+			line = slices.Insert(line, i, "-o")
+		}
+		return wrongCall(c, "куда писать, говорит -o: %s", callLine(line))
+	}
+}
+
+func isDT(word string) bool { return strings.EqualFold(filepath.Ext(word), ".dt") }
 
 // allOrNamed checks the arguments of a command that takes projects or --all.
 func allOrNamed(all *bool) cobra.PositionalArgs {
@@ -126,37 +154,104 @@ func groups(root *cobra.Command) {
 			if len(a) == 0 {
 				return pflag.ErrHelp // prints the help
 			}
-			return unknownCommand(c, a[0])
+			return unknownCommand(c, a)
 		}
 		// Never reached: cobra checks Args only of what it can run.
 		c.RunE = func(c *cobra.Command, _ []string) error { return c.Help() }
 	}
 }
 
-// renamed are the commands that go by another name now. The old name runs
-// nothing: the error tells the new one.
+// renamed are the commands and the groups that go by another name now, with a
+// word on the difference in brackets; the longest of the call counts. The old
+// name runs nothing: the error tells the new one.
 var renamed = map[string]string{
-	"one cfg compare": "one cfg diff",
-	"one epf unpack":  "one epf export",
+	"one agent doctor":    "one doctor",
+	"one agent trust":     "one agent connect",
+	"one agent user":      "one agent key",
+	"one cfg changes":     "one load (сам находит правки в базе)",
+	"one cfg compare":     "one diff",
+	"one cfg diff":        "one diff (правки одной базы, которые ждут F7: one diff --pending)",
+	"one cluster":         "one session (запрет входа: one base lock)",
+	"one cluster lock":    "one base lock",
+	"one cluster session": "one session",
+	"one cluster unlock":  "one base unlock",
+	"one deploy":          "one load",
+	"one epf unpack":      "one epf export",
+	"one ext apply":       "one ext load --update-db",
+	"one metadata":        "one describe",
 }
 
-// unknownCommand is the error for a name c has no command of, with the name
-// it has now or the commands that look like it.
-func unknownCommand(c *cobra.Command, name string) error {
-	call := c.CommandPath() + " " + name
-	msg := "нет команды " + call
-	if now := renamed[call]; now != "" {
-		return usageError{fmt.Errorf("%s, вместо нее %s", msg, now)}
-	}
-	c.SuggestionsMinimumDistance = 2 // cobra's default, set only in its own error
-	if like := c.SuggestionsFor(name); len(like) > 0 {
-		slices.Sort(like)
-		for i, n := range like {
-			like[i] = c.CommandPath() + " " + n
+// newName is the name of today for the command words begin with, and the words
+// that are its old name; "" when it was never renamed.
+func newName(root *cobra.Command, words []string) (old, now string) {
+	for n := len(words); n > 0; n-- {
+		old = strings.Join(words[:n], " ")
+		if now = renamed[old]; now == "" {
+			continue
 		}
-		msg += "; есть похожая: " + strings.Join(like, ", ")
+		// The command of a renamed group goes with it: agent user add.
+		if c, _, err := root.Find(append(strings.Fields(now)[1:], words[n:]...)); err == nil && c.CommandPath() != now &&
+			strings.HasPrefix(c.CommandPath(), now) {
+			return strings.Join(words[:n+1], " "), c.CommandPath()
+		}
+		return old, now
+	}
+	return "", ""
+}
+
+// unknownCommand is the error for words that c has no command of, with the
+// name it has now or the commands that look like it.
+func unknownCommand(c *cobra.Command, words []string) error {
+	name := words[0]
+	if old, now := newName(c.Root(), append(strings.Fields(c.CommandPath()), words...)); now != "" {
+		return usageError{fmt.Errorf("нет команды %s, вместо нее %s", old, now)}
+	}
+	msg := "нет команды " + c.CommandPath() + " " + name
+	paths, sure := meant(c, name)
+	switch paths = paths[:min(len(paths), 3)]; {
+	case name == "plan":
+		msg += "; что сделает команда, покажет ее флаг -n: one load -n"
+	case sure:
+		msg += "; есть " + strings.Join(paths, ", ")
+	case len(paths) > 0:
+		msg += "; есть похожая: " + strings.Join(paths, ", ")
 	}
 	return usageError{errors.New(msg)}
+}
+
+// meant are the commands one may mean by a name c has no command of: those
+// of the whole tree called so or that are to be suggested for it, then sure is
+// true, else those spelled like it, of c if it has any.
+func meant(c *cobra.Command, name string) (paths []string, sure bool) {
+	var called, own, spelled []string
+	var walk func(in *cobra.Command)
+	walk = func(in *cobra.Command) {
+		in.SuggestionsMinimumDistance = 1
+		if in == c {
+			in.SuggestionsMinimumDistance = 2 // as cobra has it
+		}
+		like := in.SuggestionsFor(name)
+		for _, sub := range in.Commands() {
+			switch path := sub.CommandPath(); {
+			case sub.Name() == name, sub.HasAlias(name), slices.Contains(sub.SuggestFor, name):
+				called = append(called, path)
+			case !slices.Contains(like, sub.Name()):
+			case in == c:
+				own = append(own, path)
+			default:
+				spelled = append(spelled, path)
+			}
+			walk(sub)
+		}
+	}
+	walk(c.Root())
+	switch {
+	case len(called) > 0:
+		return called, true
+	case len(own) > 0:
+		return own, false
+	}
+	return spelled, false
 }
 
 // noCommand is what an error of the root means when there is an argument: the
@@ -168,13 +263,13 @@ func noCommand(root *cobra.Command, err error, argv []string) error {
 	if root.Flags().NArg() == 0 {
 		return err
 	}
-	return unknownCommand(root, root.Flags().Arg(0))
+	return unknownCommand(root, root.Flags().Args())
 }
 
 // flagError is the error of the flags of c in Russian.
 func flagError(c *cobra.Command, err error) error {
 	if a := c.Flags().Args(); c.HasSubCommands() && len(a) > 0 {
-		return unknownCommand(c, a[0]) // the flag is of the command that is not there
+		return unknownCommand(c, a) // the flag is of the command that is not there
 	}
 	if e, ok := errors.AsType[*pflag.NotExistError](err); ok {
 		if all := e.GetSpecifiedShortnames(); all == e.GetSpecifiedName() {

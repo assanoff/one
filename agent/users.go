@@ -188,7 +188,7 @@ func (s *Users) Add(ctx context.Context, name string, scopes, bases []string, ex
 		}
 	}
 	if len(bases) == 0 && !slices.Equal(scopes, []string{ScopeMetrics}) {
-		return "", badInput("укажите базы пользователя: --bases '*' или шаблоны имен")
+		return "", badInput("укажите, на какие базы ключ: --bases '*' или шаблоны имен")
 	}
 	for _, b := range bases {
 		if _, err := path.Match(b, ""); err != nil {
@@ -198,7 +198,7 @@ func (s *Users) Add(ctx context.Context, name string, scopes, bases []string, ex
 	key := newKey()
 	err := s.change(ctx, func(users map[string]*User) error {
 		if _, ok := users[name]; ok {
-			return config.Refused("пользователь %s уже есть: one agent user rotate %s выдаст новый ключ", name, name)
+			return config.Refused("ключ для %s уже есть: one agent key rotate %s выдаст новый", name, name)
 		}
 		users[name] = &User{
 			Key: hashKey(key), Scopes: scopes, Bases: bases,
@@ -215,7 +215,7 @@ func (s *Users) Revoke(ctx context.Context, name string) error {
 	return s.change(ctx, func(users map[string]*User) error {
 		u, ok := users[name]
 		if !ok {
-			return config.NotFound("нет пользователя %s: one agent user list", name)
+			return config.NotFound("нет ключа для %s: one agent key ls", name)
 		}
 		u.Key, u.Revoked = "", new(time.Now().Truncate(time.Second))
 		return nil
@@ -228,7 +228,7 @@ func (s *Users) Rotate(ctx context.Context, name string) (string, error) {
 	err := s.change(ctx, func(users map[string]*User) error {
 		u, ok := users[name]
 		if !ok {
-			return config.NotFound("нет пользователя %s: one agent user list", name)
+			return config.NotFound("нет ключа для %s: one agent key ls", name)
 		}
 		u.Key, u.Revoked = hashKey(key), nil
 		return nil
@@ -240,7 +240,7 @@ func (s *Users) Rotate(ctx context.Context, name string) (string, error) {
 func (s *Users) change(ctx context.Context, f func(map[string]*User) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	const head = "# one agent: пользователи. Менять только командами one agent user ...;\n" +
+	const head = "# one agent: ключи. Менять только командами one agent key ...;\n" +
 		"# хранятся отпечатки ключей (SHA-256), не ключи.\n"
 	return rewrite(ctx, s.path, head, func() (any, error) {
 		s.users = nil // read it again: another process may have changed it

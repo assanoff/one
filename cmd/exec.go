@@ -39,7 +39,7 @@ func newExecCmd(a *app) *cobra.Command {
 ним обращается, нельзя запускать ни с --rollback, ни без него.
 
 Код выполняется внешней обработкой one_exec: ее один раз собирает Конфигуратор
-версии COM-коннектора (one platform com) в каталоге состояния one. Для рабочих
+версии COM-коннектора (one platform) в каталоге состояния one. Для рабочих
 баз (role: prod) и серверных баз без роли отказ.
 
 В базе через агента (agent: в настройках) код выполняет агент на сервере
@@ -210,7 +210,7 @@ func (a *app) behind(b *config.Base, err error) error {
 	if cp == nil || b.Name != cp.Dev || !(&project.Project{Root: cp.Dir, Base: b}).DBBehind() {
 		return err
 	}
-	return fmt.Errorf("%w\nправка загружена в %s, но база данных работает по прежней конфигурации: one deploy --update-db", err, b.Name)
+	return fmt.Errorf("%w\nправка загружена в %s, но база данных работает по прежней конфигурации: one load --update-db", err, b.Name)
 }
 
 // agentExec runs data.exec or data.call on the agent and prints what the

@@ -59,7 +59,7 @@ func newAgentPasswdCmd(a *app) *cobra.Command {
 
 --reset нужен, когда пароль забыт: прочитать секреты уже нельзя, поэтому они
 стираются, а сертификат HTTPS создается новый. Потом one agent config set спросит
-все заново, а на машинах разработчиков нужен one agent trust.`,
+все заново, а на машинах разработчиков нужен one agent connect.`,
 		Example: `  one agent passwd
   one agent passwd --reset`,
 		Args: args(0, 0),
@@ -143,7 +143,7 @@ func (a *app) resetSecrets(c *cobra.Command, ask asker, cfg *agent.Config) error
 		return err
 	}
 	say(a, c, "секреты стерты, сертификат новый; дальше: one agent config set спросит все заново, потом "+
-		"перезапуск агента и one agent trust на машинах разработчиков")
+		"перезапуск агента и one agent connect на машинах разработчиков")
 	return a.printFingerprint(c, cfg.Dir, fp)
 }
 

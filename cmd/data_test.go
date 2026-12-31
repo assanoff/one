@@ -90,7 +90,7 @@ func TestDataExitCodes(t *testing.T) {
 		{[]string{"query", "-b", "gone", "-o", "xml", "ВЫБРАТЬ 1"}, ExitUsage},
 		{[]string{"query", "-b", "gone", "-p", "Код", "ВЫБРАТЬ 1"}, ExitUsage},
 		{[]string{"query", "-b", "gone", "--limit", "-1", "ВЫБРАТЬ 1"}, ExitUsage},
-		{[]string{"metadata", "-b", "gone", "Bogus"}, ExitUsage},
+		{[]string{"describe", "-b", "gone", "Bogus"}, ExitNotFound},
 		{[]string{"call", "-b", "gone", "М.Ф", "не-json"}, ExitUsage},
 		{[]string{"mcp", "serve", "-b", "gone", "--limit", "0"}, ExitUsage},
 		{[]string{"mcp", "serve", "-b", "gone", "--idle-close", "-1s"}, ExitUsage},
@@ -100,9 +100,9 @@ func TestDataExitCodes(t *testing.T) {
 		{[]string{"exec", "-b", "gone", "-p", "Файл", code}, ExitUsage},
 		{[]string{"exec", "-b", "gone", "-p", "Объекты:=[1,", code}, ExitUsage},
 		{[]string{"exec", "-b", "gone", "-p", "1Файл=x", code}, ExitUsage},
-		{[]string{"run", "-b", "gone"}, ExitUsage},                                   // neither --command nor --execute
+		{[]string{"run", "-b", "gone"}, ExitUsage},                                   // neither a file nor --command
 		{[]string{"run", "-b", "gone", "--command", "x", "--allow-prod"}, ExitUsage}, // no such flag
-		{[]string{"run", "-b", "gone", "--execute", filepath.Join(t.TempDir(), "x.epf")}, ExitNotFound},
+		{[]string{"run", "-b", "gone", filepath.Join(t.TempDir(), "x.epf")}, ExitNotFound},
 		{[]string{"run", "-b", "gone", "--command", "x"}, ExitNotFound},
 		{[]string{"run", "-b", "live", "--command", "x"}, ExitRefused},
 		{[]string{"run", "-b", "somewhere", "--command", "x"}, ExitRefused},
@@ -161,7 +161,7 @@ func TestStandsIn(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"query", "ВЫБРАТЬ 1"},
-		{"metadata", "Catalogs"},
+		{"describe", "Catalogs"},
 		{"exec", code},
 		{"call", "М.Ф"},
 		{"run", "--command", "x"},
@@ -190,13 +190,9 @@ func TestStandsIn(t *testing.T) {
 func TestNoOldBase(t *testing.T) {
 	h := emptyHome(t)
 	makeBase(t, h, "shop-dev")
-	dt := filepath.Join(h, "shop.dt")
-	if err := os.WriteFile(dt, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	t.Chdir(filepath.Join(h, "conf", "shop"))
 	for _, args := range [][]string{
-		{"deploy"},
+		{"load"},
 		{"cfg", "check"},
 		{"query", "ВЫБРАТЬ 1"},
 		{"mcp", "serve"},
@@ -204,7 +200,6 @@ func TestNoOldBase(t *testing.T) {
 		{"base", "open"},
 		{"base", "open", "--designer"},
 		{"base", "dump"},
-		{"base", "restore", dt, "--yes"},
 		{"base", "rm", "shop-one", "--yes"},
 	} {
 		code, _, stderr := run(t, args...)
@@ -226,7 +221,7 @@ func TestBehind(t *testing.T) {
 	a := &app{cfg: &config.Config{Home: h, Conf: filepath.Join(h, "conf")}}
 	b := &config.Base{Name: "shop-one", File: base}
 	t.Chdir(shop)
-	const hint = "one deploy --update-db"
+	const hint = "one load --update-db"
 	noFunction := errors.New("Процедура или функция с указанным именем не определена (Новая)")
 	if err := a.behind(b, noFunction); strings.Contains(err.Error(), hint) {
 		t.Errorf("nothing is loaded: %v", err)

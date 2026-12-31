@@ -289,7 +289,7 @@ func TestJobWaitAnswered(t *testing.T) {
 	}
 
 	code, errOut, took := wait(func() {
-		if code, _, errOut := run(t, "agent", "user", "revoke", "dev"); code != ExitOK {
+		if code, _, errOut := run(t, "agent", "key", "revoke", "dev"); code != ExitOK {
 			t.Error(errOut)
 		}
 	})

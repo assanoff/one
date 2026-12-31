@@ -114,7 +114,8 @@ func printFindings(c *cobra.Command, list []finding) error {
 }
 
 func newDoctorCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	var dir string
+	c := &cobra.Command{
 		Use:   "doctor",
 		Short: "Проверка настроек, платформы, баз и агентов",
 		Long: `Проверяет готовность этой машины к работе: файл настроек и ключи в нем,
@@ -123,33 +124,61 @@ func newDoctorCmd(a *app) *cobra.Command {
 версия и знают ли они описанные здесь базы.
 
 На каждую проверку одна строка: в порядке, внимание (работает, но стоит
-проверить) или ошибка (какая-то команда не сработает), что найдено и, после
-стрелки, что сделать. Выполняются все проверки. Если есть ошибка, код 1, иначе
+проверить) или ошибка (какая-то команда не сработает), что найдено и что
+делать. Выполняются все проверки. Если есть ошибка, код 1, иначе
 0.
 
 Ничего не меняет, 1С не запускает и в базы не входит. В сеть обращается только к
 описанным агентам, ко всем сразу, до 5 с; сетевые каталоги (\\сервер\...) не
-проверяет. Пароли и ключи не показывает. Сервер с агентом проверяет
-one agent doctor, на самом сервере.`,
+проверяет. Пароли и ключи не показывает.
+
+Если на этой машине настроен one agent, проверяет и его: agent.yaml (для
+зашифрованных секретов спросит мастер-пароль, без него скажет, что они не
+проверены), кто читает его каталог, срок сертификата, слушает ли порт сам агент,
+отвечает ли кластер и есть ли в нем базы агента, место на диске, ключи. На
+сервере запускайте от имени администратора. Состояние агента показывает
+one agent status.`,
 		Example: `  one doctor
-  one doctor --json`,
+  one doctor --json
+  one doctor --agent-dir D:\one-agent     и агент в этом каталоге`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			d := &checkup{}
-			a.checkMachine(c.Context(), d)
+			d, server := &checkup{}, &checkup{}
+			var cfg *agent.Config
+			if c.Flags().Changed("agent-dir") || agentHere(dir) {
+				var err error
+				if cfg, err = readAgent(c, server, dir); err != nil {
+					return err
+				}
+			}
+			a.checkMachine(c.Context(), d, cfg)
+			if cfg != nil {
+				checkServer(c.Context(), server, cfg)
+			}
+			d.findings = append(d.findings, server.findings...)
 			return a.printCheckup(c, d)
 		},
 	}
+	agentDir(c, &dir)
+	return c
 }
 
-func (a *app) checkMachine(ctx context.Context, d *checkup) {
+// checkMachine checks what one needs here, and the agent of this machine with
+// it: server is nil without one.
+func (a *app) checkMachine(ctx context.Context, d *checkup, server *agent.Config) {
 	exe, _ := os.Executable()
 	d.ok("one", version()+", "+exe)
 	a.checkSettings(d)
 	a.checkFolders(d)
-	chosen, _ := checkPlatform(d, a.cfg.Platform)
 	bases, _ := a.bases() // the wrong ones have lines of their own
-	checkConnector(d, chosen, slices.ContainsFunc(bases, there))
+	chosen, needed := checkPlatform(d, "платформа", a.cfg.Platform), slices.ContainsFunc(bases, there)
+	if server != nil {
+		needed = needed || len(server.Names()) > 0
+		if server.Platform != "" && server.Platform != a.cfg.Platform {
+			chosen = checkPlatform(d, "платформа агента", server.Platform)
+		}
+	}
+	checkConnector(d, chosen, needed)
 	checkGit(ctx, d)
 	replies := a.askAgents(ctx)
 	projects := a.checkProjects(d)
@@ -219,14 +248,12 @@ func (a *app) checkFolders(d *checkup) {
 	}
 }
 
-// checkPlatform tells which platform is taken by want; ok is false when
-// there is none.
-func checkPlatform(d *checkup, want string) (p platform.Platform, ok bool) {
-	const what = "платформа"
+// checkPlatform tells which platform is taken by want, and gives it.
+func checkPlatform(d *checkup, what, want string) platform.Platform {
 	p, err := platform.FindDesigner(want)
 	if err != nil {
-		d.fail(what, err.Error(), "поставьте платформу с Конфигуратором или исправьте platform; какие есть, покажет one platform list")
-		return p, false
+		d.fail(what, err.Error(), "поставьте платформу с Конфигуратором или исправьте platform; какие есть, покажет one platform")
+		return p
 	}
 	why := "самая новая"
 	if want != "" {
@@ -242,14 +269,14 @@ func checkPlatform(d *checkup, want string) (p platform.Platform, ok bool) {
 		why += "; есть еще " + strings.Join(others, ", ")
 	}
 	d.ok(what, fmt.Sprintf("%s (%s), %s", p.Version, why, p.Designer()))
-	return p, true
+	return p
 }
 
 // checkConnector checks the COM connector against the platform taken. needed
 // says that there is a base to be read through it.
 func checkConnector(d *checkup, p platform.Platform, needed bool) {
 	const what = "COM-коннектор"
-	fix := "one platform com покажет, какие есть и как зарегистрировать"
+	fix := "one platform покажет, какие есть и как зарегистрировать"
 	if dll := p.Exe("comcntr.dll"); dll != "" {
 		fix = `regsvr32 "` + dll + `" в PowerShell от имени администратора`
 	}
@@ -440,7 +467,7 @@ func (a *app) askAgents(ctx context.Context) map[string]*agentReply {
 func (r *agentReply) ask(ctx context.Context, name string, s *config.AgentSpec) {
 	what := "агент " + name
 	if err := s.Check(); err != nil {
-		r.fail(what, err.Error(), "one agent trust "+name+" https://сервер:3230")
+		r.fail(what, err.Error(), "one agent connect "+name+" https://сервер:3230")
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentLimit)
@@ -448,20 +475,20 @@ func (r *agentReply) ask(ctx context.Context, name string, s *config.AgentSpec) 
 	h, err := agent.Healthz(ctx, s.URL, nil)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		r.fail(what, fmt.Sprintf("%s не ответил за %s", s.URL, agentLimit), "проверьте сеть, VPN, порт в брандмауэре, а на сервере запустите one agent doctor")
+		r.fail(what, fmt.Sprintf("%s не ответил за %s", s.URL, agentLimit), "проверьте сеть, VPN, порт в брандмауэре, а на сервере запустите one doctor")
 		return
 	case err != nil:
-		r.fail(what, "не отвечает: "+err.Error(), "проверьте на сервере, работает ли он и открыт ли порт: one agent doctor")
+		r.fail(what, "не отвечает: "+err.Error(), "проверьте на сервере, работает ли он и открыт ли порт: one doctor")
 		return
 	case !agent.SameFingerprint(s.Fingerprint, h.Fingerprint):
 		r.fail(what, s.URL+": сертификат не тот, его отпечаток "+h.Fingerprint+"; ключ не послан",
-			"сверьте с one agent status на сервере; если сертификат сменили, выполните one agent trust "+name+" "+s.URL)
+			"сверьте с one agent status на сервере; если сертификат сменили, выполните one agent connect "+name+" "+s.URL)
 		return
 	case h.Status == http.StatusForbidden:
 		r.fail(what, s.URL+" отвечает, но адрес этой машины не в его allow-from", "добавьте сеть в agent.yaml на сервере")
 		return
 	case h.Status != http.StatusOK:
-		r.fail(what, fmt.Sprintf("%s: /healthz ответил %d", s.URL, h.Status), "запустите на сервере one agent doctor")
+		r.fail(what, fmt.Sprintf("%s: /healthz ответил %d", s.URL, h.Status), "запустите на сервере one doctor")
 		return
 	case h.Version != version():
 		r.warn(what, s.URL+", отпечаток тот; версия "+h.Version+", а one здесь "+version(),
@@ -482,7 +509,7 @@ func (r *agentReply) checkKey(ctx context.Context, name string, s *config.AgentS
 	info, err := cl.Info(ctx)
 	switch {
 	case errors.Is(err, config.ErrRefused):
-		r.fail(what, err.Error(), "новый ключ выдает one agent user rotate <имя> на сервере")
+		r.fail(what, err.Error(), "новый ключ выдает one agent key rotate <имя> на сервере")
 		return
 	case err != nil:
 		r.fail(what, "не проверен: "+err.Error(), "")
@@ -497,7 +524,7 @@ func (r *agentReply) checkKey(ctx context.Context, name string, s *config.AgentS
 	if e := info.Me.Expires; e != nil {
 		found += ", до " + e.Local().Format("02.01.2006")
 		if time.Until(*e) < soon {
-			r.warn(what, found, "новый ключ выдает one agent user rotate "+info.Me.Name+" на сервере")
+			r.warn(what, found, "новый ключ выдает one agent key rotate "+info.Me.Name+" на сервере")
 			return
 		}
 	}

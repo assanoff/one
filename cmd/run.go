@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,13 +48,13 @@ func newRunCmd(a *app) *cobra.Command {
 	var detach bool
 	var o runOpts
 	c := &cobra.Command{
-		Use:   "run (--command <строка> | --execute <файл.epf>)",
-		Short: "Пакетный запуск клиента 1С: /C или /Execute",
-		Long: `Запускает клиент 1С (1cv8 ENTERPRISE) без окон запуска. Нужен один из двух
-флагов: --command передает строку параметра запуска (/C, в коде
-ПараметрЗапуска), --execute открывает внешнюю обработку или отчет (/Execute).
-Сообщения кода (Сообщить()) клиент пишет в /Out, one печатает их в stdout. Код
-1, если клиент завершился с ошибкой или не уложился в --timeout.
+		Use:   "run (<файл.epf> | --command <строка>)",
+		Short: "Запуск обработки или команды в клиенте 1С без окон",
+		Long: `Запускает клиент 1С (1cv8 ENTERPRISE) без окон запуска. Он открывает внешнюю
+обработку или отчет (/Execute) либо получает строку параметра запуска --command
+(/C, в коде ПараметрЗапуска). Сообщения кода (Сообщить()) клиент пишет в /Out, one
+печатает их в stdout. Код 1, если клиент завершился с ошибкой или не уложился в
+--timeout.
 
 Код 1С должен сам завершить работу клиента (ЗавершитьРаботуСистемы(Ложь)). Без
 этого, а также когда клиенту понадобилось окно (ошибка кода, вопрос,
@@ -64,8 +63,8 @@ func newRunCmd(a *app) *cobra.Command {
 пароля) клиент не открывает, а завершается с сообщением в /Out:
 "` + platform.NoWindows + `".
 
-На пустой базе (данных еще нет) обработка --execute выполняется только с
---thick: без него клиент ее не запускает и ждет до --timeout.
+На пустой базе (данных еще нет) обработка выполняется только с --thick: без него
+клиент ее не запускает и ждет до --timeout.
 
 Регламентные задания клиент файловой базы не выполняет
 (/AllowExecuteScheduledJobs -Off), --jobs их разрешает. Без -b берется копия с
@@ -73,23 +72,26 @@ func newRunCmd(a *app) *cobra.Command {
 и серверных баз без роли отказ.
 
 В базе через агента (agent: в настройках) клиента запускает агент на сервере
-(операция enterprise.run, ключу нужно право act), обработка --execute передается
-агенту. На рабочей базе агент клиента не запускает никогда. С -d one не ждет
-клиента: его сообщения потом печатает one job wait.`,
-		Example: `  # обработчики обновления после one deploy --update-db (конфигурации на БСП)
+(операция enterprise.run, ключу нужно право act), обработка передается агенту. На
+рабочей базе агент клиента не запускает никогда. С -d one не ждет клиента: его
+сообщения потом печатает one job wait.`,
+		Example: `  # обработчики обновления после one load --update-db (конфигурации на БСП)
   one run -b shop --command "ЗапуститьОбновлениеИнформационнойБазы;ЗавершитьРаботуСистемы"
 
-  one run -b shop-copy --execute C:\1C\epf\загрузка.epf --timeout 15m
-  one run -b shop-test --execute проверка.epf     через агента на сервере
-  one run -b shop-test --execute пересчет.epf -d  там же в фоне, печатает номер операции
-  one run -n --command "ПроверкаОбменов"          что будет запущено`,
-		Args: args(0, 0),
-		RunE: func(c *cobra.Command, _ []string) error {
-			if o.command == "" && o.execute == "" {
-				return usageError{errors.New("нужен --command (параметр запуска) или --execute (обработка)")}
+  one run C:\1C\epf\загрузка.epf -b shop-copy --timeout 15m
+  one run проверка.epf -b shop-test            через агента на сервере
+  one run пересчет.epf -b shop-test -d         там же в фоне, печатает номер операции
+  one run -n --command "ПроверкаОбменов"       что будет запущено`,
+		Args: args(0, 1),
+		RunE: func(c *cobra.Command, operands []string) error {
+			switch {
+			case o.command != "" && len(operands) > 0:
+				return wrongCall(c, "обработка %s и --command вместе нельзя: нужно одно из двух", operands[0])
+			case o.command == "" && len(operands) == 0:
+				return wrongCall(c, "нужна обработка или --command с параметром запуска")
 			}
-			if o.execute != "" {
-				file, err := filepath.Abs(o.execute)
+			if len(operands) > 0 {
+				file, err := filepath.Abs(operands[0])
 				if err != nil {
 					return err
 				}
@@ -128,11 +130,9 @@ func newRunCmd(a *app) *cobra.Command {
 	a.baseFlag(c, &base, notProd)
 	f := c.Flags()
 	f.StringVar(&o.command, "command", "", "строка параметра запуска (/C)")
-	f.StringVar(&o.execute, "execute", "", "внешняя обработка или отчет (/Execute)")
 	f.BoolVar(&o.jobs, "jobs", false, "разрешить клиенту выполнять регламентные задания")
-	f.BoolVar(&o.thick, "thick", false, "толстый клиент, обычное приложение; на пустой базе --execute выполняется только с ним")
+	f.BoolVar(&o.thick, "thick", false, "толстый клиент, обычное приложение; на пустой базе обработка выполняется только с ним")
 	detachFlag(c, &detach)
-	exclusive(c, "command", "execute")
 	return c
 }
 

@@ -35,12 +35,12 @@ func newBaseCheckCmd(a *app) *cobra.Command {
 	var base string
 	var o repairOpts
 	c := &cobra.Command{
-		Use:   "check",
+		Use:   "check [база]",
 		Short: "Тестирование и исправление базы",
 		Long: `Команда "Тестирование и исправление" меню "Администрирование" Конфигуратора в
 пакетном режиме (/IBCheckAndRepair). Без флагов только проверка логической и
 ссылочной целостности, данные не меняются. Ошибки печатаются по одной в строке,
-код возврата при них 1. Без -b берется копия с данными X проекта, если она есть,
+код возврата при них 1. Без базы берется копия с данными X проекта, если она есть,
 иначе X-one.
 
 С --repair база исправляется: перестраиваются индексы, исправляется логическая
@@ -58,16 +58,15 @@ func newBaseCheckCmd(a *app) *cobra.Command {
 проверяется. Рабочую базу (role: prod) и базу через агента проверяет человек в
 Конфигураторе, сеансов в ней в это время быть не должно.`,
 		Example: `  one base check
-  one base check -b C:\1C\bases\shop-copy --json
-  one base check -b shop --repair --yes
-  one base check -b shop --repair --bad-refs clear
-  one base check -b shop --repair -n           что будет сделано`,
-		Args: args(0, 0),
+  one base check C:\1C\bases\shop-copy --json
+  one base check shop --repair --yes
+  one base check shop --repair --bad-refs clear
+  one base check shop --repair -n           что будет сделано`,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return a.baseCheck(c, base, o)
 		},
 	}
-	a.baseFlag(c, &base, here)
+	a.baseWord(c, &base, here)
 	f := c.Flags()
 	f.BoolVar(&o.repair, "repair", false, "исправить базу, сначала сделав копию")
 	f.StringVar(&o.badRefs, "bad-refs", "", "битые ссылки при --repair: очистить (clear) или создать пустые объекты (create)")

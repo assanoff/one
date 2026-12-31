@@ -104,12 +104,12 @@ func TestDetach(t *testing.T) {
 		{[]string{"cfg", "load", cf, "-b", "shop-one"}, "cfg.load shop-one", "остается на агенте: shop-one-load-"},
 		{[]string{"cfg", "rollback", "-b", "shop-prod", "--allow-prod"}, "cfg.rollback shop-prod", "one job wait op_1"},
 		{[]string{"cfg", "dump", "-b", "shop-prod"}, "cfg.dump shop-prod", "one job get op_1"},
-		{[]string{"cfg", "diff", "shop-prod", "--full"}, "cfg.compare shop-prod", "one job log op_1 -f"},
+		{[]string{"diff", "--pending", "shop-prod", "--full"}, "cfg.compare shop-prod", "one job log op_1 -f"},
 		{[]string{"base", "dump", "-b", "shop-prod"}, "base.dump shop-prod", "one job get op_1"},
 		{[]string{"base", "dump", "-b", "shop-prod", "--keep"}, "base.dump shop-prod", "one job get op_1"},
 		{[]string{"exec", code, "-b", "shop-one"}, "data.exec shop-one", "one job wait op_1"},
 		{[]string{"call", "М.Ф", "-b", "shop-one"}, "data.call shop-one", "one job wait op_1"},
-		{[]string{"run", "-b", "shop-one", "--execute", epf}, "enterprise.run shop-one", "остается на агенте: shop-one-run-"},
+		{[]string{"run", "-b", "shop-one", epf}, "enterprise.run shop-one", "остается на агенте: shop-one-run-"},
 		{[]string{"run", "-b", "shop-one", "--command", "x"}, "enterprise.run shop-one", "one job wait op_1"},
 	} {
 		code, out, stderr := run(t, append(tc.args, "-d")...)
@@ -151,24 +151,24 @@ func TestDetachRefused(t *testing.T) {
 		{[]string{"cfg", "load", file, "-b", local}, ExitRefused, noAgent},
 		{[]string{"cfg", "rollback", "-b", local}, ExitRefused, noAgent},
 		{[]string{"cfg", "dump", "-b", local}, ExitRefused, noAgent},
-		{[]string{"cfg", "diff", local}, ExitRefused, noAgent},
+		{[]string{"diff", "--pending", local}, ExitRefused, noAgent},
 		{[]string{"base", "dump", "-b", local}, ExitRefused, noAgent},
 		{[]string{"exec", file, "-b", local}, ExitRefused, noAgent},
 		{[]string{"call", "М.Ф", "-b", local}, ExitRefused, noAgent},
 		{[]string{"run", "--command", "x", "-b", local}, ExitRefused, noAgent},
 		{[]string{"run", "--command", "x", "-b", local, "-n"}, ExitRefused, noAgent},
 		{[]string{"cfg", "load", file}, ExitRefused, "через агента не работает"}, // the project's base, as without -d
-		{[]string{"cfg", "diff", file}, ExitUsage, "нужна и вторая конфигурация"},
-		{[]string{"cfg", "diff", "shop-one", "shop-prod"}, ExitUsage, "-d работает для одной базы через агента"},
-		{[]string{"cfg", "diff", "shop-one", "--objects"}, ExitUsage, "--objects и --detach вместе нельзя"},
-		{[]string{"cfg", "dump", file, "-b", "shop-one"}, ExitUsage, "one job get <номер> -o " + file},
+		{[]string{"diff", "--pending", file}, ExitUsage, "это файл .cf"},
+		{[]string{"diff", "shop-one", "shop-prod"}, ExitUsage, "--detach работает только с --pending"},
+		{[]string{"diff", "--pending", "shop-one", "--objects"}, ExitUsage, "--objects и --detach вместе нельзя"},
+		{[]string{"cfg", "dump", "-o", file, "-b", "shop-one"}, ExitUsage, "one job get <номер> -o " + file},
 		{[]string{"base", "dump", "-b", "shop-one", "-o", file}, ExitUsage, "one job get <номер> -o " + file},
 		{[]string{"cfg", "load", file, "-b", "shop-prod"}, ExitRefused, "one push"},
 		{[]string{"cfg", "rollback", "-b", "shop-prod"}, ExitRefused, "только с --allow-prod"},
 		{[]string{"push", "--drop-rights", "--merge", "Role.Кладовщик", "--allow-prod"}, ExitUsage, "--drop-rights не работает с -d"},
-		{[]string{"cluster", "lock", "-b", "shop-one"}, ExitUsage, "нет флага -d"},
-		{[]string{"cluster", "session", "kill", "-b", "shop-one"}, ExitUsage, "нет флага -d"},
-		{[]string{"diff"}, ExitUsage, "нет флага -d"},
+		{[]string{"base", "lock", "-b", "shop-one"}, ExitUsage, "нет флага -d"},
+		{[]string{"session", "kill", "-b", "shop-one"}, ExitUsage, "нет флага -d"},
+		{[]string{"diff"}, ExitUsage, "--detach работает только с --pending"},
 	} {
 		code, out, stderr := run(t, append(tc.args, "-d")...)
 		if got := ops(); code != tc.code || out != "" || len(got) > 0 || !strings.Contains(stderr, tc.says) {
@@ -192,7 +192,7 @@ func TestPushDetached(t *testing.T) {
 	s.set(t, "shop-prod", conf(catalog("1")))
 	code, out, errOut = run(t, "push", "--allow-prod", "-d")
 	if code != ExitOK || !opNumber.MatchString(out) || !strings.Contains(errOut, "после F7 с git сверит one diff") ||
-		!strings.Contains(errOut, "one cfg diff shop-prod "+s.home) {
+		!strings.Contains(errOut, "one diff shop-prod "+s.home) {
 		t.Fatalf("push -d = %d %q\n%s", code, out, errOut)
 	}
 	id := strings.TrimSpace(out)
@@ -260,7 +260,7 @@ func TestJobWait(t *testing.T) {
 		t.Errorf("its status:\n%s", out)
 	}
 
-	id = detached(t, "cfg", "diff", "shop-test")
+	id = detached(t, "diff", "--pending", "shop-test")
 	if code, out, errOut = run(t, "job", "wait", id); code != ExitOK || !strings.Contains(out, "***Справочник.Товары") ||
 		!strings.Contains(errOut, "отличается объектов: 1") {
 		t.Errorf("a comparison = %d\n%s%s", code, out, errOut)
@@ -345,7 +345,7 @@ func TestJobGet(t *testing.T) {
 	if words, _ := offered(t, "job", "get", "op_"); len(words) > 0 {
 		t.Errorf("Tab offers %q, whose file is gone", words)
 	}
-	id = detached(t, "cfg", "diff", "shop-test")
+	id = detached(t, "diff", "--pending", "shop-test")
 	run(t, "job", "wait", id)
 	if code, _, errOut := run(t, "job", "get", id); code != ExitNotFound || !strings.Contains(errOut, "файлов нет") {
 		t.Errorf("an operation without files = %d\n%s", code, errOut)
@@ -399,7 +399,7 @@ func TestJobCancel(t *testing.T) {
 		t.Errorf("job cancel -n stopped the operation:\n%s", out)
 	}
 	code, out, errOut := run(t, "job", "cancel", id)
-	if code != ExitOK || out != "" || !strings.Contains(errOut, "прервана") || !strings.Contains(errOut, "one cfg diff shop-prod") {
+	if code != ExitOK || out != "" || !strings.Contains(errOut, "прервана") || !strings.Contains(errOut, "one diff --pending shop-prod") {
 		t.Errorf("job cancel = %d %q\n%s", code, out, errOut)
 	}
 	if code, _, errOut = run(t, "job", "cancel", id); code != ExitRefused || !strings.Contains(errOut, "уже кончилась: canceled") {
@@ -441,8 +441,8 @@ func TestBusyBase(t *testing.T) {
 		args []string
 		out  string // of stdout, a pattern
 	}{
-		{"waited for", []string{"cfg", "dump", file, "-b", "shop-test"}, `^\Q` + file + `\E\n$`},
-		{"JSON", []string{"cfg", "dump", file, "-b", "shop-test", "--json"}, `^{\n  "cf": `},
+		{"waited for", []string{"cfg", "dump", "-o", file, "-b", "shop-test"}, `^\Q` + file + `\E\n$`},
+		{"JSON", []string{"cfg", "dump", "-o", file, "-b", "shop-test", "--json"}, `^{\n  "cf": `},
 		{"in the background", []string{"cfg", "dump", "-b", "shop-test", "-d"}, opNumber.String()},
 		{"plan", []string{"cfg", "rollback", "-b", "shop-test", "-n"}, `^$`},
 	} {
@@ -464,11 +464,11 @@ func TestBusyBase(t *testing.T) {
 
 	s.hold(t, "shop-test")
 	id := detached(t, "base", "dump", "-b", "shop-test")
-	code, out, errOut := run(t, "cfg", "dump", file, "-b", "shop-test", "--timeout", "300ms")
+	code, out, errOut := run(t, "cfg", "dump", "-o", file, "-b", "shop-test", "--timeout", "300ms")
 	if code != ExitRefused || out != "" || !strings.Contains(errOut, "уже идет операция "+id) || !strings.Contains(errOut, "ждали 300ms (--timeout)") {
 		t.Errorf("--timeout = %d %q\n%s", code, out, errOut)
 	}
-	if code, errOut := stopped(t, "cfg", "dump", file, "-b", "shop-test"); code != ExitInterrupt || !strings.Contains(errOut, id) {
+	if code, errOut := stopped(t, "cfg", "dump", "-o", file, "-b", "shop-test"); code != ExitInterrupt || !strings.Contains(errOut, id) {
 		t.Errorf("Ctrl-C = %d\n%s", code, errOut)
 	}
 	if _, out, _ := run(t, "job", "status", id, "--json"); !strings.Contains(out, `"state": "running"`) {
@@ -481,7 +481,7 @@ func TestBusyBase(t *testing.T) {
 func TestJobAgents(t *testing.T) {
 	s := newStand(t)
 	s.set(t, "shop-test", conf(catalog("1")))
-	done := detached(t, "cfg", "diff", "shop-test")
+	done := detached(t, "diff", "--pending", "shop-test")
 	run(t, "job", "wait", done)
 	s.hold(t, "shop-test")
 	id := detached(t, "cfg", "dump", "-b", "shop-test")
@@ -509,7 +509,7 @@ func TestJobAgents(t *testing.T) {
 		ids  []string
 		says string
 	}{
-		{"list", ExitOK, []string{id, done}, named},
+		{"ls", ExitOK, []string{id, done}, named},
 		{"ls -q", ExitOK, []string{id, done}, named},
 		{"list --state running", ExitOK, []string{id}, named},
 		{"list --state canceled", ExitOK, nil, "операций нет"},
@@ -532,10 +532,10 @@ func TestJobAgents(t *testing.T) {
 		}
 	}
 	var list []struct{ ID, Agent, User, State string }
-	_, out, _ := run(t, "job", "list", "--json")
+	_, out, _ := run(t, "job", "ls", "--json")
 	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) != 2 || list[0].ID != id || list[0].Agent != "loc" ||
 		list[0].User != "dev" || list[0].State != agent.StateRunning || strings.Contains(out, `"result"`) {
-		t.Errorf("job list --json: %v\n%s", err, out)
+		t.Errorf("job ls --json: %v\n%s", err, out)
 	}
 
 	if code, _, errOut := run(t, "job", "status", id); code != ExitOK {

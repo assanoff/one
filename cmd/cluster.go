@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,27 +21,26 @@ import (
 	"github.com/assanoff/one/config"
 )
 
-func newClusterCmd(a *app) *cobra.Command {
+func newSessionCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
-		Use:   "cluster",
-		Short: "Сеансы и запрет входа в базу через агента",
+		Use:   "session",
+		Short: "Сеансы базы на сервере: список и завершение",
 		Long: `Кластер читает и меняет one agent на сервере 1С (через COM-коннектор), поэтому
 база должна быть описана с агентом: bases.<имя>.agent в config.yaml.
 
-one cluster session list без -b показывает рабочую базу проекта (X-prod).
-Завершение сеансов и запрет входа меняют базу, поэтому для них -b обязателен, а
-для рабочей базы нужен и --allow-prod. Это операции агента с правом act (на
-проде prod-act; allow-prod-writes агента их не касается). -n показывает, что
-будет сделано, и --allow-prod не требует.`,
+one session ls без базы показывает рабочую базу проекта (X-prod). Завершение
+сеансов меняет базу, поэтому для него ее нужно назвать, а для рабочей базы нужен
+и --allow-prod. Это операция агента с правом act (на проде prod-act;
+allow-prod-writes агента ее не касается). -n показывает, что будет сделано, и
+--allow-prod не требует.
+Чтобы никто не вошел снова: one base lock.`,
 	}
-	session := &cobra.Command{Use: "session", Short: "Сеансы базы: список и завершение"}
-	session.AddCommand(newClusterSessionListCmd(a), newClusterSessionKillCmd(a))
-	c.AddCommand(session, newClusterLockCmd(a), newClusterUnlockCmd(a))
+	c.AddCommand(newSessionLsCmd(a), newSessionKillCmd(a))
 	return c
 }
 
-// agentBase is the base -b names, reached through its agent: the cluster
-// and the actions on a server base are the agent's. Without -b: the
+// agentBase is the base named, reached through its agent: the cluster
+// and the actions on a server base are the agent's. Without a name: the
 // project's prod base.
 func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) {
 	b, err := a.resolve(name, config.KindProd)
@@ -49,7 +49,7 @@ func (a *app) agentBase(name, what string) (*config.Base, *agent.Client, error) 
 	}
 	if b.Agent == nil {
 		return nil, nil, config.Refused("%s: база описана без агента, а %s работает только через него: "+
-			"опишите ее в %s с agent: <имя> (one agent trust)", b.Name, what, a.cfg.File)
+			"опишите ее в %s с agent: <имя> (one agent connect)", b.Name, what, a.cfg.File)
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {
@@ -291,19 +291,20 @@ func (a *app) upload(c *cobra.Command, cl *agent.Client, local, remote, left str
 	}, nil
 }
 
-func newClusterSessionListCmd(a *app) *cobra.Command {
+func newSessionLsCmd(a *app) *cobra.Command {
 	var base, app string
 	var blocking bool
 	c := &cobra.Command{
-		Use:   "list",
-		Short: "Список сеансов базы",
+		Use:        "ls [база]",
+		Aliases:    []string{"list"},
+		SuggestFor: []string{"ps", "who", "sessions"},
+		Short:      "Список сеансов базы",
 		Long: `Для каждого сеанса: номер, пользователь, приложение, компьютер, начало,
 последняя активность и чью блокировку он ждет. Если вход в базу или регламентные
 задания запрещены, об этом строка в stderr.`,
-		Example: `  one cluster session list -b shop-prod
-  one cluster session list -b shop-prod --app 1CV8C,WebClient
-  one cluster session list -b shop-prod --blocking   кто кого ждет`,
-		Args: args(0, 0),
+		Example: `  one session ls shop-prod
+  one session ls shop-prod --app 1CV8C,WebClient
+  one session ls shop-prod --blocking   кто кого ждет`,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.agentBase(base, "список сеансов")
 			if err != nil {
@@ -327,7 +328,7 @@ func newClusterSessionListCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	a.baseFlag(c, &base, viaAgent)
+	a.baseWord(c, &base, viaAgent)
 	c.Flags().StringVar(&app, "app", "", "только эти приложения: 1CV8C, WebClient, Designer, BackgroundJob, ...")
 	c.Flags().BoolVar(&blocking, "blocking", false, "только сеансы, которые ждут блокировку или держат ее")
 	return c
@@ -381,24 +382,30 @@ func lockLine(base string, l *cluster.Infobase) string {
 	return b.String()
 }
 
-func newClusterSessionKillCmd(a *app) *cobra.Command {
+// sessionID is a session as the kill takes it, its number or its UUID: any
+// other word there is the base.
+var sessionID = regexp.MustCompile(`^(\d+|[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12})$`)
+
+func newSessionKillCmd(a *app) *cobra.Command {
 	var base, app, message string
 	var yes, allowProd bool
 	c := &cobra.Command{
-		Use:   "kill -b <база> [номер|id]...",
+		Use:   "kill <база> [номер|id]...",
 		Short: "Завершение сеансов базы",
-		Long: `Сеансы задаются номерами из session list или приложениями (--app). Без них
-завершаются все сеансы базы, кроме служебных (консоль кластера, планировщик,
+		Long: `Сеансы задаются номерами из one session ls или приложениями (--app). Слово из
+одних цифр это номер, другое база; базу с таким именем называет -b. Без номеров и
+--app завершаются все сеансы базы, кроме служебных (консоль кластера, планировщик,
 отладчик), в том числе соединение самого агента; для этого нужно подтверждение
 или --yes.
 
 Сеансы завершает агент: перечитывает список, завершает каждый, и так до трех
 раундов. Оставшиеся попадают в отчет, и тогда код 1. На рабочей базе нужен
 --allow-prod.`,
-		Example: `  one cluster session kill -b shop-test 12 15
-  one cluster session kill -b shop-prod --allow-prod --app BackgroundJob
-  one cluster session kill -b shop-prod --allow-prod --message "Обновление до 23:00" --yes`,
-		RunE: func(c *cobra.Command, ids []string) error {
+		Example: `  one session kill shop-test 12 15
+  one session kill shop-prod --allow-prod --app BackgroundJob
+  one session kill shop-prod --allow-prod --message "Обновление до 23:00" --yes`,
+		RunE: func(c *cobra.Command, words []string) error {
+			ids, _ := sessionsAndBase(words)
 			if len(ids) > 0 && app != "" {
 				return usageError{fmt.Errorf("номера сеансов и --app вместе: либо одно, либо другое")}
 			}
@@ -442,7 +449,11 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 			return err
 		},
 	}
-	a.baseFlag(c, &base, viaAgent)
+	a.baseWord(c, &base, viaAgent)
+	c.Args = func(c *cobra.Command, words []string) error {
+		_, rest := sessionsAndBase(words)
+		return takeBase(c, &base, rest)
+	}
 	c.Flags().StringVar(&app, "app", "", "сеансы этих приложений: 1CV8C, Designer, BackgroundJob, ...")
 	c.Flags().StringVar(&message, "message", "", "сообщение пользователям")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "завершить все сеансы без вопроса")
@@ -450,24 +461,35 @@ func newClusterSessionKillCmd(a *app) *cobra.Command {
 	return c
 }
 
-func newClusterLockCmd(a *app) *cobra.Command {
+func sessionsAndBase(words []string) (ids, rest []string) {
+	for _, w := range words {
+		if sessionID.MatchString(w) {
+			ids = append(ids, w)
+		} else {
+			rest = append(rest, w)
+		}
+	}
+	return ids, rest
+}
+
+func newBaseLockCmd(a *app) *cobra.Command {
 	var base, message, code, from, to string
 	var jobs, allowProd bool
 	c := &cobra.Command{
-		Use:   "lock -b <база>",
+		Use:   "lock <база>",
 		Short: "Запрет входа в базу",
-		Long: `Запрещает новые сеансы базы, с --jobs и регламентные задания. Открытые сеансы
-остаются, их завершает one cluster session kill; свое соединение с базой агент
-закрывает сам.
+		Long: `Запрещает новые сеансы базы, с --jobs и регламентные задания. Запрет ставит агент
+базы (право act, на проде prod-act), поэтому она должна быть описана с agent:.
+Открытые сеансы остаются, их завершает one session kill; свое соединение с базой
+агент закрывает сам.
 
 С кодом разрешения (--code) войти можно, указав его (/UC<код> в строке запуска);
 так же входит и Конфигуратор агента в one push, one cfg, one base dump. Без кода
-не войдет никто, агент тоже; запрет снимает one cluster unlock. Время задается
+не войдет никто, агент тоже; запрет снимает one base unlock. Время задается
 как 2026-12-19T22:00. На рабочей базе нужен --allow-prod.`,
-		Example: `  one cluster lock -b shop-test --message "Обновление до 23:00" --code upd --jobs
-  one cluster lock -b shop-prod --allow-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00
-  one cluster lock -b shop-prod -n   что будет сделано`,
-		Args: args(0, 0),
+		Example: `  one base lock shop-test --message "Обновление до 23:00" --code upd --jobs
+  one base lock shop-prod --allow-prod --from 2026-12-19T22:00 --to 2026-12-19T23:00
+  one base lock shop-prod -n   что будет сделано`,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.clusterBase(c, base, "запрет входа", allowProd)
 			if err != nil {
@@ -482,7 +504,7 @@ func newClusterLockCmd(a *app) *cobra.Command {
 			return a.lockResult(c, b, cl, req)
 		},
 	}
-	a.baseFlag(c, &base, viaAgent)
+	a.baseWord(c, &base, viaAgent)
 	f := c.Flags()
 	f.StringVar(&message, "message", "", "сообщение при попытке входа")
 	f.StringVar(&code, "code", "", "код разрешения, с ним вход возможен")
@@ -493,16 +515,15 @@ func newClusterLockCmd(a *app) *cobra.Command {
 	return c
 }
 
-func newClusterUnlockCmd(a *app) *cobra.Command {
+func newBaseUnlockCmd(a *app) *cobra.Command {
 	var base string
 	var jobs, allowProd bool
 	c := &cobra.Command{
-		Use:   "unlock -b <база>",
+		Use:   "unlock <база>",
 		Short: "Снятие запрета входа в базу",
-		Long: `Снимает запрет, который поставил one cluster lock, с --jobs и запрет
+		Long: `Снимает запрет, который поставил one base lock, с --jobs и запрет
 регламентных заданий. На рабочей базе нужен --allow-prod.`,
-		Example: `  one cluster unlock -b shop-prod --allow-prod --jobs`,
-		Args:    args(0, 0),
+		Example: `  one base unlock shop-prod --allow-prod --jobs`,
 		RunE: func(c *cobra.Command, _ []string) error {
 			b, cl, err := a.clusterBase(c, base, "снятие запрета", allowProd)
 			if err != nil {
@@ -511,7 +532,7 @@ func newClusterUnlockCmd(a *app) *cobra.Command {
 			return a.lockResult(c, b, cl, agent.OpRequest{Op: "cluster.unlock", Args: map[string]any{"jobs": jobs}})
 		},
 	}
-	a.baseFlag(c, &base, viaAgent)
+	a.baseWord(c, &base, viaAgent)
 	c.Flags().BoolVar(&jobs, "jobs", false, "и регламентные задания")
 	allowProdFlag(c, &allowProd)
 	return c

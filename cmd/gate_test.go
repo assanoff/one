@@ -116,7 +116,7 @@ func (s *stand) shop() string { return filepath.Join(s.home, "conf", "shop") }
 // key makes a user of the agent and has one come with its key.
 func (s *stand) key(t *testing.T, name, scopes string) {
 	t.Helper()
-	code, out, errOut := run(t, "agent", "user", "add", name, "--scope", scopes, "--bases", "*", "-q")
+	code, out, errOut := run(t, "agent", "key", "add", name, "--scope", scopes, "--bases", "*", "-q")
 	if code != ExitOK {
 		t.Fatal(errOut)
 	}
@@ -240,7 +240,7 @@ func TestDiffAgent(t *testing.T) {
 		Unaccepted struct{ Same bool }
 	}
 	r.Unaccepted.Same = true
-	code, out, errOut = run(t, "diff", "--json", "shop")
+	code, out, errOut = run(t, "diff", "--json", "shop-prod") // the prod base stands for its project
 	if err := json.Unmarshal([]byte(strings.Trim(strings.TrimSpace(out), "[]")), &r); err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}

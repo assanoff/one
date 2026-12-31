@@ -89,8 +89,8 @@ status, на сервере с агентом как one agent status.
   X-prod    рабочая база: сверка с git и доставка`,
 		Example: `  one ls                              список баз
   one query -b shop 'ВЫБРАТЬ 1'       запрос к базе
-  one cfg diff shop-one vendor.cf     отличия двух конфигураций
-  one deploy --update-db              правки из файлов проекта в X-one
+  one diff shop-one vendor.cf         отличия двух конфигураций
+  one load --update-db                правки из файлов проекта в X-one
   one release                         .cf из коммита в каталог выпусков`,
 		Version:       version(),
 		SilenceUsage:  true,
@@ -123,14 +123,13 @@ status, на сервере с агентом как one agent status.
 	})
 	root.SetFlagErrorFunc(flagError)
 
-	group(root, "daily", "Каждый день:", newStatusCmd(a), newDeployCmd(a), newReleaseCmd(a), newPushCmd(a), newQueryCmd(a),
-		newBasesCmd(a, "ls", "one ls", "list"))
+	group(root, "daily", "Каждый день:", newStatusCmd(a), newLoadCmd(a), newReleaseCmd(a), newPushCmd(a), newQueryCmd(a),
+		newBasesCmd(a, "one ls"))
 	group(root, "flow", "Проект (git с XML-выгрузкой):", newInitCmd(a), newDiffCmd(a), newPullCmd(a))
 	group(root, "cfg", "Конфигурация базы:", newCfgCmd(a))
-	group(root, "data", "Данные базы (COM):", newMetadataCmd(a), newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newRunCmd(a),
-		newMCPCmd(a))
+	group(root, "data", "Данные базы (COM):", newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newRunCmd(a), newMCPCmd(a))
 	group(root, "ib", "Базы, расширения, обработки:", newBaseCmd(a), newExtCmd(a), newEpfCmd(a))
-	group(root, "srv", "Сервер 1С:", newAgentCmd(a), newClusterCmd(a), newJobCmd(a))
+	group(root, "srv", "Сервер 1С:", newAgentCmd(a), newSessionCmd(a), newJobCmd(a))
 	group(root, "info", "Справочное:", newDoctorCmd(a), newConfigCmd(a), newPlatformCmd(a), newVersionCmd())
 	root.SetHelpCommandGroupID("info")
 	root.SetCompletionCommandGroupID("info")
@@ -175,7 +174,7 @@ func anySettings(c *cobra.Command) bool {
 	_, path, _ := strings.Cut(c.CommandPath(), " ")
 	switch path {
 	case "", // alone looks at them itself
-		"config view", "doctor", "agent doctor", "version", "help",
+		"config view", "doctor", "version", "help",
 		cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
 		return true
 	}

@@ -7,7 +7,7 @@
 
 ```sh
 A=https://1c.example.com:3230
-export ONE_KEY=one_k1_...               # ключ от one agent user add
+export ONE_KEY=one_k1_...               # ключ от one agent key add
 PIN='sha256//...'                       # на странице агента Обзор, раздел "Как команда"
 
 api() { curl -sS -k --pinnedpubkey "$PIN" -H "Authorization: Bearer $ONE_KEY" "$@"; }

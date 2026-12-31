@@ -111,7 +111,7 @@ func TestSetUp(t *testing.T) {
 func TestSetUpStopped(t *testing.T) {
 	newServer(t)
 	stop := func(q answer) answer { return answer{q.question, ctrlC} }
-	const nextBase, nextUser, nextServe = "one agent base add", "one agent user add ИМЯ --scope read,act --bases '*'", "one agent serve"
+	const nextBase, nextUser, nextServe = "one agent base add", "one agent key add ИМЯ --scope read,act --bases '*'", "one agent serve"
 	key := []answer{{noKey.question, "alice"}, {"что можно", ""}}
 	for _, tc := range []struct {
 		name string
@@ -198,19 +198,19 @@ func TestUserAddAsks(t *testing.T) {
 	dir, try := configured(t, agent.ModeOpen, local+"listen: 127.0.0.1:1\n")
 	name, may, bases := "кому выдать ключ, имя: ", "что можно: 1 read", "базы, имена и шаблоны через запятую [*]"
 	answers(t, answer{name, ""}, answer{"только латинские строчные", "alice"}, answer{may, "2"}, answer{bases, "shop-test, crm-*"})
-	try(0, "ключ alice показан один раз", "user", "add")
-	answers(t, answer{name, "alice"}, answer{"пользователь alice уже есть\n" + name, "bot"}, answer{may, ""}, answer{bases, ""})
-	try(0, "ключ bot", "user", "add")
+	try(0, "ключ alice показан один раз", "key", "add")
+	answers(t, answer{name, "alice"}, answer{"ключ для alice уже есть\n" + name, "bot"}, answer{may, ""}, answer{bases, ""})
+	try(0, "ключ bot", "key", "add")
 	answers(t, answer{name, "ci"})
-	try(0, "ключ ci", "user", "add", "--scope", "read,act", "--bases", "*-test")
+	try(0, "ключ ci", "key", "add", "--scope", "read,act", "--bases", "*-test")
 	answers(t, answer{name, ctrlC})
-	try(130, "", "user", "add")
+	try(130, "", "key", "add")
 	answers(t)
-	try(2, "укажите базы пользователя", "user", "add", "carol") // a name is all that is asked for
-	try(2, `"code":"USAGE"`, "user", "add", "--json")
-	try(2, "только латинские строчные", "user", "add", "", "--bases", "*") // an empty variable of a script
+	try(2, "укажите, на какие базы ключ", "key", "add", "carol") // a name is all that is asked for
+	try(2, `"code":"USAGE"`, "key", "add", "--json")
+	try(2, "только латинские строчные", "key", "add", "", "--bases", "*") // an empty variable of a script
 	nobody(t)
-	try(2, "нужно указать <имя>\nвызов: one agent user add <имя>\n", "user", "add")
+	try(2, "нужно указать <имя>\nвызов: one agent key add <имя> [--bases <базы>]\n", "key", "add")
 	users, err := agent.OpenUsers(filepath.Join(dir, agent.UsersFile)).List()
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestUserAddAsks(t *testing.T) {
 	}
 
 	answers(t, answer{"имя: 1 alice, 2 bot, 3 ci\n", "2"})
-	try(0, "ключ bot отозван", "user", "revoke")
+	try(0, "ключ bot отозван", "key", "revoke")
 	answers(t, answer{"имя: 1 alice, 2 bot, 3 ci\n", "bot"}) // and a new key after that
-	try(0, "ключ bot", "user", "rotate")
+	try(0, "ключ bot", "key", "rotate")
 }

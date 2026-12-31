@@ -7,6 +7,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -37,6 +38,30 @@ func ibHome(t *testing.T) string {
 	return h
 }
 
+// TestPlaces: where a command writes without -o and with it.
+func TestPlaces(t *testing.T) {
+	h := ibHome(t)
+	t.Chdir(h)
+	const now = `-\d{8}-\d{6}`
+	for line, want := range map[string]string{
+		"cfg dump -b temp":                 `/DumpCfg \S+\\temp` + now + `\.cf`,
+		"cfg dump -b temp --db -o x.cf":    `/DumpDBCfg \S+\\x\.cf`,
+		"base dump -b temp":                `/DumpIB \S+\\temp` + now + `\.dt`,
+		"ext export -b temp":               `/DumpConfigToFiles \S+\\temp-ext -Format Hierarchical -AllExtensions`,
+		"ext export Обмен -b temp":         `/DumpConfigToFiles \S+\\Обмен -Format Hierarchical -Extension Обмен`,
+		"ext export Обмен -b temp -o x":    `/DumpConfigToFiles \S+\\x -Format`,
+		"ext export Обмен -b temp -o conf": `/DumpConfigToFiles \S+\\conf -Format`, // named, be it with files
+	} {
+		code, out, stderr := run(t, append(strings.Fields(line), "-n")...)
+		if code != ExitOK || out != "" || !regexp.MustCompile(want).MatchString(stderr) {
+			t.Errorf("one %s -n: exit %d, no %s in\n%s%s", line, code, want, out, stderr)
+		}
+	}
+	if code, _, stderr := run(t, "ext", "export", "conf", "-b", "temp", "-n"); code != ExitRefused || !strings.Contains(stderr, "не пуст") {
+		t.Errorf("into a folder with files nobody named: exit %d\n%s", code, stderr)
+	}
+}
+
 func TestIBExitCodes(t *testing.T) {
 	h := ibHome(t)
 	src := filepath.Join(h, "ext")
@@ -53,6 +78,7 @@ func TestIBExitCodes(t *testing.T) {
 		{[]string{"base", "open", "-b", "temp", "--designer", "--jobs"}, ExitUsage},
 		{[]string{"ext", "build", src}, ExitUsage},
 		{[]string{"ext", "rm", "-b", "temp"}, ExitUsage},
+		{[]string{"ext", "export", "-b", "temp", "-n"}, ExitOK},
 		{[]string{"ext", "load", filepath.Join(h, "x.cfe"), "-b", "temp"}, ExitUsage},
 		// Removing asks first; without a terminal it takes --yes.
 		{[]string{"base", "rm", "temp"}, ExitUsage},
@@ -60,14 +86,14 @@ func TestIBExitCodes(t *testing.T) {
 		{[]string{"base", "copy", "gone", filepath.Join(h, "new")}, ExitNotFound},
 		{[]string{"base", "create", "temp", "--from", filepath.Join(h, "none.cf")}, ExitRefused},
 		{[]string{"base", "create", filepath.Join(h, "new"), "--from", filepath.Join(h, "none.cf")}, ExitNotFound},
-		{[]string{"base", "restore", filepath.Join(h, "none.dt"), "-b", "temp"}, ExitNotFound},
+		{[]string{"base", "restore", "temp", "--from", filepath.Join(h, "none.dt")}, ExitNotFound},
 		{[]string{"ext", "build", filepath.Join(h, "none"), "--for", filepath.Join(h, "conf", "shop")}, ExitNotFound},
 		// Only bases one may lose: dev and scratch.
 		{[]string{"base", "rm", "copy", "--yes"}, ExitRefused},
 		{[]string{"base", "rm", "live", "--yes"}, ExitRefused},
 		{[]string{"base", "copy", "build", "temp"}, ExitRefused},
 		{[]string{"base", "copy", "build", "live"}, ExitRefused},
-		{[]string{"base", "restore", filepath.Join(h, "none.dt"), "-b", "live"}, ExitRefused},
+		{[]string{"base", "restore", "live", "--from", filepath.Join(h, "none.dt")}, ExitRefused},
 		{[]string{"base", "open", "-b", "live"}, ExitRefused},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
@@ -116,7 +142,7 @@ func TestNamedByPlace(t *testing.T) {
 			{"run", "--command", "x"},
 			{"cfg", "load", code},
 			{"base", "open"},
-			{"base", "restore", code, "--yes"},
+			{"base", "restore", "--from", code, "--yes"},
 		} {
 			code, _, stderr := run(t, append(args, "-b", base)...)
 			if code != ExitRefused || !strings.Contains(stderr, "рабочая (role: prod)") {
@@ -160,8 +186,8 @@ func TestBaseRmMade(t *testing.T) {
 		{"base", "copy", "copy", at("copied")},
 		{"base", "copy", "copy", at("copied2")},
 		{"base", "create", at("created")},
-		{"base", "restore", at("x.dt"), "-b", "shop"}, // the data of the project, by the conventions
-		{"base", "create", filepath.Join(h, "gone")},  // described: scratch
+		{"base", "restore", "shop", "--from", at("x.dt")}, // the data of the project, by the conventions
+		{"base", "create", filepath.Join(h, "gone")},      // described: scratch
 	} {
 		if code, _, stderr := run(t, args...); code != ExitOK {
 			t.Fatalf("one %q = %d\n%s", args, code, stderr)

@@ -32,7 +32,7 @@
 ## Установка и запуск
 
 На сервере нужны Конфигуратор 1С и COM-коннектор той же версии, что сервер 1С. Зарегистрирован ли
-коннектор и как это сделать, покажет `one platform com`.
+коннектор и как это сделать, покажет `one platform`.
 
 **1.** Скопируйте `one.exe` (`where.exe one` на своей машине) на сервер, например в `C:\one\`. Дальше работайте
 в PowerShell в этом каталоге.
@@ -72,7 +72,7 @@ New-NetFirewallRule -DisplayName "one agent" -Direction Inbound -Protocol TCP `
 номер в списке или имя [read]: 2
 ==> ключ alice показан один раз: сохраните его в менеджер паролей, не в чаты и письма
 one_k1_...
-==> на машине разработчика: one agent trust srv1 https://1c.example.com:3230 --fingerprint 6E:10:D0:D8:...
+==> на машине разработчика: one agent connect srv1 https://1c.example.com:3230 --fingerprint 6E:10:D0:D8:...
 запустить агента сейчас? [Y/n]
 ```
 
@@ -87,7 +87,7 @@ one_k1_...
 
 ```powershell
 .\one agent config set allow-prod-writes true
-.\one agent user add alice --scope read,act,prod-act --bases '*'
+.\one agent key add alice --scope read,act,prod-act --bases '*'
 .\one agent serve
 ```
 
@@ -96,7 +96,7 @@ one_k1_...
 | Команда | Что делает |
 |---|---|
 | `one agent base add` | добавить базу кластера и проверить вход; файловую: `--file КАТАЛОГ` |
-| `one agent user add` | выдать ключ |
+| `one agent key add` | выдать ключ |
 | `one agent serve` | запустить агента в этом окне |
 
 Агент работает, пока открыто это окно, поэтому не закрывайте его. В окне по строке на каждый вызов: кто,
@@ -121,7 +121,7 @@ Get-Content D:\keys\admin.txt | .\one agent config set bases.shop-prod.admin.pas
 
 | Команда | Что делает |
 |---|---|
-| `one agent base list` | базы, их роли и заданы ли пароли |
+| `one agent base ls` | базы, их роли и заданы ли пароли |
 | `one agent base rm shop-old` | убрать базу из настроек вместе с ее паролями; сама база 1С остается |
 | `one agent config view` | действующие настройки вместе с умолчаниями |
 | `one agent config set limits.rows 500` | изменить ключ; список пишут так: `"[done, failed]"` |
@@ -149,7 +149,7 @@ Get-Content D:\keys\admin.txt | .\one agent config set bases.shop-prod.admin.pas
 - Записать пароль базы можно без мастер-пароля, прочитать нельзя: `one agent config view --secrets` его спросит.
 - **Другой сервер:** скопируйте туда `C:\ProgramData\one` и запустите агента с тем же мастер-паролем.
 - **Мастер-пароль забыт:** `one agent passwd --reset`. Пароли стираются, их спросит заново `one agent config set`;
-  сертификат новый, поэтому на своих машинах повторите `one agent trust`.
+  сертификат новый, поэтому на своих машинах повторите `one agent connect`.
 - **Каталог утек:** тоже `--reset`, и смените пароли в самих базах. Обычный `passwd` меняет только мастер-пароль:
   по старой копии со старым паролем все по-прежнему читается.
 - **Чего шифрование не закрывает:** администратор сервера может прочитать память работающего агента, а пароль 1С
@@ -160,7 +160,7 @@ Get-Content D:\keys\admin.txt | .\one agent config set bases.shop-prod.admin.pas
 ## Подключение со своей машины
 
 ```sh
-one agent trust srv1 https://1c.example.com:3230
+one agent connect srv1 https://1c.example.com:3230
 ```
 
 Сверьте показанный отпечаток с тем, что напечатал `init`. Команда запишет агента в `config.yaml`. Ключ
@@ -207,14 +207,14 @@ C:\1C\artifacts\shop-20261227-142232-59c35eb.cf
 ==> основная конфигурация shop-prod = git (59c35eb 2026-12-27 Поставщики, артикул 50 знаков)
 ==> осталось принять: Конфигуратор, F7. Передумали: one cfg rollback -b shop-prod --allow-prod
 
-> one cluster lock -b shop-prod --allow-prod --message "Обновление до 23:00" --code upd-7 --jobs
+> one base lock shop-prod --allow-prod --message "Обновление до 23:00" --code upd-7 --jobs
 вход в shop-prod запрещен: "Обновление до 23:00", с кодом разрешения; регламентные задания запрещены
 
-> one cluster session kill -b shop-prod --allow-prod --yes
+> one session kill shop-prod --allow-prod --yes
 завершен: 1 Кладовщик 1CV8C pc-12
 ==> завершено 1, осталось 0
 
-> one base dump -b shop-prod --keep
+> one base dump shop-prod --keep
 ==> файл остался на агенте srv1
 shop-prod-20261227-010321.dt
 ```
@@ -226,10 +226,10 @@ shop-prod-20261227-010321.dt
 ```
 
 ```
-> one cfg diff shop-prod
+> one diff --pending shop-prod
 ==> отличий нет: конфигурация базы данных и основная конфигурация
 
-> one cluster unlock -b shop-prod --allow-prod --jobs
+> one base unlock shop-prod --allow-prod --jobs
 вход в shop-prod разрешен; регламентные задания разрешены
 ```
 
@@ -266,11 +266,11 @@ shop-prod-20261227-010321.dt
 ==> затирать нечего: все, что заменит доставка, есть в git
 ==> агент srv1: push shop-prod, операция op_06HCEJUOI6T9E6HD
 ==> переданный файл остается на агенте: shop-prod-push-20261230-191708-2180c3c.cf; удаляется по сроку limits.keep-files или на странице Файлы
-==> с git результат не сверяется; основную конфигурацию с этим .cf сравнит one cfg diff shop-prod C:\1C\artifacts\shop-20261230-191653-2180c3c.cf; после F7 с git сверит one diff
+==> с git результат не сверяется; основную конфигурацию с этим .cf сравнит one diff shop-prod C:\1C\artifacts\shop-20261230-191653-2180c3c.cf; после F7 с git сверит one diff
 ==> журнал: one job log op_06HCEJUOI6T9E6HD -f; дождаться: one job wait op_06HCEJUOI6T9E6HD
 op_06HCEJUOI6T9E6HD
 
-> one job list -b shop-prod
+> one job ls -b shop-prod
 op_06HCEJUOI6T9E6HD  push      shop-prod  running  30.12 19:17:08  6s  alice  srv1
 op_06HCEJU4IEGBQT42  cfg.dump  shop-prod  done     30.12 19:17:03  1s  alice  srv1
 
@@ -280,15 +280,15 @@ op_06HCEJU4IEGBQT42  cfg.dump  shop-prod  done     30.12 19:17:03  1s  alice  sr
 ==> осталось принять: Конфигуратор, F7. Передумали: one cfg rollback -b shop-prod --allow-prod
 ```
 
-- **Номер** единственный в stdout, поэтому годится для скрипта: `id=$(one base dump -b shop-prod -d)`. С `--json`
+- **Номер** единственный в stdout, поэтому годится для скрипта: `id=$(one base dump shop-prod -d)`. С `--json`
   печатается объект с номером, операцией, базой, агентом и состоянием.
 - **Проверка перед доставкой** выполняется как обычно, до выхода. Сверки с git после доставки нет: после F7
   выполните `one diff`.
 - **Итог.** `one job wait` завершается с тем же кодом, что и команда без `-d`, и печатает ее результат: сообщения
-  кода, отчет `cfg diff`. `--for 10m` ограничивает ожидание.
+  кода, отчет `diff --pending`. `--for 10m` ограничивает ожидание.
 - **Код `124`** значит, что итог неизвестен: за срок `--for` операция не кончилась или связи с агентом нет дольше
   `link-wait` (5 минут). Провалом операции он не считается: повторите `one job wait`.
-- **Копия базы:** `one base dump -b shop-prod -d`, потом `one job get <номер> -o C:\Temp\shop.dt`. На агенте файл
+- **Копия базы:** `one base dump shop-prod -d`, потом `one job get <номер> -o C:\Temp\shop.dt`. На агенте файл
   остается, `--rm` удалит его после скачивания. Срок `limits.keep-files` идет с записи файла: если он короче, чем
   вы собираетесь ждать, скачивайте раньше.
 - **База занята.** На одной базе идет одна операция. Команда, `-d` тоже, пишет, какую операцию ждет (номер, чья, сколько
@@ -297,7 +297,7 @@ op_06HCEJU4IEGBQT42  cfg.dump  shop-prod  done     30.12 19:17:03  1s  alice  sr
   Останавливает операцию `one job cancel`.
 - **Связь прервалась.** Операция идет дальше. `job wait` и `job log -f` подключаются снова и продолжают с того же
   места. Команда без `-d` завершается с ошибкой, в ней номер операции: итог покажет `one job wait`.
-- **Планов в списке нет.** `one job list` не показывает операции с `-n`: они ничего не делали. По номеру план печатает
+- **Планов в списке нет.** `one job ls` не показывает операции с `-n`: они ничего не делали. По номеру план печатает
   `one job log`.
 - **Память.** Агент помнит операции со своего последнего запуска. Дальше их следы только в `audit.jsonl`, `logs\`
   и `files\`.
@@ -332,7 +332,7 @@ notify:
   не пишет ни в лог, ни в `audit.jsonl`, ни в ответы API.
 - **Бот Telegram.** Токен выдает `@BotFather`. Добавьте бота в чат; номер чата есть в ответе метода `getUpdates`,
   после того как в чате что-нибудь написали.
-- **Проверка.** После правки выполните на сервере `one agent notify test ops-chat`: получателю уйдет одно пробное
+- **Проверка.** После правки выполните на сервере `one agent notify ops-chat`: получателю уйдет одно пробное
   оповещение, перезапускать агента для этого не нужно. Чтобы получателей узнал сам агент, перезапустите его.
 
 ### Событие
@@ -351,12 +351,12 @@ notify:
 | Операция | Команда |
 |---|---|
 | `push`, `cfg.load`, `cfg.rollback` | `one push`, `one cfg load`, `one cfg rollback` |
-| `cfg.dump`, `cfg.compare` | `one cfg dump`, `one cfg diff` |
+| `cfg.dump`, `cfg.compare` | `one cfg dump`, `one diff --pending` |
 | `base.dump` | `one base dump` |
 | `data.exec`, `data.call`, `enterprise.run` | `one exec`, `one call`, `one run` |
-| `cluster.lock`, `cluster.unlock`, `cluster.session.terminate` | `one cluster lock`, `unlock`, `session kill` |
+| `cluster.lock`, `cluster.unlock`, `cluster.session.terminate` | `one base lock`, `one base unlock`, `one session kill` |
 
-Не дают событий предпросмотр (`-n`) и чтение, которое идет не операцией: `query`, `metadata`, `describe`, `mcp`, список
+Не дают событий предпросмотр (`-n`) и чтение, которое идет не операцией: `query`, `describe`, `mcp`, список
 сеансов. Сверка с git (`one diff`, `pull`, `init` и `push` перед доставкой) выгружает `.cf` отдельными операциями
 `cfg.dump`: если они в чате лишние, перечислите нужные в `ops`. Доставка, от которой отказалась сама команда `push`
 (на проде правки, которых нет в git), до агента не доходит и события `push` не дает.
@@ -428,16 +428,16 @@ def signed(headers, body, secret):  # body и secret в байтах, тело �
 ## Сеансы и запрет входа
 
 ```sh
-one cluster session list -b shop-prod
-one cluster session kill -b shop-prod --allow-prod 12 15      # номера из списка
-one cluster session kill -b shop-prod --allow-prod --yes      # все, кроме служебных
+one session ls shop-prod
+one session kill shop-prod 12 15 --allow-prod         # номера из списка
+one session kill shop-prod --allow-prod --yes         # все, кроме служебных
 ```
 
 - Свое соединение с базой агент закрывает сам, чтобы оно не мешало F7: при `lock`, при завершении всех
   сеансов, в конце `push` и `cfg rollback`, в том числе неудачных. Следующий `query` откроет его снова.
 - Запрет ставьте с кодом (`--code`). С ним входят человек и Конфигуратор агента: `push`, `cfg`,
   `base dump`. Код агент берет из кластера сам и в логах не пишет.
-- Без кода не войдет никто, агент тоже. Останется только `one cluster unlock`.
+- Без кода не войдет никто, агент тоже. Останется только `one base unlock`.
 - Чтение данных (`query`) под запретом отказывает и с кодом.
 - `--jobs` у `unlock` включает и регламентные задания. На копии базы, где они выключены нарочно, не
   указывайте его.
@@ -452,10 +452,10 @@ one cluster session kill -b shop-prod --allow-prod --yes      # все, кром
 | `metrics` | только `/metrics` |
 
 ```powershell
-.\one agent user list
-.\one agent user add bot --scope read --bases '*-test' --expires 90d
-.\one agent user rotate alice     # новый ключ, старый перестает работать
-.\one agent user revoke alice     # отозвать сразу
+.\one agent key ls
+.\one agent key add bot --scope read --bases '*-test' --expires 90d
+.\one agent key rotate alice     # новый ключ, старый перестает работать
+.\one agent key revoke alice     # отозвать сразу
 ```
 
 ## Команды через агента
@@ -464,19 +464,19 @@ one cluster session kill -b shop-prod --allow-prod --yes      # все, кром
 
 | Команда | Право | На рабочей базе (`role: prod`) |
 |---|---|---|
-| `query`, `metadata`, `describe`, `mcp serve` | `read` | да |
-| `cfg dump`, `cfg diff`, `init`, `diff`, `pull` | `read` | да |
-| `cluster session list` | `read` | да |
+| `query`, `describe`, `mcp serve` | `read` | да |
+| `cfg dump`, `init`, `diff`, `pull` | `read` | да |
+| `session ls` | `read` | да |
 | `base dump` | `act` | `prod-act` |
-| `cluster session kill`, `cluster lock`, `cluster unlock` | `act` | `prod-act` и `--allow-prod` |
+| `session kill`, `base lock`, `base unlock` | `act` | `prod-act` и `--allow-prod` |
 | `push`, `cfg rollback` | `act` | `prod-act`, `--allow-prod` и `allow-prod-writes: true` |
 | `cfg load` | `act` | нет, вместо нее `push` |
 | `exec`, `call`, `run` | `act` | никогда |
-| `job list`, `job status`, `job log`, `job wait`, `job get` | `read` | да |
+| `job ls`, `job status`, `job log`, `job wait`, `job get` | `read` | да |
 | `job cancel` | свою операцию любой ключ, чужую `act` | да |
 
-План (`-n`) обходится без `--allow-prod`, но права ключа нужны те же. Кластер есть только у серверных баз: `cluster` с
-файловой базой откажет.
+План (`-n`) обходится без `--allow-prod`, но права ключа нужны те же. Сеансы и запрет входа есть только у серверных баз:
+с файловой `session`, `base lock` и `base unlock` откажут.
 
 ## Все ключи `agent.yaml`
 
@@ -530,7 +530,7 @@ one cluster session kill -b shop-prod --allow-prod --yes      # все, кром
 
 ## Защита
 
-- **HTTPS со своим сертификатом.** Подлинность проверяется по отпечатку: `one agent trust` запоминает
+- **HTTPS со своим сертификатом.** Подлинность проверяется по отпечатку: `one agent connect` запоминает
   его, и с другим сертификатом one не соединится. Отпечаток на сервере показывает `one agent status`.
 - **`allow-from`.** Запросы с других адресов агент не слушает, ключ не поможет. Второй заслон:
   правило брандмауэра.
@@ -542,25 +542,25 @@ one cluster session kill -b shop-prod --allow-prod --yes      # все, кром
 
 ## Когда не работает
 
-Начните с проверки: `one doctor` на своей машине, `one agent doctor` на сервере. Они называют, что не так и
-что сделать. Что с агентом сейчас, показывает `one agent status`.
+Начните с проверки: `one doctor` на своей машине и он же на сервере, там он проверит и агента. Он называет, что не
+так и что сделать. Что с агентом сейчас, показывает `one agent status`.
 
 | Что видно | Что делать |
 |---|---|
 | не соединяется | открыто ли окно агента, `one agent status` на сервере, порт в брандмауэре |
 | "адрес ... не в allow-from агента" | добавьте свою сеть: `one agent config set allow-from "[127.0.0.1, 192.0.2.0/24]"`, и перезапустите агента |
-| другой отпечаток | сертификат сменили: сверьте с `one agent status` и повторите `one agent trust` |
+| другой отпечаток | сертификат сменили: сверьте с `one agent status` и повторите `one agent connect` |
 | "Неверно указан пользователь или пароль" | задайте пароль: `one agent config set bases.shop-prod.data.password` или `...admin.password`. Если в базе нет пользователей: `one agent config set bases.shop-prod.data.user '""'` |
 | "секреты зашифрованы, а мастер-пароль спросить некого" | запустите в терминале или оставьте пароль на диске: `one agent passwd` |
-| "Начало сеанса с информационной базой запрещено" | вход закрыт: `one cluster unlock` |
+| "Начало сеанса с информационной базой запрещено" | вход закрыт: `one base unlock` |
 | "вход закрыт без кода разрешения" | откройте вход или закройте заново с `--code` |
 | "на базе ... идет ..., жду ее конца" | команда начнет свою операцию сама. Не ждать: `Ctrl+C`; прервать ту: `one job cancel` или страница Операции. Дольше `--timeout` она не ждет: отказ, код 5 |
 | `.dt` не выгружен, база занята | завершите сеансы: они перечислены в ответе |
-| сеансы не показываются | COM-коннектор и сервер 1С разных версий: `one platform com` |
+| сеансы не показываются | COM-коннектор и сервер 1С разных версий: `one platform` |
 | "связь прервалась" | операция идет дальше, итог покажет `one job wait` с номером из ответа |
 | "нет операции" | агент помнит операции с последнего запуска: после перезапуска смотрите `audit.jsonl` и `files\` |
 | `run` ждет до `--timeout` | клиент открыл окно с вопросом, обычно о внешней обработке. Уберите предупреждение у пользователя `admin` базы, [data.md](data.md) |
-| оповещение не пришло | `one job status` скажет, что не доставлено, `agent.log` почему. Настройку проверит `one agent notify test` |
+| оповещение не пришло | `one job status` скажет, что не доставлено, `agent.log` почему. Настройку проверит `one agent notify` |
 | кончается место | задайте `limits.keep-files` или удалите лишнее на странице Файлы |
 
 Подробности в `agent.log`, а вывод Конфигуратора в `logs\` и в логе операции. Запущенный с `--debug`

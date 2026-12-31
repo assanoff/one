@@ -5,10 +5,9 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,14 +21,13 @@ import (
 func newCfgCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "cfg",
-		Short: "Конфигурация базы: выгрузка, загрузка, сравнение, проверка",
-		Long: `Команды над основной конфигурацией одной базы; one cfg diff сравнивает и две
-конфигурации. В каталоге проекта это база проекта X-one, другая задается -b: имя
-из настроек, строка соединения (File=...; или Srvr=...;Ref=...;) или каталог
-файловой базы.`,
+		Short: "Конфигурация базы: выгрузка, загрузка, проверка",
+		Long: `Команды над основной конфигурацией одной базы. В каталоге проекта это база проекта
+X-one, другая задается -b: имя из настроек, строка соединения (File=...; или
+Srvr=...;Ref=...;) или каталог файловой базы. Сравнивает конфигурации one diff.`,
 	}
-	c.AddCommand(newCfgDiffCmd(a), newCfgChangesCmd(a), newCfgCheckCmd(a), newCfgRolesCmd(a), newCfgExportCmd(a),
-		newCfgDumpCmd(a), newCfgLoadCmd(a), newCfgMergeCmd(a), newCfgRollbackCmd(a))
+	c.AddCommand(newCfgCheckCmd(a), newCfgRolesCmd(a), newCfgExportCmd(a), newCfgDumpCmd(a), newCfgLoadCmd(a),
+		newCfgMergeCmd(a), newCfgRollbackCmd(a))
 	return c
 }
 
@@ -39,7 +37,7 @@ func newCfgExportCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "export",
 		Short: "Выгрузка основной конфигурации базы в XML-файлы проекта",
-		Long: `Направление, обратное one deploy: изменения, сделанные в Конфигураторе, попадают
+		Long: `Направление, обратное one load: изменения, сделанные в Конфигураторе, попадают
 в файлы, а оттуда в git. По умолчанию выгрузка инкрементальная (по
 ConfigDumpInfo.xml); --full выгружает все заново, сначала удалив файлы
 конфигурации (.git, .env, README остаются). При незакоммиченных изменениях
@@ -102,65 +100,72 @@ check-modes из настроек, иначе по Configuration.xml: для о�
 }
 
 func newCfgDumpCmd(a *app) *cobra.Command {
-	var base string
+	var base, out string
 	var db, detach bool
 	c := &cobra.Command{
-		Use:   "dump <файл.cf>",
+		Use:   "dump [-o <файл.cf>]",
 		Short: "Выгрузка конфигурации базы в файл .cf",
 		Long: `Выгружает основную конфигурацию (/DumpCfg), ту, что открыта в Конфигураторе. С
 --db выгружает конфигурацию базы данных (/DumpDBCfg), по которой база работает;
 они различаются, пока правки не приняты (F7). .cf для рабочей базы выпускает
-one release: только из коммита и со сверкой прав ролей.
+one release: только из коммита и со сверкой прав ролей. Без -o создается файл
+<база>-<дата>-<время>.cf в текущем каталоге.
 
 У базы через агента .cf выгружает агент (хватает права read), one скачивает его
-и на агенте удаляет. С -d файл не указывается: печатается номер операции, .cf
-остается на агенте, скачает его one job get, а с --rm и удалит там.`,
-		Example: `  one cfg dump C:\Temp\shop-one.cf
-  one cfg dump -b shop C:\Temp\shop-data.cf
-  one cfg dump -b shop --db C:\Temp\shop-db.cf
-  one cfg dump -b shop-prod shop.cf           через агента на сервере
+и на агенте удаляет. С -d печатается номер операции, .cf остается на агенте,
+скачает его one job get, а с --rm и удалит там.`,
+		Example: `  one cfg dump                                файл в текущем каталоге
+  one cfg dump -b shop --db -o C:\Temp\shop-db.cf
+  one cfg dump -b shop-prod -o shop.cf        через агента на сервере
   one cfg dump -b shop-prod -d                в фоне; скачать: one job get <номер>`,
-		Args: func(c *cobra.Command, operands []string) error {
-			if detach && len(operands) > 0 {
-				return wrongCall(c, "с -d файл не указывается: его скачает one job get <номер> -o %s", operands[0])
-			}
-			if detach {
-				return nil
-			}
-			return args(1, 1)(c, operands)
-		},
-		RunE: func(c *cobra.Command, operands []string) error {
-			if detach {
+		Args: args(0, 0),
+		RunE: func(c *cobra.Command, _ []string) error {
+			switch {
+			case detach && out != "":
+				return getLater(c, out)
+			case detach:
 				return a.dumpBehind(c, base, db)
 			}
-			file, err := filepath.Abs(operands[0])
-			if err != nil {
-				return err
-			}
-			if b, err := a.resolve(base, config.KindDev); err == nil && base != "" && b.Agent != nil {
-				if err := a.agentDump(c, b, file, db); err != nil {
+			b, err := a.resolve(base, config.KindDev)
+			remote := err == nil && base != "" && b.Agent != nil
+			var p *project.Project
+			if !remote {
+				if p, err = a.project(c, base, false); err != nil {
 					return err
 				}
-				return a.printPath(c, "cf", file)
+				b = p.Base
 			}
-			p, err := a.project(c, base, false)
+			file, err := dumpFile(out, b, ".cf")
 			if err != nil {
 				return err
 			}
-			if err := p.DumpCfg(c.Context(), file, db); err != nil {
+			if remote {
+				err = a.agentDump(c, b, file, db)
+			} else {
+				err = p.DumpCfg(c.Context(), file, db)
+			}
+			if err != nil {
 				return err
 			}
-			if a.json {
-				return printJSON(c, map[string]string{"cf": file})
-			}
-			_, err = fmt.Fprintln(c.OutOrStdout(), file)
-			return err
+			return a.printPath(c, "cf", file)
 		},
 	}
 	a.baseFlag(c, &base, anyConfig)
+	outputFlag(c, &out, "файл .cf (по умолчанию <база>-<дата>-<время>.cf)")
 	c.Flags().BoolVar(&db, "db", false, "конфигурация базы данных, а не основная")
 	detachFlag(c, &detach)
 	return c
+}
+
+// dumpFile is where a dump of the base goes: out, or a file of the current
+// folder with the base, the time and ext in its name.
+func dumpFile(out string, b *config.Base, ext string) (string, error) {
+	return filepath.Abs(cmp.Or(out, b.Name+"-"+time.Now().Format("20060102-150405")+ext))
+}
+
+// getLater refuses -o with -d: there is no file to write yet.
+func getLater(c *cobra.Command, out string) error {
+	return wrongCall(c, "-o не работает с -d: файл скачает one job get <номер> -o %s", out)
 }
 
 // dumpBehind is one cfg dump -d: the agent dumps, one job get fetches. With
@@ -259,7 +264,7 @@ func newCfgRollbackCmd(a *app) *cobra.Command {
 one cfg load или сделанное в Конфигураторе. Сначала показывает, что будет
 потеряно, и сохраняет основную конфигурацию в .cf, затем выполняет /RollbackCfg.
 Данные и работа базы не меняются. Без непринятых правок ничего не делает.
-Непринятое без отката показывает one cfg diff <база>.
+Непринятое без отката показывает one diff --pending <база>.
 
 Прежняя конфигурация остается в .one\rollback проекта, вне проекта в каталоге
 состояния one, а у базы через агента в файлах агента. Агенту нужно право act;
@@ -332,77 +337,6 @@ func (a *app) rollback(c *cobra.Command, base string, res *agent.RollbackResult)
 		res.Backup = backup
 	}
 	return nil
-}
-
-func newCfgChangesCmd(a *app) *cobra.Command {
-	var base string
-	c := &cobra.Command{
-		Use:   "changes",
-		Short: "Объекты базы, измененные после последней загрузки или выгрузки",
-		Long: `Быстрая проверка без выгрузки (-getChanges): объекты базы, измененные по
-сравнению с версиями, которые one запомнил при своей последней загрузке или
-выгрузке (.one\state\ConfigDumpInfo.xml, а если его нет, ConfigDumpInfo.xml
-проекта). Ответ FullDump означает, что сравнить нельзя (другая база или
-выгрузка); тогда поможет one cfg export во временный каталог. Ничего не меняет.
-Объекты печатаются в stdout по одному в строке.`,
-		Example: `  one cfg changes
-  one cfg changes -b shop-one --json`,
-		Args: args(0, 0),
-		RunE: func(c *cobra.Command, _ []string) error {
-			p, err := a.project(c, base, true)
-			if err != nil {
-				return err
-			}
-			lines, err := changes(c, p)
-			if err != nil {
-				return err
-			}
-			if a.json {
-				return printJSON(c, lines)
-			}
-			if len(lines) == 0 && !a.preview {
-				p.Say("Изменений нет: база = последней загрузке или выгрузке one")
-			}
-			for _, l := range lines {
-				if _, err := fmt.Fprintln(c.OutOrStdout(), l); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-	}
-	a.baseFlag(c, &base, there)
-	return c
-}
-
-// changes runs -getChanges against the project's ConfigDumpInfo.xml.
-func changes(c *cobra.Command, p *project.Project) ([]string, error) {
-	info := p.BaseDumpInfo()
-	if _, err := os.Stat(info); err != nil {
-		return nil, config.NotFound("нет %s, сравнивать не с чем", info)
-	}
-	tmp, err := os.MkdirTemp("", "one-changes-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmp) //nolint:errcheck // a temporary folder
-	out := filepath.Join(tmp, "changes.txt")
-	_, err = p.Runner.Designer(c.Context(), p.Conn, "changes", "/DumpConfigToFiles", filepath.Join(tmp, "dump"),
-		"-Format", "Hierarchical", "-getChanges", out, "-configDumpInfoForChanges", info)
-	if err != nil || p.Preview {
-		return nil, err
-	}
-	data, err := os.ReadFile(out)
-	if err != nil {
-		return nil, err
-	}
-	var lines []string
-	for l := range strings.SplitSeq(platform.DecodeLog(data), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
-	return lines, nil
 }
 
 func newCfgRolesCmd(a *app) *cobra.Command {

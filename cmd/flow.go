@@ -17,12 +17,13 @@ import (
 	"github.com/assanoff/one/project"
 )
 
-func newDeployCmd(a *app) *cobra.Command {
+func newLoadCmd(a *app) *cobra.Command {
 	var base string
 	var o project.DeployOptions
 	c := &cobra.Command{
-		Use:   "deploy",
-		Short: "Загрузка правок проекта в X-one и проверка модулей",
+		Use:        "load",
+		SuggestFor: []string{"apply", "import"},
+		Short:      "Загрузка правок проекта в базу разработки и проверка модулей",
 		Long: `Загружает в основную конфигурацию базы объекты, которыми она отличается от
 рабочего дерева, каждый объект целиком. Состояние базы one определяет выгрузкой
 в .one\base: в первый раз полной, затем только объектов, измененных с прошлого
@@ -48,13 +49,13 @@ func newDeployCmd(a *app) *cobra.Command {
 отличиях отказ (код 5), X-one не изменена. Это дольше на несколько минут.
 
 Затем проверяются модули и, с --update-db, обновляется конфигурация базы данных.
-Пока проверка не пройдена, следующий one deploy повторяет ее, даже если
+Пока проверка не пройдена, следующий one load повторяет ее, даже если
 загружать нечего.
 Конфигуратор этой базы на время работы нужно закрыть.`,
-		Example: `  one deploy                  загрузка изменений и проверка модулей
-  one deploy --update-db      то же и обновление конфигурации базы данных
-  one deploy -n               какие объекты будут загружены и как
-  one deploy --merge          любая правка через служебную базу, со сверкой`,
+		Example: `  one load                    загрузка изменений и проверка модулей
+  one load --update-db        то же и обновление конфигурации базы данных
+  one load -n                 какие объекты будут загружены и как
+  one load --merge            любая правка через служебную базу, со сверкой`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
@@ -89,10 +90,11 @@ func newReleaseCmd(a *app) *cobra.Command {
 	var base string
 	var o project.ReleaseOptions
 	c := &cobra.Command{
-		Use:   "release [файл.cf|каталог]",
-		Short: "Выпуск .cf из коммита",
+		Use:        "release [-o <файл.cf|каталог>]",
+		SuggestFor: []string{"build"},
+		Short:      "Выпуск .cf из коммита",
 		Long: `.cf выпускается только из коммита: при незакоммиченных изменениях отказ еще до
-загрузки. Изменения загружаются в X-one, как в one deploy (новые объекты и роли
+загрузки. Изменения загружаются в X-one, как в one load (новые объекты и роли
 через служебную базу, права ролей не расширяются), конфигурация базы данных
 обновляется, права ролей базы сравниваются с git.
 
@@ -100,30 +102,29 @@ func newReleaseCmd(a *app) *cobra.Command {
 one diff сверяет прод: загрузка опирается на то, что one помнит о базе, сверка
 нет. Файлы из git, которых в базе нет или в ней старая версия, дозагружаются, и
 сверка повторяется. Правки базы, которых нет в git, дают отказ: нужные выгружает
-one cfg export, затем коммит; ненужные затирает one deploy --overwrite. Код 1,
+one cfg export, затем коммит; ненужные затирает one load --overwrite. Код 1,
 если выпуск не равен коммиту; в каталог выпусков попадает только равный.
 
-Место файла: аргумент, иначе ONE_CF_PATH из .env проекта, иначе artifacts
+Место файла: -o, иначе ONE_CF_PATH из .env проекта, иначе artifacts
 (ONE_ARTIFACTS или artifacts в файле настроек, по умолчанию <home>/artifacts). В
 каталоге файл получает имя <проект>-<дата-время>-<коммит>.cf: по хешу видно, что
 лежит в базе. Путь к .cf печатается в stdout.`,
-		Example: `  one release                               .cf в каталог выпусков (artifacts)
-  one release C:\1C\artifacts\shop-fix.cf   в этот файл
-  one release -n                            что будет сделано`,
-		Args: args(0, 1),
-		RunE: func(c *cobra.Command, operands []string) error {
+		Example: `  one release                                  .cf в каталог выпусков (artifacts)
+  one release -o C:\1C\artifacts\shop-fix.cf   в этот файл
+  one release -n                               что будет сделано`,
+		Args: args(0, 0),
+		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
 			if err != nil {
 				return err
 			}
 			cp, _ := a.cfg.FindProject(".")
 			switch {
-			case len(operands) == 1:
-				o.Target = operands[0]
+			case o.Target != "":
 			case cp != nil && cp.Env("ONE_CF_PATH") != "":
 				o.Target = cp.Env("ONE_CF_PATH")
 			default:
-				dir, err := a.cfg.Need("artifacts", "каталог аргументом (one release <каталог>)",
+				dir, err := a.cfg.Need("artifacts", "каталог флагом (one release -o <каталог>)",
 					"ONE_CF_PATH в .env проекта")
 				if err != nil {
 					return err
@@ -151,6 +152,7 @@ one cfg export, затем коммит; ненужные затирает one d
 	}
 	f := c.Flags()
 	a.baseFlagAs(c, &base, here, "база вместо X-one проекта")
+	outputFlag(c, &o.Target, "файл .cf или каталог для него (по умолчанию каталог выпусков)")
 	f.BoolVar(&o.NoCheck, "no-check", false, "не проверять модули при загрузке")
 	return c
 }
@@ -176,7 +178,7 @@ func (a *app) verifyRelease(ctx context.Context, c *cobra.Command, p *project.Pr
 	printReport(a.progress(c), r, prod.Release)
 	if bad := slices.Concat(r.Prod, r.Conflicts); len(bad) > 0 {
 		return nil, fmt.Errorf("в %s правки, которых нет в git (файлов: %d), .cf не выпущен:\n  %s\n"+
-			"если они нужны: one cfg export и коммит; если не нужны: one deploy --overwrite; потом one release",
+			"если они нужны: one cfg export и коммит; если не нужны: one load --overwrite; потом one release",
 			p.Base.Name, len(bad), strings.Join(firstN(bad, 20), "\n  "))
 	}
 	return slices.Concat(r.Ours, r.OldPaths()), nil

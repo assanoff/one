@@ -38,9 +38,9 @@ func newPushCmd(a *app) *cobra.Command {
 		Short: "Доставка .cf на базу через агента и сверка с git",
 		Long: `Доставляет .cf в основную конфигурацию базы, через one agent на сервере базы.
 .cf берется из каталога выпусков, тот, что one release выпустил из HEAD, или из
---cf. База задается аргументом или -b, это одно и то же; без них рабочая база
-проекта (X-prod). Для рабочей базы нужен --allow-prod, а агенту права prod-act и
-allow-prod-writes. План (-n) обходится без --allow-prod.
+--cf. Без базы это рабочая база проекта (X-prod). Для рабочей базы нужен
+--allow-prod, а агенту права prod-act и allow-prod-writes. План (-n) обходится без
+--allow-prod.
 
 Сначала база сверяется с git, как в one diff: берется свежая конфигурация базы
 данных от ее агента. Если на базе есть правки, которых нет в git, отказ (код 5),
@@ -79,23 +79,14 @@ allow-prod-writes. План (-n) обходится без --allow-prod.
 
 С -d сверка до доставки проходит как обычно, .cf передается агенту, печатается
 номер операции, и one выходит. Сверки после доставки нет: ее потом делает one
-diff, когда новую конфигурацию примут (F7), а до F7 one cfg diff <база> <файл.cf>
+diff, когда новую конфигурацию примут (F7), а до F7 one diff <база> <файл.cf>
 сравнит с этим .cf основную конфигурацию. Ход и итог доставки: one job.`,
 		Example: `  one push --allow-prod                          HEAD в shop-prod
   one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
   one push shop-test --merge Role.Кладовщик --drop-rights
-  one push -b shop-test                          то же, что one push shop-test
   one push -n                                    план, ничего не меняя
   one push --allow-prod -d                       доставка в фоне, печатает номер операции`,
-		Args:              args(0, 1),
-		ValidArgsFunction: operands(a.completeBase(viaAgent)),
-		RunE: func(c *cobra.Command, names []string) error {
-			if len(names) == 1 {
-				if base != "" && !strings.EqualFold(base, names[0]) {
-					return wrongCall(c, "база названа дважды: %s и -b %s", names[0], base)
-				}
-				base = names[0]
-			}
+		RunE: func(c *cobra.Command, _ []string) error {
 			if merge = platform.ObjectNames(merge); len(merge) == 0 && c.Flags().Changed("merge") {
 				return wrongCall(c, "--merge без объектов: нужны полные имена, Catalog.Товары")
 			}
@@ -187,7 +178,7 @@ diff, когда новую конфигурацию примут (F7), а до 
 				return err
 			}
 			if a.background(c, detach) {
-				check := fmt.Sprintf("с git результат не сверяется; основную конфигурацию с этим .cf сравнит one cfg diff %s %s",
+				check := fmt.Sprintf("с git результат не сверяется; основную конфигурацию с этим .cf сравнит one diff %s %s",
 					b.Name, cf)
 				if b.Name == cp.Prod {
 					check += "; после F7 с git сверит one diff"
@@ -237,7 +228,7 @@ diff, когда новую конфигурацию примут (F7), а до 
 		},
 	}
 	f := c.Flags()
-	a.baseFlagAs(c, &base, viaAgent, "база вместо X-prod проекта, то же, что аргумент")
+	a.baseWord(c, &base, viaAgent)
 	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
 	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары или Справочник.Товары); без флага загрузка целиком")
 	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы: не попавшие в git и не принятые (F7)")
@@ -430,7 +421,7 @@ func toGit(r *prod.Report, files string, isProd bool) string {
 	}) {
 		how += ", удаленные там удалить"
 	}
-	return how + ", one deploy"
+	return how + ", one load"
 }
 
 // lostLines are the objects of r.Lost, a line each, with what a person must
@@ -629,7 +620,7 @@ func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB, d
 	return err
 }
 
-// agentCompare is one cfg diff of one base reached through its agent: what
+// agentCompare is one diff --pending of a base reached through its agent: what
 // F7 will change there. With detach the agent compares on its own and there is
 // nothing to return.
 func (a *app) agentCompare(c *cobra.Command, b *config.Base, full, detach bool) (*platform.Comparison, error) {

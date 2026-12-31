@@ -5,7 +5,7 @@
 
 ```sh
 one epf build src                                               # ОстаткиТоваров.epf
-one run -b shop-one --execute ОстаткиТоваров.epf --timeout 1m   # остатки в stdout
+one run ОстаткиТоваров.epf -b shop-one --timeout 1m             # остатки в stdout
 one epf export ОстаткиТоваров.epf -o unpacked                   # обратно в XML
 diff -r src unpacked                                            # пусто: то же самое
 ```

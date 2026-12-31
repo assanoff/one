@@ -127,7 +127,7 @@ func (p *Project) Take(ctx context.Context, o TakeOptions) (*Taken, error) {
 		if err := p.UpdateDB(ctx); err != nil {
 			again := "ту же команду"
 			if p.Root != "" {
-				again = "one deploy --update-db"
+				again = "one load --update-db"
 			}
 			return nil, fmt.Errorf("взятое уже в основной конфигурации %s, но %w\n"+
 				"закройте сеансы базы и повторите: %s", p.Base.Name, err, again)
@@ -196,7 +196,7 @@ func (t *take) inSync(ctx context.Context) error {
 	if empty, err := noObjects(t.files); err != nil {
 		return err
 	} else if empty {
-		return refused("в базе %s еще нет конфигурации: сначала one deploy", p.Base.Name)
+		return refused("в базе %s еще нет конфигурации: сначала one load", p.Base.Name)
 	}
 	at, ok := p.state().valid(p.Target())
 	var saved []string
@@ -214,14 +214,14 @@ func (t *take) inSync(ctx context.Context) error {
 	switch {
 	case !ok && len(all) > 0:
 		return refused("%s отличается от файлов проекта (файлов: %d), и что новее, неизвестно: one их еще не сверял "+
-			"или в базу загружали .cf\n%s\nесли верны файлы: one deploy --overwrite; если верна база: one cfg export и коммит",
+			"или в базу загружали .cf\n%s\nесли верны файлы: one load --overwrite; если верна база: one cfg export и коммит",
 			p.Base.Name, len(all), firstLines(all, 20))
 	case len(d.edits) > 0:
 		return refused("в %s правки, которых нет ни в рабочем дереве, ни в git (файлов: %d):\n%s\n"+
-			"если они нужны: one cfg export и коммит; если не нужны: one deploy --overwrite",
+			"если они нужны: one cfg export и коммит; если не нужны: one load --overwrite",
 			p.Base.Name, len(d.edits), firstLines(d.edits, 20))
 	case len(d.load)+len(d.gone) > 0:
-		return refused("в файлах проекта то, чего нет в %s (файлов: %d):\n%s\nсначала загрузите их: one deploy",
+		return refused("в файлах проекта то, чего нет в %s (файлов: %d):\n%s\nсначала загрузите их: one load",
 			p.Base.Name, len(all), firstLines(all, 20))
 	}
 	return nil

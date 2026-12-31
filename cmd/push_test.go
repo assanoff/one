@@ -82,12 +82,12 @@ bases:
 		{shop, []string{"push", "-b", "shop-prod"}, ExitRefused}, // the same by -b
 		{shop, []string{"push", "-b", "shop-test"}, ExitRefused},
 		{shop, []string{"push", "-b", "nosuch-prod"}, ExitNotFound},
-		{shop, []string{"push", "shop-test", "-b", "shop-prod"}, ExitUsage},   // two bases
-		{shop, []string{"push", "shop-test", "-b", "shop-test"}, ExitRefused}, // one base twice
-		{shop, []string{"push", "--merge", "Товары"}, ExitUsage},              // not an object's name
-		{shop, []string{"push", "--drop-rights"}, ExitUsage},                  // of a merge alone
-		{shop, []string{"push", "--no-backup"}, ExitUsage},                    // the .cf before is always kept
-		{shop, []string{"push", "a", "b"}, ExitUsage},                         // one base
+		{shop, []string{"push", "shop-test", "-b", "shop-prod"}, ExitUsage}, // two bases
+		{shop, []string{"push", "shop-test", "-b", "shop-test"}, ExitUsage}, // one base twice
+		{shop, []string{"push", "--merge", "Товары"}, ExitUsage},            // not an object's name
+		{shop, []string{"push", "--drop-rights"}, ExitUsage},                // of a merge alone
+		{shop, []string{"push", "--no-backup"}, ExitUsage},                  // the .cf before is always kept
+		{shop, []string{"push", "a", "b"}, ExitUsage},                       // one base
 		{shop, []string{"push", "--allow-prod", "--cf", "нет.cf"}, ExitNotFound},
 	} {
 		t.Chdir(tc.dir) // not -C: it would leave the test in the folder
@@ -130,10 +130,10 @@ bases:
 		{[]string{"cfg", "load", "-b", "shop-test", "--update-db", "нет.cf"}, ExitRefused},  // F7 is a person's
 		{[]string{"cfg", "rollback", "-b", "shop-prod"}, ExitRefused},                       // prod without --allow-prod
 		{[]string{"cfg", "rollback"}, ExitUsage},                                            // the base is always named
-		{[]string{"cfg", "diff", "shop-prod", "нет.cf"}, ExitNotFound},
+		{[]string{"diff", "shop-prod", "нет.cf"}, ExitNotFound},
 		{[]string{"exec", "-b", "shop-test", "нет.bsl"}, ExitNotFound},
 		{[]string{"run", "-b", "shop-prod", "--command", "x"}, ExitRefused}, // never on prod
-		{[]string{"run", "-b", "shop-test", "--execute", "нет.epf"}, ExitNotFound},
+		{[]string{"run", "-b", "shop-test", "нет.epf"}, ExitNotFound},
 	} {
 		if code, _, errOut := run(t, tc.args...); code != tc.code {
 			t.Errorf("one %s = %d, want %d: %s", strings.Join(tc.args, " "), code, tc.code, errOut)

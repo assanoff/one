@@ -52,7 +52,7 @@ bases:                                   # агент обслуживает т�
     file: C:\1C\bases\shop-copy
     role: data
 
-notify:                                  # кому сообщать, чем кончилась операция; проверка: one agent notify test ИМЯ
+notify:                                  # кому сообщать, чем кончилась операция; проверка: one agent notify ИМЯ
   ops-chat:                              # бот Telegram
     type: telegram
     token: secret:bot                    # токен бота

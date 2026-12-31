@@ -50,7 +50,7 @@ projects:
     cf: crm-release.cf                   # crm.cf в prod-dir
     check-modes: [ThinClient, Server]
 
-# Агенты на серверах 1С. Этот раздел пишет one agent trust.
+# Агенты на серверах 1С. Этот раздел пишет one agent connect.
 agents:
   srv1:
     url: https://1c.example.com:3230

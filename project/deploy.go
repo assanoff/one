@@ -229,7 +229,7 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 		return p.UpdateDB(ctx)
 	}
 	if !pl.Empty() {
-		p.Done("База данных не обновлялась: one deploy --update-db или F7 в Конфигураторе")
+		p.Done("База данных не обновлялась: one load --update-db или F7 в Конфигураторе")
 	}
 	return nil
 }

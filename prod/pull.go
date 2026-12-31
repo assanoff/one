@@ -611,7 +611,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 				}
 				p.Line("    %s", path)
 			}
-			p.Say("Затем загрузка этих объектов в %s, как в one deploy, и обновление конфигурации БД", p.Base.Name)
+			p.Say("Затем загрузка этих объектов в %s, как в one load, и обновление конфигурации БД", p.Base.Name)
 			return nil
 		}
 		if err := j.put(r); err != nil {

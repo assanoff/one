@@ -198,7 +198,30 @@ func operands(each ...cobra.CompletionFunc) cobra.CompletionFunc {
 
 // noBaseNamed is the refusal of a command that takes no base by itself.
 func noBaseNamed(c *cobra.Command) error {
-	return lackError{error: wrongCall(c, "не названа база: нужен -b <база>"), base: true}
+	return lackError{error: wrongCall(c, "не названа база"), base: true}
+}
+
+// byWord marks a command that works on a base and takes it as a word.
+const byWord = "base by word"
+
+// baseWord lets c take the base it works on as its argument; -b names it too.
+func (a *app) baseWord(c *cobra.Command, p *string, pick pick) {
+	a.baseFlagAs(c, p, pick, "то же, что база аргументом")
+	c.Annotations = map[string]string{byWord: ""}
+	c.Args = func(c *cobra.Command, words []string) error { return takeBase(c, p, words) }
+	c.ValidArgsFunction = operands(a.completeBase(pick))
+}
+
+// takeBase puts the base words name into p, if they do.
+func takeBase(c *cobra.Command, p *string, words []string) error {
+	if err := args(0, 1)(c, words); err != nil || len(words) == 0 {
+		return err
+	}
+	if c.Flags().Changed("base") {
+		return wrongCall(c, "база названа дважды: %s и -b %s", words[0], *p)
+	}
+	*p = words[0]
+	return nil
 }
 
 // baseFlag is -b of a command that works on the bases pick takes.

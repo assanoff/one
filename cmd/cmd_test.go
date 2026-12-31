@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 		for key, value := range map[string]string{
 			"GOPATH":  cmp.Or(os.Getenv("GOPATH"), filepath.Join(user, "go")),
 			"GOCACHE": cmp.Or(os.Getenv("GOCACHE"), filepath.Join(cache, "go-build")),
-			"HOME":    home, "USERPROFILE": home,
+			"HOME":    home, "USERPROFILE": home, "ONE_AGENT_DIR": filepath.Join(home, "agent"),
 		} {
 			if err := os.Setenv(key, value); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -129,13 +129,13 @@ func TestExitCodes(t *testing.T) {
 		code int
 	}{
 		{nil, ExitOK},
-		{[]string{"help", "deploy"}, ExitOK},
-		{[]string{"deploy", "-h"}, ExitOK},
+		{[]string{"help", "load"}, ExitOK},
+		{[]string{"load", "-h"}, ExitOK},
 		{[]string{"bogus"}, ExitUsage},
-		{[]string{"deploy", "--bogus"}, ExitUsage},
-		{[]string{"deploy", "extra"}, ExitUsage},
-		{[]string{"cfg", "dump"}, ExitUsage},
-		{[]string{"-C", t.TempDir(), "deploy"}, ExitNotFound},
+		{[]string{"load", "--bogus"}, ExitUsage},
+		{[]string{"load", "extra"}, ExitUsage},
+		{[]string{"cfg", "dump", "x.cf"}, ExitUsage},
+		{[]string{"-C", t.TempDir(), "load"}, ExitNotFound},
 		{[]string{"init", "nosuch"}, ExitNotFound},
 		{[]string{"diff", "-C", filepath.Join(h, "conf", "shop")}, ExitRefused},
 		{[]string{"pull", "-C", filepath.Join(h, "conf", "shop")}, ExitRefused},
@@ -155,7 +155,7 @@ func TestNotInProject(t *testing.T) {
 	conf := filepath.Join(h, "conf", "<проект>")
 	for _, conf := range []string{conf, "git с XML-выгрузкой конфигурации"} {
 		for _, call := range []string{
-			"deploy", "release", "diff", "pull", "push", "cfg export", "cfg changes", "cfg roles",
+			"load", "release", "diff", "pull", "push", "cfg export", "cfg roles",
 		} {
 			code, _, stderr := run(t, strings.Fields(call)...)
 			if code != ExitNotFound || !strings.Contains(stderr, "текущий каталог не в проекте") ||
@@ -198,9 +198,9 @@ func TestUnsetFolders(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(proj, "Configuration.xml"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, _, stderr = run(t, "deploy", "-C", proj)
+	code, _, stderr = run(t, "load", "-C", proj)
 	if code != ExitUsage || !strings.Contains(stderr, "не задан home") {
-		t.Errorf("deploy with no home and no .env: exit %d\n%s", code, stderr)
+		t.Errorf("load with no home and no .env: exit %d\n%s", code, stderr)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestNoSettings(t *testing.T) {
 		{"status shop", ExitNotFound, "", "нет проекта shop в " + filepath.Join(one, "conf")},
 		{"base create shop-one -n", ExitOK, "", filepath.Join(one, "shop-one")},
 		{"init shop -n --prod-dir " + user, ExitNotFound, "", "shop.cf"},
-		{"deploy", ExitNotFound, "", filepath.Join(one, "conf", "<проект>")},
+		{"load", ExitNotFound, "", filepath.Join(one, "conf", "<проект>")},
 	} {
 		code, out, stderr := run(t, strings.Fields(tc.call)...)
 		if code != tc.code || !strings.Contains(out, tc.out) || tc.out == "" && out != "" || !strings.Contains(stderr, tc.stderr) {
@@ -269,7 +269,7 @@ func TestSettingsNotThere(t *testing.T) {
 			t.Setenv("ONE_CONFIG", file)
 		}
 		want := "нет файла настроек " + file + " (" + from + ")"
-		for _, call := range []string{"ls", "status --all", "query -b shop x", "agent trust srv1 https://1c.example.com:3230"} {
+		for _, call := range []string{"ls", "status --all", "query -b shop x", "agent connect srv1 https://1c.example.com:3230"} {
 			code, out, stderr := run(t, append(flag, strings.Fields(call)...)...)
 			if code != ExitUsage || out != "" || !strings.Contains(stderr, want) {
 				t.Errorf("one %s, %s: exit %d\n%s%s", call, from, code, out, stderr)
@@ -318,16 +318,16 @@ func TestSameNameElsewhere(t *testing.T) {
 	}
 	t.Chdir(other)
 	for _, call := range []string{
-		"deploy", "deploy -n", "release", "cfg load x.cf", "cfg export", "cfg check", "cfg merge x.cf --take Catalog.Товары",
-		"base restore x.dt --yes", "base dump -o x.dt", "base open -n", "query x", "query x --json", "metadata Catalogs",
-		"exec x", "mcp serve", "ext list",
+		"load", "load -n", "release", "cfg load x.cf", "cfg export", "cfg check", "cfg merge x.cf --take Catalog.Товары",
+		"base dump -o x.dt", "base open -n", "query x", "query x --json", "describe Catalogs",
+		"exec x", "mcp serve", "ext ls",
 	} {
 		code, out, stderr := run(t, strings.Fields(call)...)
 		if code != ExitRefused || out != "" || !strings.Contains(stderr, "ONE_IB_PATH") || !strings.Contains(stderr, "-b shop") {
 			t.Errorf("one %s: exit %d\n%s%s", call, code, out, stderr)
 		}
 	}
-	_, _, stderr := run(t, "deploy")
+	_, _, stderr := run(t, "load")
 	for _, say := range []string{filepath.Join(h, "shop-one"), theirs, other, "projects.<имя>.dir: " + other, "-b shop-one"} {
 		if !strings.Contains(stderr, say) {
 			t.Errorf("the refusal does not say %q:\n%s", say, stderr)
@@ -343,7 +343,7 @@ func TestSameNameElsewhere(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 2 || rows[0].Current || rows[1].Current {
 		t.Errorf("ls: %v\n%s", err, out)
 	}
-	for _, call := range []string{"deploy -n -b shop-one", "deploy -n"} { // the second with .env
+	for _, call := range []string{"load -n -b shop-one", "load -n"} { // the second with .env
 		if code, _, stderr := run(t, strings.Fields(call)...); strings.Contains(stderr, theirs) {
 			t.Errorf("one %s: exit %d\n%s", call, code, stderr)
 		}
@@ -354,8 +354,8 @@ func TestSameNameElsewhere(t *testing.T) {
 	}
 
 	t.Chdir(theirs) // the project itself is as before
-	if code, _, stderr := run(t, "deploy", "-n"); strings.Contains(stderr, "называется так же") {
-		t.Errorf("deploy in conf: exit %d\n%s", code, stderr)
+	if code, _, stderr := run(t, "load", "-n"); strings.Contains(stderr, "называется так же") {
+		t.Errorf("load in conf: exit %d\n%s", code, stderr)
 	}
 }
 
@@ -420,7 +420,7 @@ bases:
 	}
 	t.Setenv("ONE_CONFIG", file)
 	t.Setenv("ONE_PLATFORM", "8.3.25")
-	code, out, stderr := run(t, "base", "list", "--json")
+	code, out, stderr := run(t, "base", "ls", "--json")
 	if code != ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -432,7 +432,7 @@ bases:
 		t.Errorf("bases = %+v", rows)
 	}
 	makeBase(t, h, "shop") // a copy with data, beside the project's own base
-	if _, out, _ := run(t, "base", "list"); !strings.Contains(out, "\nshop\tdata\t") {
+	if _, out, _ := run(t, "base", "ls"); !strings.Contains(out, "\nshop\tdata\t") {
 		t.Errorf("the copy with data is not listed:\n%s", out)
 	}
 
@@ -449,7 +449,7 @@ bases:
 	if err := os.WriteFile(bad, []byte("bases:\n  x:\n    file: C:\\b\n    password: secret\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := run(t, "--config", bad, "base", "list"); code != ExitError {
+	if code, _, _ := run(t, "--config", bad, "base", "ls"); code != ExitError {
 		t.Errorf("a password in the file: exit %d", code)
 	}
 }
@@ -470,12 +470,18 @@ func TestListsInPipe(t *testing.T) {
 	t.Setenv("ProgramFiles", h)
 	t.Setenv("ProgramFiles(x86)", h)
 	bin := func(v string) string { return filepath.Join(h, "1cv8", v, "bin") }
-	want := "8.3.25.1\t\tthin\t" + bin("8.3.25.1") + "\n8.3.27.2\t*\tdesigner\t" + bin("8.3.27.2") + "\n"
-	if code, out, stderr := run(t, "platform", "list"); code != ExitOK || out != want {
-		t.Errorf("platform list: exit %d\n%q\nwant\n%q\n%s", code, out, want, stderr)
+	want := "8.3.25.1\t\tthin\t" + bin("8.3.25.1") + "\n8.3.27.2\t*\tdesigner\t" + bin("8.3.27.2") + "\n\nV83.COMConnector: "
+	if code, out, stderr := run(t, "platform"); code != ExitOK || !strings.HasPrefix(out, want) {
+		t.Errorf("platform: exit %d\n%q\nwant\n%q\n%s", code, out, want, stderr)
 	}
-	code, out, stderr := run(t, "base", "list")
+	var both platforms
+	_, out, _ := run(t, "platform", "--json")
+	if err := json.Unmarshal([]byte(out), &both); err != nil || len(both.Versions) != 2 || !both.Versions[1].Default ||
+		both.COM.ProgID != "V83.COMConnector" || both.COM.Installed == nil {
+		t.Errorf("platform --json: %v\n%s", err, out)
+	}
+	code, out, stderr := run(t, "base", "ls")
 	if line, _, _ := strings.Cut(out, "\n"); code != ExitOK || strings.Count(line, "\t") != 3 {
-		t.Errorf("base list: exit %d\n%q\n%s", code, out, stderr)
+		t.Errorf("base ls: exit %d\n%q\n%s", code, out, stderr)
 	}
 }

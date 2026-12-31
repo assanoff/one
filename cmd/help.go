@@ -109,9 +109,9 @@ func help(c *cobra.Command, argv []string) error {
 	about, rest, err := c.Root().Find(argv)
 	switch {
 	case err != nil:
-		return unknownCommand(c.Root(), argv[0])
+		return unknownCommand(c.Root(), argv)
 	case len(rest) > 0 && about.HasSubCommands():
-		return unknownCommand(about, rest[0])
+		return unknownCommand(about, rest)
 	}
 	about.InitDefaultHelpFlag()
 	return about.Help()

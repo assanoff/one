@@ -2,7 +2,7 @@
 Сборка конфигурации в CI: коммит на входе, .cf на выходе.
 
   1. one base create     база сборки, только в первый раз
-  2. one deploy          изменения коммита загружаются в базу
+  2. one load            изменения коммита загружаются в базу
   3. one cfg check       проверка модулей: новая ошибка останавливает сборку
   4. one release         .cf из коммита, сверенный с git
 
@@ -29,7 +29,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 if (-not (Test-Path "$Base\1Cv8.1CD")) { Invoke-One base create $Base | Out-Null }
 
 # --overwrite: в базе может остаться коммит другой ветки, дорожить там нечем.
-Invoke-One deploy -b $Base --overwrite --no-check --update-db
+Invoke-One load -b $Base --overwrite --no-check --update-db
 # Отдельной командой: проверка нужна и тогда, когда загружать было нечего.
 Invoke-One cfg check -b $Base
-Invoke-One release $Out -b $Base --no-check
+Invoke-One release -o $Out -b $Base --no-check

@@ -34,7 +34,7 @@ func newEpfCmd(a *app) *cobra.Command {
 func newEpfBuildCmd(a *app) *cobra.Command {
 	var out string
 	c := &cobra.Command{
-		Use:   "build <каталог|файл.xml>",
+		Use:   "build <каталог|файл.xml> [-o <файл.epf>]",
 		Short: "Сборка внешней обработки или отчета из XML-файлов",
 		Long: `Собирает .epf (или .erf для отчета) из XML-выгрузки: каталог, где лежит один
 корневой файл <Имя>.xml рядом с папкой <Имя>, или сам этот файл. По умолчанию
@@ -85,14 +85,14 @@ func newEpfBuildCmd(a *app) *cobra.Command {
 			return a.printPath(c, "file", out)
 		},
 	}
-	c.Flags().StringVarP(&out, "output", "o", "", "файл .epf или .erf (по умолчанию <Имя>.epf в текущем каталоге)")
+	outputFlag(c, &out, "файл .epf или .erf (по умолчанию <Имя>.epf в текущем каталоге)")
 	return c
 }
 
 func newEpfExportCmd(a *app) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
-		Use:   "export <файл.epf|файл.erf>",
+		Use:   "export <файл.epf|файл.erf> [-o <каталог>]",
 		Short: "Выгрузка внешней обработки или отчета в XML-файлы",
 		Long: `Выгружает .epf или .erf в XML-файлы иерархического формата: <Имя>.xml и папка
 <Имя>. По умолчанию в каталог с именем файла в текущем каталоге. Каталог должен
@@ -140,7 +140,7 @@ func newEpfExportCmd(a *app) *cobra.Command {
 			return a.printPath(c, "dir", dir)
 		},
 	}
-	c.Flags().StringVarP(&dir, "output", "o", "", "каталог для файлов (по умолчанию по имени файла)")
+	outputFlag(c, &dir, "каталог для файлов (по умолчанию по имени файла)")
 	return c
 }
 

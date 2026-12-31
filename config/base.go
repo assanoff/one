@@ -268,7 +268,8 @@ func (c *Config) Resolve(name, dir string, kind Kind) (*Base, error) {
 		}
 		if p == nil {
 			return nil, &kindError{ErrUnnamed, errors.New("база не указана, а текущий каталог не в проекте: " +
-				"укажите -b <база> или перейдите в каталог проекта (git с XML-выгрузкой конфигурации)")}
+				"назовите базу, словом или флагом -b (one base check shop, one query -b shop), или перейдите в каталог " +
+				"проекта (git с XML-выгрузкой конфигурации)")}
 		}
 		if kind != KindData || c.HasData(p) {
 			return c.BaseOf(p, kind)
@@ -349,7 +350,7 @@ func (c *Config) NoBase(b *Base) error {
 	if old := c.oldDev(b); old != "" {
 		return NotFound("нет файловой базы %s (%s); %s", b.File, b.Source, old)
 	}
-	return NotFound("нет файловой базы %s (%s): проверьте имя в one base list", b.File, b.Source)
+	return NotFound("нет файловой базы %s (%s): проверьте имя в one base ls", b.File, b.Source)
 }
 
 // oldDev is what to do with the base X-dev when b is the X-one the
@@ -507,7 +508,7 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 			old = "; " + old
 		}
 		return nil, &kindError{ErrUnset, fmt.Errorf("база %s: не задан home (каталог файловых баз проектов): "+
-			"укажите -b <база>, опишите %s в bases%s или задайте home: ONE_HOME или home в %s%s",
+			"назовите другую базу, опишите %s в bases%s или задайте home: ONE_HOME или home в %s%s",
 			name, name, env, c.where(), old)}
 	}
 	b.CheckModes = p.CheckModes
@@ -518,7 +519,7 @@ func (c *Config) BaseOf(p *Project, kind Kind) (*Base, error) {
 }
 
 // fromSpec is the base a description gives. A base through an agent that
-// is not described yet fails here, not at loading: one agent trust must
+// is not described yet fails here, not at loading: one agent connect must
 // still run to describe it.
 func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
 	if s == nil {
@@ -539,7 +540,7 @@ func (c *Config) fromSpec(name string, s *BaseSpec) (*Base, error) {
 	if s.Agent != "" {
 		a := c.Agents[s.Agent]
 		if a == nil {
-			return nil, NotFound("база %s: агент %s не описан в agents: one agent trust %s https://сервер:3230",
+			return nil, NotFound("база %s: агент %s не описан в agents: one agent connect %s https://сервер:3230",
 				name, s.Agent, s.Agent)
 		}
 		b.Agent = &Agent{Name: s.Agent, URL: a.URL, Fingerprint: a.Fingerprint, Key: SecretRef(a.Key)}

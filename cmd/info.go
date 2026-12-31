@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -21,14 +22,20 @@ func newBaseCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:     "base",
 		Aliases: []string{"ib"},
-		Short:   "Базы: список, создание, копия, .dt, проверка, запуск",
+		Short:   "Базы: список, создание, копия, .dt, проверка, запуск, запрет входа",
 	}
-	c.AddCommand(newBasesCmd(a, "list", "one base list", "ls"), newBaseCreateCmd(a), newBaseCopyCmd(a),
-		newBaseDumpCmd(a), newBaseRestoreCmd(a), newBaseCheckCmd(a), newBaseOpenCmd(a), newBaseRmCmd(a))
+	c.AddCommand(newBasesCmd(a, "one base ls"), newBaseCreateCmd(a), newBaseCopyCmd(a), newBaseDumpCmd(a),
+		newBaseRestoreCmd(a), newBaseCheckCmd(a), newBaseOpenCmd(a), newBaseLockCmd(a), newBaseUnlockCmd(a), newBaseRmCmd(a))
 	return c
 }
 
-// platformRow is one installed version of "platform list".
+// platforms is what one platform reports.
+type platforms struct {
+	Versions []platformRow `json:"versions"` // oldest first
+	COM      comStatus     `json:"com"`
+}
+
+// platformRow is one installed version of the platform.
 type platformRow struct {
 	Version string   `json:"version"`
 	Bin     string   `json:"bin"`
@@ -36,45 +43,7 @@ type platformRow struct {
 	Default bool     `json:"default"` // the Designer one runs by default
 }
 
-func newPlatformCmd(a *app) *cobra.Command {
-	c := &cobra.Command{
-		Use:   "platform",
-		Short: "Установленные версии платформы",
-	}
-	list := &cobra.Command{
-		Use:   "list",
-		Short: "Список версий платформы и их состав",
-		Long: `Столбцы: версия, * у той, которую one берет по умолчанию, состав (designer,
-thin, com, ibcmd, rac, ras), каталог.`,
-		Example: `  one platform list
-  one platform list --json`,
-		Args: args(0, 0),
-		RunE: func(c *cobra.Command, _ []string) error {
-			ps := platform.Installed(platform.Roots())
-			def, _ := platform.PickDesigner(ps, a.cfg.Platform)
-			rows := make([]platformRow, len(ps))
-			for i, p := range ps {
-				rows[i] = platformRow{Version: p.Version, Bin: p.Bin, Tools: p.Tools(), Default: p.Bin == def.Bin}
-			}
-			if a.json {
-				return printJSON(c, rows)
-			}
-			tw := columns(c.OutOrStdout())
-			for _, r := range rows {
-				mark := ""
-				if r.Default {
-					mark = "*"
-				}
-				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Version, mark, strings.Join(r.Tools, ","), r.Bin)
-			}
-			return tw.Flush()
-		},
-	}
-	c.AddCommand(list, newPlatformCOMCmd(a))
-	return c
-}
-
-// comStatus is what "platform com" reports.
+// comStatus is the COM connector: Windows has one at a time.
 type comStatus struct {
 	ProgID     string   `json:"prog_id"`
 	Registered string   `json:"registered"` // the DLL, "" when none
@@ -82,55 +51,80 @@ type comStatus struct {
 	Installed  []string `json:"installed"` // comcntr.dll of every platform, newest first
 }
 
-func newPlatformCOMCmd(a *app) *cobra.Command {
+func newPlatformCmd(a *app) *cobra.Command {
 	return &cobra.Command{
-		Use:   "com",
-		Short: "Зарегистрированный COM-коннектор и строки для regsvr32",
-		Long: `Через COM-коннектор, comcntr.dll платформы, работают команды с данными (query,
-exec, mcp serve...) и агент: с данными и с сеансами кластера. Windows видит только
-зарегистрированный коннектор, и он всегда один: последний regsvr32 заменяет
-прежний. Нужен коннектор той версии, которой открывается база, а для серверной
-базы версии сервера; регистрируется он из PowerShell от имени администратора.
-Команда печатает, какой коннектор зарегистрирован, и готовые строки regsvr32 для
-всех установленных версий.`,
-		Example: `  one platform com
-  one platform com --json`,
+		Use:   "platform",
+		Short: "Версии платформы и зарегистрированный COM-коннектор",
+		Long: `Сначала установленные версии: версия, * у той, которую one берет по умолчанию,
+состав (designer, thin, com, ibcmd, rac, ras), каталог.
+
+Затем COM-коннектор, comcntr.dll платформы: через него работают команды с данными
+(query, exec, mcp serve...) и агент, с данными и с сеансами кластера. Windows
+видит только зарегистрированный коннектор, и он всегда один: последний regsvr32
+заменяет прежний. Нужен коннектор той версии, которой открывается база, а для
+серверной базы версии сервера; регистрируется он из PowerShell от имени
+администратора, готовые строки regsvr32 печатаются для всех установленных версий.`,
+		Example: `  one platform
+  one platform --json`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			s := comStatus{ProgID: com.ProgID, Registered: platform.Connector(com.ProgID), Installed: []string{}}
-			if s.Registered != "" {
-				s.Version = platform.ConnectorVersion(s.Registered)
+			ps := platform.Installed(platform.Roots())
+			def, _ := platform.PickDesigner(ps, a.cfg.Platform)
+			res := platforms{
+				Versions: make([]platformRow, len(ps)),
+				COM:      comStatus{ProgID: com.ProgID, Registered: platform.Connector(com.ProgID)},
 			}
-			for _, p := range slices.Backward(platform.Installed(platform.Roots())) {
+			if res.COM.Registered != "" {
+				res.COM.Version = platform.ConnectorVersion(res.COM.Registered)
+			}
+			for i, p := range ps {
+				res.Versions[i] = platformRow{Version: p.Version, Bin: p.Bin, Tools: p.Tools(), Default: p.Bin == def.Bin}
+			}
+			for _, p := range slices.Backward(ps) {
 				if dll := p.Exe("comcntr.dll"); dll != "" {
-					s.Installed = append(s.Installed, dll)
+					res.COM.Installed = append(res.COM.Installed, dll)
 				}
 			}
 			if a.json {
-				return printJSON(c, s)
+				return printJSON(c, res)
 			}
-			w := c.OutOrStdout()
-			if s.Registered == "" {
-				_, _ = fmt.Fprintf(w, "%s: не зарегистрирован\n", s.ProgID)
-			} else {
-				_, _ = fmt.Fprintf(w, "%s: %s (%s)\n", s.ProgID, s.Version, s.Registered)
-			}
-			if len(s.Installed) == 0 {
-				_, err := fmt.Fprintln(w, "\ncomcntr.dll нет ни в одной версии платформы: поставьте платформу с компонентом сервера 1С:Предприятия или COM-соединения")
-				return err
-			}
-			_, _ = fmt.Fprintln(w, "\nЗарегистрировать (PowerShell от имени администратора):")
-			for _, dll := range s.Installed {
-				mark := ""
-				if strings.EqualFold(dll, s.Registered) {
-					mark = "    # зарегистрирован сейчас"
-				}
-				// Not %q: it doubles the backslashes, and the line gets pasted.
-				_, _ = fmt.Fprintf(w, "  regsvr32 \"%s\"%s\n", dll, mark)
-			}
-			return nil
+			return printPlatforms(c.OutOrStdout(), res)
 		},
 	}
+}
+
+func printPlatforms(w io.Writer, res platforms) error {
+	tw := columns(w)
+	for _, r := range res.Versions {
+		mark := ""
+		if r.Default {
+			mark = "*"
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Version, mark, strings.Join(r.Tools, ","), r.Bin)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	s := res.COM
+	if s.Registered == "" {
+		_, _ = fmt.Fprintf(w, "\n%s: не зарегистрирован\n", s.ProgID)
+	} else {
+		_, _ = fmt.Fprintf(w, "\n%s: %s (%s)\n", s.ProgID, s.Version, s.Registered)
+	}
+	if len(s.Installed) == 0 {
+		_, err := fmt.Fprintln(w, "comcntr.dll нет ни в одной версии платформы: поставьте платформу с компонентом сервера 1С:Предприятия или COM-соединения")
+		return err
+	}
+	_, _ = fmt.Fprintln(w, "зарегистрировать (PowerShell от имени администратора):")
+	for _, dll := range s.Installed {
+		mark := ""
+		if strings.EqualFold(dll, s.Registered) {
+			mark = "    # зарегистрирован сейчас"
+		}
+		// Not %q: it doubles the backslashes, and the line gets pasted.
+		_, _ = fmt.Fprintf(w, "  regsvr32 \"%s\"%s\n", dll, mark)
+	}
+	return nil
 }
 
 func newConfigCmd(a *app) *cobra.Command {

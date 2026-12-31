@@ -135,7 +135,7 @@ func (a *app) withReader(c *cobra.Command, b *config.Base, f func(reader) error)
 func agentClient(ag *config.Agent) (*agent.Client, error) {
 	key, err := ag.Key.Value()
 	if err != nil {
-		return nil, config.Refused("ключ агента %s: %s; ключ выдает one agent user add на сервере",
+		return nil, config.Refused("ключ агента %s: %s; ключ выдает one agent key add на сервере",
 			ag.Name, strings.TrimPrefix(err.Error(), "пароль: "))
 	}
 	return agent.NewClient(ag.Name, ag.URL, ag.Fingerprint, key), nil
@@ -161,7 +161,7 @@ func (a *app) withConn(c *cobra.Command, b *config.Base, f func(*data.Conn) erro
 func (a *app) execProcessor(c *cobra.Command) (string, error) {
 	dll := platform.Connector(com.ProgID)
 	if dll == "" {
-		return "", config.NotFound("COM-коннектор %s не зарегистрирован: one platform com", com.ProgID)
+		return "", config.NotFound("COM-коннектор %s не зарегистрирован: one platform", com.ProgID)
 	}
 	ver := platform.ConnectorVersion(dll)
 	p, err := platform.FindDesigner(ver)

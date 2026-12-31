@@ -25,18 +25,18 @@ import (
 	"github.com/assanoff/one/platform"
 )
 
-func newAgentTrustCmd(a *app) *cobra.Command {
+func newAgentConnectCmd(a *app) *cobra.Command {
 	var fingerprint, key string
 	var yes bool
 	c := &cobra.Command{
-		Use:   "trust <имя> <url>",
+		Use:   "connect <имя> <url>",
 		Short: "Подключение агента на машине разработчика",
 		Long: `Подключается к агенту, показывает отпечаток его сертификата и, после сверки с
 one agent status на сервере (или --fingerprint), записывает агента в настройки
 one agents.<имя>: url, fingerprint и key, ссылку на ключ, а не сам ключ. После
 этого базы с agent: <имя> читаются через агента.`,
-		Example: `  one agent trust srv1 https://1c.example.com:3230
-  one agent trust srv1 https://192.0.2.10:3230 --fingerprint 3F:A2:... --key env:ONE_AGENT_KEY_SRV1`,
+		Example: `  one agent connect srv1 https://1c.example.com:3230
+  one agent connect srv1 https://192.0.2.10:3230 --fingerprint 3F:A2:... --key env:ONE_AGENT_KEY_SRV1`,
 		Args: args(2, 2),
 		RunE: func(c *cobra.Command, argv []string) error {
 			name, raw := argv[0], argv[1]

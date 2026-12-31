@@ -36,9 +36,9 @@ type devStatus struct {
 	create    string   // what one base create makes it by: the name, or the folder when the name means another
 	Synced    bool     `json:"synced"`              // the base has the working tree
 	Unchecked bool     `json:"unchecked,omitempty"` // its modules have not passed the check after the load
-	Full      string   `json:"full,omitempty"`      // why the next deploy loads everything
+	Full      string   `json:"full,omitempty"`      // why the next load takes everything
 	Merge     string   `json:"merge,omitempty"`     // why it goes through a scratch base
-	Objects   []string `json:"objects"`             // what the next deploy loads
+	Objects   []string `json:"objects"`             // what the next load takes
 }
 
 type prodStatus struct {
@@ -57,7 +57,7 @@ func newStatusCmd(a *app) *cobra.Command {
 		Short: "Состояние проектов: git, база X-one, прод",
 		Long: `Для каждого проекта: коммит HEAD и незакоммиченные изменения; файлы, измененные
 после прошлой загрузки в X-one (по времени файлов: изменения в базе в обход one
-находит one deploy, он выгружает базу и сверяет); итог последней сверки с продом
+находит one load, он выгружает базу и сверяет); итог последней сверки с продом
 (one diff, one pull или one push до доставки) и не обновился ли с тех пор .cf
 прода. Если прод через агента, вместо этого время сверки: к агенту status не
 обращается. Ничего не запускает и не меняет. Без аргументов проект текущего
@@ -120,7 +120,7 @@ func nextStep(s projectStatus) string {
 	case s.Dev.Missing:
 		return "one base create " + quoted(s.Dev.create)
 	case !s.Dev.Synced, s.Dev.Unchecked:
-		return "one deploy"
+		return "one load"
 	case len(s.Dirty) > 0:
 		return "git commit"
 	case s.Head == "", s.Prod.none:
@@ -225,15 +225,15 @@ func printStatus(w io.Writer, s projectStatus) {
 	case s.Dev.Missing:
 		_, _ = fmt.Fprintf(w, "    %s: базы нет\n", s.Dev.Base)
 	case s.Dev.Synced && s.Dev.Unchecked:
-		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево, но проверка модулей не пройдена, one deploy проверит снова\n", s.Dev.Base)
+		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево, но проверка модулей не пройдена, one load проверит снова\n", s.Dev.Base)
 	case s.Dev.Synced:
-		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; правку мимо one увидит one deploy)\n", s.Dev.Base)
+		_, _ = fmt.Fprintf(w, "    %s = рабочее дерево (по времени файлов; правку мимо one увидит one load)\n", s.Dev.Base)
 	case s.Dev.Full != "":
-		_, _ = fmt.Fprintf(w, "    %s: %s, one deploy сверит базу с рабочим деревом\n", s.Dev.Base, s.Dev.Full)
+		_, _ = fmt.Fprintf(w, "    %s: %s, one load сверит базу с рабочим деревом\n", s.Dev.Base, s.Dev.Full)
 	case s.Dev.Merge != "":
-		_, _ = fmt.Fprintf(w, "    %s: %s, one deploy загрузит через служебную базу\n", s.Dev.Base, s.Dev.Merge)
+		_, _ = fmt.Fprintf(w, "    %s: %s, one load загрузит через служебную базу\n", s.Dev.Base, s.Dev.Merge)
 	default:
-		_, _ = fmt.Fprintf(w, "    %s: загрузить объектов %d (one deploy): %s\n",
+		_, _ = fmt.Fprintf(w, "    %s: загрузить объектов %d (one load): %s\n",
 			s.Dev.Base, len(s.Dev.Objects), strings.Join(s.Dev.Objects, ", "))
 	}
 	r := s.Prod.Report

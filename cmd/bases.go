@@ -20,7 +20,7 @@ import (
 	"github.com/assanoff/one/config"
 )
 
-// baseRow is one base of "base list".
+// baseRow is one base of one ls.
 type baseRow struct {
 	Name       string `json:"name"`
 	Role       string `json:"role"`
@@ -33,7 +33,7 @@ type baseRow struct {
 	Current    bool   `json:"current"` // of the project of the current folder
 }
 
-// agentRow is one base of "base list --agent".
+// agentRow is one base of one ls --agent.
 type agentRow struct {
 	Name      string `json:"name"`
 	Role      string `json:"role"`
@@ -61,13 +61,13 @@ func (f *agentFlag) Set(s string) error {
 	return nil
 }
 
-// newBasesCmd is the list of the bases: one base list and, at the root, one
+// newBasesCmd is the list of the bases: one base ls and, at the root, one
 // ls. path is the call for the examples.
-func newBasesCmd(a *app, use, path string, aliases ...string) *cobra.Command {
+func newBasesCmd(a *app, path string) *cobra.Command {
 	var ag agentFlag
 	c := &cobra.Command{
-		Use:     use,
-		Aliases: aliases,
+		Use:     "ls",
+		Aliases: []string{"list"},
 		Short:   "Список баз",
 		Long: `Базы из настроек и базы проектов по соглашениям: X-one и копия с данными X,
 если она есть. Звездочка у баз проекта, которому принадлежит текущий каталог.
@@ -197,7 +197,7 @@ func (a *app) agentNamed(name string) (*config.Agent, error) {
 	names := slices.Sorted(maps.Keys(a.cfg.Agents))
 	switch {
 	case len(names) == 0:
-		return nil, config.NotFound("агентов в %s нет: one agent trust <имя> https://сервер:3230", a.cfg.File)
+		return nil, config.NotFound("агентов в %s нет: one agent connect <имя> https://сервер:3230", a.cfg.File)
 	case name == "" && len(names) > 1:
 		return nil, usageError{fmt.Errorf("агентов несколько: %s. Укажите, какой: --agent <имя>", strings.Join(names, ", "))}
 	case name == "":
@@ -210,7 +210,7 @@ func (a *app) agentNamed(name string) (*config.Agent, error) {
 	return &config.Agent{Name: strings.ToLower(name), URL: s.URL, Fingerprint: s.Fingerprint, Key: config.SecretRef(s.Key)}, nil
 }
 
-// agentBases is one base list --agent: the bases the agent itself has.
+// agentBases is one base ls --agent: the bases the agent itself has.
 func (a *app) agentBases(c *cobra.Command, name string) error {
 	ag, err := a.agentNamed(name)
 	if err != nil {
@@ -251,7 +251,7 @@ func (a *app) agentBases(c *cobra.Command, name string) error {
 	}
 	switch {
 	case len(rows) == 0:
-		say(a, c, "агент %s: вашему ключу баз не видно (one agent user list на сервере)", ag.Name)
+		say(a, c, "агент %s: вашему ключу баз не видно (one agent key ls на сервере)", ag.Name)
 	case len(lines) > 0:
 		say(a, c, "не описаны здесь; строки для bases: в %s\n%s", a.cfg.File, strings.Join(lines, "\n"))
 	}

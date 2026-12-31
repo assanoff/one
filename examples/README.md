@@ -1,20 +1,20 @@
 # Примеры one
 
 Небольшие рабочие примеры. Нужны Windows, git, платформа 1С 8.3.27 или новее с Конфигуратором и `one` в
-`PATH`. Для команд с данными нужен еще зарегистрированный COM-коннектор: `one platform com`
+`PATH`. Для команд с данными нужен еще зарегистрированный COM-коннектор: `one platform`
 покажет, есть ли он и как его зарегистрировать.
 
 Скачать вместе с репозиторием: `git clone https://github.com/assanoff/one`.
 
 | Пример | Что показывает | Команда |
 |---|---|---|
-| [shop](shop/) | проект из XML-выгрузки: база, загрузка правок, выпуск `.cf` | `one deploy`, `one release` |
+| [shop](shop/) | проект из XML-выгрузки: база, загрузка правок, выпуск `.cf` | `one load`, `one release` |
 | [data](data/) | запросы с параметрами, метаданные, код 1С в базе, проверка с откатом | `one query`, `one exec`, `one call` |
 | [epf](epf/) | внешняя обработка из исходников и ее запуск без участия человека | `one epf build`, `one run` |
 | [ext](ext/) | расширение: сборка под конфигурацию, загрузка, удаление | `one ext build`, `one ext load` |
 | [mcp](mcp/) | данные базы для ИИ-клиента | `one mcp serve` |
 | [agent](agent/) | агент на сервере 1С: настройки, доставка одним скриптом, вызовы через curl | `one agent serve`, `one push` |
-| [ci](ci/) | сборка на каждый коммит: проверка модулей и `.cf`, GitHub Actions и GitLab CI | `one deploy`, `one cfg check`, `one release` |
+| [ci](ci/) | сборка на каждый коммит: проверка модулей и `.cf`, GitHub Actions и GitLab CI | `one load`, `one cfg check`, `one release` |
 | [config](config/) | где какие файлы настроек и все их ключи | `one config view` |
 
 Начните с `shop`, затем `data`: `epf`, `ext` и `mcp` работают с базой `shop-one` и данными из

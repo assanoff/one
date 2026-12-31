@@ -66,6 +66,7 @@ func TestDoctor(t *testing.T) {
 		}
 	}
 	s.commit(t, conf("<a>1</a>\n"))
+	t.Setenv("ONE_AGENT_DIR", filepath.Join(s.home, "none")) // the agent is on another machine
 	_, found := doctor(t, "doctor")
 	delete(found, "COM-коннектор") // of the machine the test runs on
 	for check, f := range found {
@@ -202,7 +203,9 @@ func TestDoctorPin(t *testing.T) {
 	}
 }
 
-func TestAgentDoctor(t *testing.T) {
+// TestDoctorServer: where an agent is set up, doctor checks it too, and what
+// both need once.
+func TestDoctorServer(t *testing.T) {
 	s := newStand(t)
 	if _, err := agent.OpenSecrets(s.agentDir).Renew(t.Context(), "", false, nil); err != nil {
 		t.Fatal(err)
@@ -212,11 +215,11 @@ func TestAgentDoctor(t *testing.T) {
 	}
 	s.set(t, "shop-prod", nil)
 	s.set(t, "shop-test", nil)
-	_, found := doctor(t, "agent", "doctor")
+	_, found := doctor(t, "doctor")
 	for check, status := range map[string]string{
-		"agent.yaml": statusOK, "права на каталог": statusOK, "пароли": statusOK, "сертификат": statusOK,
-		"порт 127.0.0.1:0": statusWarning, "платформа": statusOK, "база shop-prod": statusOK,
-		"кластер": statusOK, "пользователи": statusOK,
+		"agent.yaml": statusOK, "права на каталог агента": statusOK, "пароли агента": statusOK, "сертификат агента": statusOK,
+		"порт 127.0.0.1:0": statusWarning, "платформа": statusOK, "база агента shop-prod": statusOK,
+		"кластер": statusOK, "ключи агента": statusOK, "база shop-prod": statusOK, "агент loc": statusWarning,
 	} {
 		is(t, found, check, status, "")
 	}
@@ -244,22 +247,22 @@ bases:
 	if err := os.WriteFile(filepath.Join(s.agentDir, agent.UsersFile), []byte("users: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, out, _ := run(t, "agent", "doctor")
+	code, out, _ := run(t, "doctor")
 	if code != ExitError || strings.Contains(out, "qwerty") {
 		t.Errorf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
 		"ошибка\tagent.yaml\tстрока 3: неизвестный ключ bogus\n", `allow-from "vpn"`, "bases.plain.data.password: только ссылкой",
-		"ошибка\tпароли\tbases.shop.data.password:", "внимание\tпароли\tbases.crm.admin.password:", "в порядке\tкластер\tsrv:1540",
-		"в порядке\tбаза shop\t", "ошибка\tбаза crm\tв кластере нет базы crm", "ошибка\tбаза plain\tнет файловой базы",
-		"внимание\tпользователи\t",
+		"ошибка\tпароли агента\tbases.shop.data.password:", "внимание\tпароли агента\tbases.crm.admin.password:", "в порядке\tкластер\tsrv:1540",
+		"в порядке\tбаза агента shop\t", "ошибка\tбаза агента crm\tв кластере нет базы crm", "ошибка\tбаза агента plain\tнет файловой базы",
+		"внимание\tключи агента\t",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
 	}
 
-	code, found = doctor(t, "agent", "doctor", "--agent-dir", t.TempDir())
+	code, found = doctor(t, "doctor", "--agent-dir", t.TempDir())
 	is(t, found, "agent.yaml", statusError, "one agent init")
 	if code != ExitError {
 		t.Errorf("exit %d without an agent", code)
@@ -272,7 +275,7 @@ func TestUnknownKeyStops(t *testing.T) {
 	h := emptyHome(t)
 	settings(t, h, "artefacts: x\nagents:\n  srv1: {url: https://1c.example.com:3230, key: env:K}\n")
 	for line, want := range map[string]int{
-		"base list": ExitUsage, "status": ExitUsage, "platform list": ExitUsage,
+		"base ls": ExitUsage, "status": ExitUsage, "platform": ExitUsage,
 		"config view": ExitOK, "config view --json": ExitOK, "version": ExitOK, "help ls": ExitOK, "ls -h": ExitOK,
 		"doctor": ExitError,
 	} {
@@ -340,8 +343,8 @@ func TestDebug(t *testing.T) {
 		want []string
 	}{
 		{"status --debug", []string{"настройки  файл=", "откуда=$ONE_CONFIG", "база shop-one", "git status --porcelain", "заняло="}},
-		{"cfg dump " + cf + " -b shop-prod --debug -q", []string{"запрос к агенту  метод=POST", "/v1/ops", "код=202"}},
-		{"cfg dump " + cf + " -b local --debug", []string{"1cv8  шаг=dump-cf", "/P ***"}},
+		{"cfg dump -o " + cf + " -b shop-prod --debug -q", []string{"запрос к агенту  метод=POST", "/v1/ops", "код=202"}},
+		{"cfg dump -o " + cf + " -b local --debug", []string{"1cv8  шаг=dump-cf", "/P ***"}},
 	} {
 		code, out, stderr := run(t, strings.Fields(tc.line)...)
 		if code != ExitOK || strings.Contains(out, "debug ") {
@@ -378,7 +381,7 @@ func TestVerboseAndPreviewAgent(t *testing.T) {
 	cf := filepath.Join(s.home, "out.cf")
 	const noise = "Новый объект: Справочник.Шум"
 	for _, v := range []bool{false, true} {
-		args := []string{"cfg", "dump", cf, "-b", "shop-prod"}
+		args := []string{"cfg", "dump", "-o", cf, "-b", "shop-prod"}
 		if v {
 			args = append(args, "-v")
 		}
@@ -390,12 +393,12 @@ func TestVerboseAndPreviewAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for line, want := range map[string]string{
-		"cfg dump " + cf + " -b shop-prod":           "/DumpCfg",
-		"cfg dump " + cf + " -b shop-prod --db":      "/DumpDBCfg",
+		"cfg dump -o " + cf + " -b shop-prod":        "/DumpCfg",
+		"cfg dump -o " + cf + " -b shop-prod --db":   "/DumpDBCfg",
 		"base dump -b shop-test":                     "/DumpIB",
-		"cfg diff shop-prod shop-test":               "/DumpCfg",
-		"cfg diff shop-prod":                         "/CompareCfg",
-		"cfg diff -b shop-prod --full":               "/CompareCfg",
+		"diff shop-prod shop-test":                   "/DumpCfg",
+		"diff --pending shop-prod":                   "/CompareCfg",
+		"diff --pending shop-prod --full":            "/CompareCfg",
 		"cfg rollback -b shop-test":                  "/RollbackCfg",
 		"diff shop":                                  "/DumpDBCfg",
 		"pull shop":                                  "/DumpDBCfg",

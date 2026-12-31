@@ -646,7 +646,7 @@ func TestOldDev(t *testing.T) {
 	}
 	c := home(t, "shop")
 	c.File = `C:\cfg\config.yaml`
-	if s := hint(c); strings.Contains(s, "shop-dev") || !strings.Contains(s, "one base list") {
+	if s := hint(c); strings.Contains(s, "shop-dev") || !strings.Contains(s, "one base ls") {
 		t.Errorf("no old base: %s", s)
 	}
 	makeBase(t, c.Home, "shop-dev")

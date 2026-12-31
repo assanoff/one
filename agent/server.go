@@ -403,7 +403,7 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 		}
 		return u, nil
 	}
-	return nil, errUnauthenticated("нужен ключ: Authorization: Bearer one_... (выдает one agent user add на сервере)")
+	return nil, errUnauthenticated("нужен ключ: Authorization: Bearer one_... (выдает one agent key add на сервере)")
 }
 
 // base is a base the user may reach.

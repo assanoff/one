@@ -25,7 +25,7 @@ one query -b shop-one --json "ВЫБРАТЬ Ссылка, Наименован�
 Метаданные:
 
 ```sh
-one metadata -b shop-one Справочники
+one describe -b shop-one Справочники
 one describe -b shop-one Документ.ПоступлениеТоваров
 ```
 

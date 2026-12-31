@@ -27,10 +27,10 @@ func newCfgMergeCmd(a *app) *cobra.Command {
 		Use:   "merge <источник> --take <объект>[,<объект>...]",
 		Short: "Перенос объектов из другой конфигурации в X-one и проект",
 		Long: `Берет названные объекты целиком из другой конфигурации в основную конфигурацию
-X-one и в файлы проекта. Источник: файл .cf или база, как в one cfg diff.
+X-one и в файлы проекта. Источник: файл .cf или база, как в one diff.
 Остальные объекты, свойства конфигурации и права ролей не меняются. Имена на
 любом языке: Catalog.Товары или Справочник.Товары; список дает
-one cfg diff --objects.
+one diff --objects.
 
 До объединения X-one должна совпадать с файлами проекта, а в файлах этих
 объектов не должно быть незакоммиченных правок, иначе отказ (код 5): они были бы
@@ -50,7 +50,7 @@ one cfg check.
 
 С -n объединение собирается и сверяется на самом деле, но ни в базу, ни в файлы
 не попадает: видно, что изменится во взятых объектах.`,
-		Example: `  one cfg diff shop-one vendor.cf --objects
+		Example: `  one diff shop-one vendor.cf --objects
   one cfg merge vendor.cf --take Catalog.Товары -n
   one cfg merge vendor.cf --take Catalog.Товары,Catalog.Поставщики
   one cfg merge shop-test --take Справочник.Товары --take Role.Кладовщик --update-db
@@ -90,7 +90,7 @@ func objectNames(c *cobra.Command, list []string) ([]string, error) {
 	}
 	if len(names) == 0 {
 		return nil, wrongCall(c, "нужно указать, что взять: --take <объект>; какие объекты отличаются, покажет "+
-			"one cfg diff <база> <источник> --objects")
+			"one diff <база> <источник> --objects")
 	}
 	return names, nil
 }
@@ -242,7 +242,7 @@ func (a *app) mergeWords(c *cobra.Command, p *project.Project, t *project.Taken)
 		say(a, c, "Изменено файлов проекта: %d, что взято, покажут git status и git diff", len(t.Files))
 		next += ", коммит, one release"
 		if !t.Updated {
-			next += "; конфигурация базы данных не обновлялась: one deploy --update-db"
+			next += "; конфигурация базы данных не обновлялась: one load --update-db"
 		}
 	} else if !t.Updated {
 		next += "; конфигурация базы данных не обновлялась: --update-db или F7 в Конфигураторе"

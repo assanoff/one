@@ -52,47 +52,47 @@ func TestQuestions(t *testing.T) {
 		says string // on standard error
 		line string // the call without questions, "" for none
 	}{
-		// The base: where the command refuses without -b.
-		{"cluster lock", []answer{{agents, "2"}}, ExitRefused, noKey, "cluster lock -b a-test"},
-		{"cluster lock --jobs --allow-prod", []answer{{agents, "a-prod"}}, ExitRefused, noKey, "cluster lock --jobs --allow-prod -b a-prod"},
-		{"cluster session kill 12", []answer{{agents, "A-T"}}, ExitRefused, noKey, "cluster session kill 12 -b a-test"},
-		{"cluster session kill -- 12", []answer{{agents, "2"}}, ExitRefused, noKey, "cluster session kill -b a-test -- 12"},
+		// The base: where the command refuses without it.
+		{"base lock", []answer{{agents, "2"}}, ExitRefused, noKey, "base lock a-test"},
+		{"base lock --jobs --allow-prod", []answer{{agents, "a-prod"}}, ExitRefused, noKey, "base lock --jobs --allow-prod a-prod"},
+		{"session kill 12", []answer{{agents, "A-T"}}, ExitRefused, noKey, "session kill 12 a-test"},
+		{"session kill -- 12", []answer{{agents, "2"}}, ExitRefused, noKey, "session kill -- 12 a-test"},
 		{"describe Справочник.Товары", []answer{{"1 a-prod (prod, агент srv1), 2 a-test", "1"}}, ExitRefused, noKey, "describe Справочник.Товары -b a-prod"},
 		{"query -", []answer{{"база: ", "a-prod"}}, ExitRefused, noKey, "query - -b a-prod"},
-		{"cfg diff", []answer{{"база: ", "a-prod"}}, ExitRefused, noKey, "cfg diff -b a-prod"},
+		{"diff --pending", []answer{{"база: ", "a-prod"}}, ExitRefused, noKey, "diff --pending a-prod"},
 		{"cfg rollback", []answer{{"база: ", "a-prod"}}, ExitRefused, "--allow-prod", "cfg rollback -b a-prod"},
 
 		// The answers: a wrong one is asked for again.
-		{"cluster lock", []answer{
+		{"base lock", []answer{
 			{agents, ""},
 			{"нужен номер или имя\n" + agents, "3"},
 			{"3: такого нет\n" + agents, "a"},
 			{"с a начинаются: a-prod, a-test\n" + agents, "a-t"},
-		}, ExitRefused, noKey, "cluster lock -b a-test"},
-		{"cluster lock", []answer{{agents, ctrlC}}, ExitInterrupt, "", ""},
+		}, ExitRefused, noKey, "base lock a-test"},
+		{"base lock", []answer{{agents, ctrlC}}, ExitInterrupt, "", ""},
 
 		// An argument, and an argument with the base: one line for both.
 		{"base rm -n", []answer{{"имя|каталог: 1 dev (dev, " + filepath.Join(h, "dev") + "), 2 temp (scratch, ", "2"}}, ExitOK, "Удаление базы " + filepath.Join(h, "temp"), "base rm -n temp"},
 		{"base create -n", []answer{{"имя|каталог: 1 new (dev, " + filepath.Join(h, "new") + ")\nномер в списке или имя [new]: ", "x"}, {"x: такого нет", ctrlC}}, ExitInterrupt, "", ""},
 		{"init --platform none", []answer{{"проект: 1 crm", "c"}}, ExitNotFound, "none", "init --platform none crm"},
-		{"metadata", []answer{{"еще ", "Catalogs"}, {"база: ", "a-prod"}}, ExitRefused, noKey, "metadata Catalogs -b a-prod"},
-		{"metadata -b a-prod", []answer{{"вид: 1 ", "Catalogs"}}, ExitRefused, noKey, "metadata -b a-prod Catalogs"},
+		{"describe", []answer{{"еще ", "Catalogs"}, {"база: ", "a-prod"}}, ExitRefused, noKey, "describe Catalogs -b a-prod"},
+		{"describe -b a-prod", []answer{{"вид|Вид.Имя: 1 ", "Catalogs"}}, ExitRefused, noKey, "describe -b a-prod Catalogs"},
 
 		// Nothing to choose from: the call is refused as it was.
 		{"query", nil, ExitUsage, "нужно указать <запрос|->\nвызов: one query <запрос|->\n", ""},
 		{"base copy", nil, ExitUsage, "нужно указать <из> <в>", ""},
-		{"agent trust", nil, ExitUsage, "нужно указать <имя> <url>", ""},
-		{"ext rm", nil, ExitUsage, "нужен флаг --name", ""},
+		{"agent connect", nil, ExitUsage, "нужно указать <имя> <url>", ""},
+		{"ext rm", nil, ExitUsage, "нужно указать <имя>", ""},
 		{"job wait", nil, ExitUsage, "нужно указать <номер>", ""},
 		// Another is lacking, or the command refuses for another reason.
 		{"cfg merge vendor", nil, ExitUsage, "нужно указать, что взять", ""},
 		{"cfg merge vendor --take Catalog.Товары", nil, ExitNotFound, "не в проекте", ""},
-		{"deploy", nil, ExitNotFound, "не в проекте", ""},
+		{"load", nil, ExitNotFound, "не в проекте", ""},
 		{"push", nil, ExitNotFound, "не в проекте", ""},
-		{"cluster lock x", nil, ExitUsage, "лишний аргумент x", ""},
+		{"base lock x y", nil, ExitUsage, "лишний аргумент y", ""},
 		// Quiet and JSON.
-		{"cluster lock -q", []answer{{agents, "2"}}, ExitRefused, noKey, ""},
-		{"cluster lock --json", nil, ExitUsage, `"code":"USAGE"`, ""},
+		{"base lock -q", []answer{{agents, "2"}}, ExitRefused, noKey, ""},
+		{"base lock --json", nil, ExitUsage, `"code":"USAGE"`, ""},
 		{"base rm --json", nil, ExitUsage, `"code":"USAGE"`, ""},
 	} {
 		t.Run(tc.call, func(t *testing.T) {
@@ -120,14 +120,14 @@ func TestQuestions(t *testing.T) {
 			t.Errorf("base open: exit %d\n%s", code, stderr)
 		}
 		answers(t, answer{agents, "2"})
-		if code, _, stderr := run(t, "cluster", "unlock"); !strings.Contains(stderr, noKey) {
-			t.Errorf("cluster unlock: exit %d\n%s", code, stderr)
+		if code, _, stderr := run(t, "base", "unlock"); !strings.Contains(stderr, noKey) {
+			t.Errorf("base unlock: exit %d\n%s", code, stderr)
 		}
 	})
 	t.Run("prod", func(t *testing.T) { // to choose it is not to allow it
 		t.Setenv("NO_KEY", "one_k1_x")
 		answers(t, answer{agents, "1"})
-		code, _, stderr := run(t, "cluster", "lock")
+		code, _, stderr := run(t, "base", "lock")
 		if code != ExitRefused || !strings.Contains(stderr, "база a-prod рабочая (role: prod): запрет входа только с --allow-prod") {
 			t.Errorf("exit %d\n%s", code, stderr)
 		}
@@ -135,8 +135,8 @@ func TestQuestions(t *testing.T) {
 	t.Run("another folder", func(t *testing.T) { // -C is gone through once
 		t.Chdir(filepath.Dir(h))
 		answers(t, answer{agents, "2"})
-		if code, _, stderr := run(t, "-C", filepath.Base(h), "cluster", "lock"); !strings.Contains(stderr, noKey) {
-			t.Errorf("cluster lock: exit %d\n%s", code, stderr)
+		if code, _, stderr := run(t, "-C", filepath.Base(h), "base", "lock"); !strings.Contains(stderr, noKey) {
+			t.Errorf("base lock: exit %d\n%s", code, stderr)
 		}
 	})
 }
@@ -178,12 +178,11 @@ func TestNothingBeforeBase(t *testing.T) {
 	}
 	was := files()
 	lines := map[string]string{ // what the check of the arguments lets through
-		"base restore": "x.dt", "call": "Модуль.Функция 1", "cfg dump": "x.cf", "cfg load": "x.cf", "describe": "Справочник.Товары",
-		"exec": "x.bsl", "ext apply": "--name x", "ext export": "x", "ext load": "x.cfe --name x", "ext rm": "--name x", "metadata": "Catalogs",
-		"query": "-", "run": "--execute x.epf",
+		"base restore": "--from x.dt", "call": "Модуль.Функция 1", "cfg load": "x.cf", "describe": "Справочник.Товары",
+		"exec": "x.bsl", "ext load": "x.cfe --name x", "ext rm": "x", "query": "-", "run": "x.epf",
 	}
 	// These take the base of a project only, or need none.
-	free := []string{"cfg changes", "cfg export", "cfg merge", "cfg roles", "deploy", "job list", "push", "release"}
+	free := []string{"cfg export", "cfg merge", "cfg roles", "job ls", "load", "push", "release"}
 	asked := 0
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
@@ -271,8 +270,8 @@ func TestCallLine(t *testing.T) {
 func TestNoFiles(t *testing.T) {
 	emptyHome(t)
 	for line, want := range map[string]bool{
-		"base dump ": false, "platform list ": false, "deploy ": false, "agent serve ": false, "ext rm ": false,
-		"query ": true, "cfg dump ": true, "release ": true, "epf build ": true,
+		"base dump ": false, "platform ": false, "load ": false, "agent serve ": false, "ext rm ": false,
+		"query ": true, "cfg dump ": false, "release ": false, "epf build ": true,
 	} {
 		if _, files := offered(t, strings.Split(line, " ")...); files != want {
 			t.Errorf("one %s<Tab>: files %v, want %v", line, files, want)

@@ -33,7 +33,7 @@ func (p *Project) Export(ctx context.Context, o ExportOptions) error {
 		}
 		if len(dirty) > 0 {
 			return refused("есть незакоммиченные изменения, выгрузка их перезапишет:\n%s\n"+
-				"закоммитьте их, загрузите в базу (one deploy) или добавьте --overwrite", firstLines(dirty, 5))
+				"закоммитьте их, загрузите в базу (one load) или добавьте --overwrite", firstLines(dirty, 5))
 		}
 	}
 	args := []string{"/DumpConfigToFiles", winPath(p.Root), "-Format", "Hierarchical"}

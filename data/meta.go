@@ -96,6 +96,16 @@ func Kinds() []string {
 	return names
 }
 
+// FullNames are the full names an object called name may have, one of every
+// kind Metadata lists.
+func FullNames(name string) []string {
+	names := make([]string, len(kinds))
+	for i, k := range kinds {
+		names[i] = k.oneRu + "." + name
+	}
+	return names
+}
+
 // MetaItem is one metadata object in a list.
 type MetaItem struct {
 	Name     string `json:"name"`

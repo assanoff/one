@@ -63,7 +63,7 @@ func (a *app) askSetUp(c *cobra.Command, ask asker, dir string) (start bool, err
 		if err := a.addUser(c, cfg, name, scopes, []string{"*"}, nil); err != nil {
 			return false, err
 		}
-		a.sayTrust(c, cfg)
+		a.sayConnect(c, cfg)
 	}
 	return ask.yes("запустить агента сейчас?", true)
 }
@@ -79,7 +79,7 @@ func askUser(ask asker, cfg *agent.Config, question string, none bool) (string, 
 			return nil
 		}
 		if slices.ContainsFunc(users, func(u *agent.User) bool { return u.Name == name }) {
-			return fmt.Errorf("пользователь %s уже есть", name)
+			return fmt.Errorf("ключ для %s уже есть", name)
 		}
 		return agent.CheckName("пользователя", name)
 	})

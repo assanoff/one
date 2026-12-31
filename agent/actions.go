@@ -471,7 +471,7 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	}
 	if err != nil {
 		return fmt.Errorf("%w\nбаза данных работает по прежней конфигурации; изменилась ли основная, покажет "+
-			"one cfg diff %s, вернуть ее: %s", err, op.Base, back)
+			"one diff --pending %s, вернуть ее: %s", err, op.Base, back)
 	}
 	// From here on the new configuration is in the base, whatever fails.
 	loaded := func(err error) error {

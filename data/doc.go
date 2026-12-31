@@ -16,7 +16,7 @@ knows it only once it is registered, from a prompt run as administrator:
 	regsvr32 "C:\Program Files\1cv8\8.3.27.2342\bin\comcntr.dll"
 
 Only one version is registered at a time; the last regsvr32 wins.
-platform.Connector reports which one is, and "one platform com" prints the
+platform.Connector reports which one is, and "one platform" prints the
 regsvr32 lines for every platform installed. one is a 64-bit program and
 needs the 64-bit platform.
 

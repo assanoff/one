@@ -210,7 +210,7 @@ func TestPasswd(t *testing.T) {
 	try(5, agent.ModeAsk, "не подтверждено", reset, answer{"будут стерты", ""})
 	cert := filepath.Join(dir, "tls", "cert.pem")
 	was := agent.CertHosts(cert)
-	if out := try(0, agent.ModeDisk, "one agent trust", reset, answer{"будут стерты", "y"}, answer{pw, "c"}, answer{again, "c"}, answer{every, ""}); strings.Count(out, ":") != 31 {
+	if out := try(0, agent.ModeDisk, "one agent connect", reset, answer{"будут стерты", "y"}, answer{pw, "c"}, answer{again, "c"}, answer{every, ""}); strings.Count(out, ":") != 31 {
 		t.Errorf("passwd --reset printed %q", out)
 	}
 	if now := agent.CertHosts(cert); !slices.Equal(now, was) {
@@ -229,7 +229,7 @@ func TestPasswd(t *testing.T) {
 	try(0, agent.ModeOpen, "секреты стерты", reset, answer{"будут стерты", "y"}, answer{pw, ""})
 }
 
-// TestLockedAgent: what serve, install, status, doctor and notify test make
+// TestLockedAgent: what serve, install, status, doctor and notify make
 // of a master password that is not on the disk.
 func TestLockedAgent(t *testing.T) {
 	dir, try := configured(t, agent.ModeAsk, local+"listen: 127.0.0.1:0\ncluster: {user: a, password: secret:cluster}\n"+
@@ -239,13 +239,21 @@ func TestLockedAgent(t *testing.T) {
 	}
 	try(5, "мастер-пароль спросить некого", "serve")
 	try(5, "one agent passwd", "install")
-	try(5, "мастер-пароль спросить некого", "notify", "test", "ci")
+	try(5, "мастер-пароль спросить некого", "notify", "ci")
 	try(0, "мастер-пароль спрашивается при запуске", "status")
-	if out := try(0, "секреты\tне проверены, нужен мастер-пароль", "doctor"); strings.Count(out, "мастер-пароль") != 1 {
-		t.Errorf("doctor says it more than once:\n%s", out)
+	doctor := func(code int, says string) {
+		t.Helper()
+		got, out, errOut := run(t, "doctor", "--agent-dir", dir)
+		if got != code || strings.Count(out, "мастер-пароль") != strings.Count(says, "мастер-пароль") || !strings.Contains(out, says) {
+			t.Errorf("doctor: code %d, want %d and %q\n%s%s", got, code, says, out, errOut)
+		}
 	}
+	doctor(1, "внимание\tсекреты\tне проверены, нужен мастер-пароль")
 	t.Setenv(agent.PasswordEnv, "wrong")
-	try(1, "неверный мастер-пароль в переменной", "doctor")
-	answers(t, answer{"мастер-пароль:", ctrlC})
-	try(130, "", "doctor")
+	doctor(1, "неверный мастер-пароль в переменной")
+	const ask, again = "мастер-пароль:", "не подходит, еще раз:"
+	answers(t, answer{ask, "1"}, answer{again, "2"}, answer{again, "3"})
+	doctor(1, "неверный мастер-пароль; если он забыт") // and the rest is checked all the same
+	answers(t, answer{ask, ctrlC})
+	doctor(130, "")
 }

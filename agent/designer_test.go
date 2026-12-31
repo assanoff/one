@@ -588,7 +588,7 @@ func TestLocked(t *testing.T) {
 		{name: "locked", lock: cluster.Infobase{SessionsDeny: true, Code: code}, uc: true},
 		{name: "not yet", lock: cluster.Infobase{SessionsDeny: true, Code: code, From: hour(1)}, uc: true},
 		{name: "no code", lock: cluster.Infobase{SessionsDeny: true}, err: "вход в shop-test закрыт без кода разрешения"},
-		{name: "no code, now", lock: cluster.Infobase{SessionsDeny: true, From: hour(-1), To: hour(1)}, err: "one cluster unlock"},
+		{name: "no code, now", lock: cluster.Infobase{SessionsDeny: true, From: hour(-1), To: hour(1)}, err: "one base unlock"},
 		{name: "no code, later", lock: cluster.Infobase{SessionsDeny: true, From: hour(1)}},
 		{name: "no code, over", lock: cluster.Infobase{SessionsDeny: true, To: hour(-1)}},
 		{name: "a silent cluster", lock: cluster.Infobase{SessionsDeny: true}, down: true},
@@ -683,7 +683,7 @@ func TestBaseDumpBusy(t *testing.T) {
 		for _, e := range entries {
 			_ = os.Remove(ta.s.cfg.Path(FilesDir + "/" + e.Name()))
 		}
-		if tc.name == "sessions" && (!errors.Is(err, config.ErrRefused) || !strings.Contains(err.Error(), "one cluster session list -b shop-one")) {
+		if tc.name == "sessions" && (!errors.Is(err, config.ErrRefused) || !strings.Contains(err.Error(), "one session ls shop-one")) {
 			t.Errorf("a busy base = %v", err)
 		}
 	}

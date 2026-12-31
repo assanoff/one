@@ -17,10 +17,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/assanoff/one/agent"
 )
 
 // fakeAgent is an agent that does what it is told at once and finds nothing,
+// with one catalog in the bases, a processor and a report of one name, and
 // with shop-one, shop-prod and shop-test on it in the configuration of the test. The
 // func it returns gives the operations started since the last call.
 func fakeAgent(t *testing.T) func() []string {
@@ -37,6 +40,15 @@ func fakeAgent(t *testing.T) func() []string {
 	mux.HandleFunc("GET /v1/ops/op_1/log", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /v1/ops/op_1", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id": "op_1", "state": "done", "result": {}}`)
+	})
+	mux.HandleFunc("GET /v1/data/{base}/describe", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		if !slices.Contains([]string{"Справочник.Товары", "Обработка.Обмен", "Отчет.Обмен"}, name) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error": {"code": "NOT_FOUND", "message": "нет объекта"}}`)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"full_name": name})
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{}") })
 	srv := httptest.NewTLSServer(mux)
@@ -67,8 +79,8 @@ bases:
 func TestClusterProd(t *testing.T) {
 	ops := fakeAgent(t)
 	for cmd, op := range map[string]string{
-		"cluster lock": "cluster.lock", "cluster unlock": "cluster.unlock",
-		"cluster session kill --yes": "cluster.session.terminate",
+		"base lock": "cluster.lock", "base unlock": "cluster.unlock",
+		"session kill --yes": "cluster.session.terminate",
 	} {
 		for _, tc := range []struct {
 			flags string
@@ -76,11 +88,11 @@ func TestClusterProd(t *testing.T) {
 			ops   []string
 			says  string
 		}{
-			{"", ExitUsage, nil, "не названа база: нужен -b <база>\nвызов: one " + strings.TrimSuffix(cmd, " --yes") + " -b <база>"},
+			{"", ExitUsage, nil, "не названа база\nвызов: one " + strings.TrimSuffix(cmd, " --yes") + " <база>"},
 			{"--allow-prod", ExitUsage, nil, "не названа база"},
-			{"-b shop-prod", ExitRefused, nil, "база shop-prod рабочая (role: prod): "},
-			{"-b shop-prod -n", ExitOK, []string{op + " shop-prod"}, "==> план: агент loc: " + op + " shop-prod"},
-			{"-b shop-prod --allow-prod", ExitOK, []string{op + " shop-prod"}, ""},
+			{"shop-prod", ExitRefused, nil, "база shop-prod рабочая (role: prod): "},
+			{"shop-prod -n", ExitOK, []string{op + " shop-prod"}, "==> план: агент loc: " + op + " shop-prod"},
+			{"--allow-prod shop-prod", ExitOK, []string{op + " shop-prod"}, ""},
 			{"-b shop-prod --allow-prod -n", ExitOK, []string{op + " shop-prod"}, ""},
 			{"-b shop-test", ExitOK, []string{op + " shop-test"}, ""},
 		} {
@@ -90,8 +102,56 @@ func TestClusterProd(t *testing.T) {
 			}
 		}
 	}
-	if code, _, stderr := run(t, "cluster", "session", "list"); code != ExitOK {
+	if code, _, stderr := run(t, "session", "ls"); code != ExitOK {
 		t.Errorf("the sessions of the project's prod base: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestSessionsAndBase: a session is known by its look, wherever it stands.
+func TestSessionsAndBase(t *testing.T) {
+	const id = "0b5f0f30-5c1f-4d42-9d1e-2f6a3f3d1c11"
+	ids, rest := sessionsAndBase(strings.Fields("12 shop-test " + id + " 1c 15"))
+	if !slices.Equal(ids, []string{"12", id, "15"}) || !slices.Equal(rest, []string{"shop-test", "1c"}) {
+		t.Errorf("sessions %q, the rest %q", ids, rest)
+	}
+	fakeAgent(t)
+	if code, _, stderr := run(t, "session", "kill", "12", "shop-test", "shop-prod"); code != ExitUsage || !strings.Contains(stderr, "лишний аргумент shop-prod") {
+		t.Errorf("two bases: exit %d\n%s", code, stderr)
+	}
+}
+
+// TestBaseWord: what works on a base takes it as a word or by -b, not both.
+func TestBaseWord(t *testing.T) {
+	manyBases(t)
+	var words []string
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+		if _, ok := c.Annotations[byWord]; !ok || c.Flags().Lookup("base") == nil {
+			return
+		}
+		path := strings.TrimPrefix(c.CommandPath(), "one ")
+		words = append(words, path)
+		more := []string{"--platform", "none"}
+		if path == "base restore" {
+			more = append(more, "--from", "x.dt")
+		}
+		call := append(strings.Fields(path), more...)
+		if code, _, stderr := run(t, slices.Concat(call, []string{"data", "-b", "data"})...); code != ExitUsage ||
+			!strings.Contains(stderr, "база названа дважды: data и -b data\n") {
+			t.Errorf("one %s, twice: exit %d\n%s", path, code, stderr)
+		}
+		code, out, stderr := run(t, slices.Concat(call, []string{"data"})...)
+		if again, same, said := run(t, slices.Concat(call, []string{"-b", "data"})...); again != code || same != out || said != stderr {
+			t.Errorf("one %s data: exit %d\n%s%s\nwith -b: exit %d\n%s%s", path, code, out, stderr, again, same, said)
+		}
+	}
+	walk(NewRootCmd())
+	want := "push base dump base restore base check base open base lock base unlock session ls session kill"
+	if got := strings.Join(words, " "); got != want {
+		t.Errorf("by a word: %s\nwant %s", got, want)
 	}
 }
 
@@ -152,7 +212,7 @@ bases:
 			t.Setenv("LOC_KEY", "one_x")
 
 			var errOut bytes.Buffer
-			root, args := NewRootCmd(), []string{"cfg", "dump", filepath.Join(h, "x.cf"), "-b", "shop-prod"}
+			root, args := NewRootCmd(), []string{"cfg", "dump", "-o", filepath.Join(h, "x.cf"), "-b", "shop-prod"}
 			root.SetOut(io.Discard)
 			root.SetErr(&errOut)
 			root.SetArgs(args)

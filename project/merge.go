@@ -186,7 +186,7 @@ func (p *Project) verifyBuild(ctx context.Context) error {
 	hint := "если правка верна, сделайте ее в Конфигураторе %s и выгрузите: one cfg export"
 	if slices.ContainsFunc(paths, func(f string) bool { return strings.HasPrefix(f, "Roles/") }) {
 		hint = "права роли, прочитанной из XML, платформа дополняет сама, без Конфигуратора их не загрузить: " +
-			"верните файл роли из git, загрузите остальное (one deploy), измените роль в Конфигураторе %s " +
+			"верните файл роли из git, загрузите остальное (one load), измените роль в Конфигураторе %s " +
 			"и выгрузите: one cfg export"
 	}
 	return refused("сборка не равна рабочему дереву (файлов: %d):\n%s\n"+hint+"\nчто собралось: %s",
