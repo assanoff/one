@@ -219,8 +219,8 @@ func TestDiffAgent(t *testing.T) {
 	}
 
 	code, out, errOut := run(t, "diff")
-	if code != ExitOK || !strings.Contains(out, "на проде, нет в git (файлов: 1):\n      Catalogs/Товары (1)") ||
-		!strings.Contains(out, "непринятых правок (F7) в shop-prod нет") {
+	if code != ExitOK || !strings.Contains(out, "изменено на проде мимо git (файлов: 1):\n      Catalogs/Товары (1)") ||
+		strings.Contains(out+errOut, "отличий нет") || !strings.Contains(errOut, "непринятых правок в shop-prod нет") {
 		t.Errorf("diff = %d\n%s%s", code, out, errOut)
 	}
 	if left := s.left(t); len(left) > 0 {
@@ -295,7 +295,7 @@ func TestPull(t *testing.T) {
 		}
 		return strings.Join(lines, ", ")
 	}
-	const report = "на проде, нет в git (файлов: 1):\n      Catalogs/Товары (1)"
+	const report = "изменено на проде мимо git (файлов: 1):\n      Catalogs/Товары (1)"
 
 	s.set(t, "shop-prod", all("edit", "1", "1"))
 	for _, args := range [][]string{{"diff"}, {"pull", "-n"}, {"diff", "-n"}} {
@@ -337,7 +337,7 @@ func TestPull(t *testing.T) {
 	s.commit(t, all("наше", "наше", "1"))
 	s.set(t, "shop-prod", all("их", "1", "их"))
 	code, out, errOut = run(t, "pull")
-	if code != ExitRefused || !strings.Contains(out, "конфликт: правили и у нас, и на проде (файлов: 1):\n      Catalogs/Товары (1)") ||
+	if code != ExitRefused || !strings.Contains(out, "      Catalogs/Товары (1), правили и у нас\n") ||
 		!strings.Contains(errOut, "есть конфликты (1)") || changed() != "shop-one" {
 		t.Errorf("pull with a conflict = %d, changed %q\n%s%s", code, changed(), out, errOut)
 	}
@@ -392,6 +392,41 @@ func TestPushGate(t *testing.T) {
 	}
 }
 
+// TestDiffTellsPush: one diff says whether prod takes a delivery now, and one push
+// does as it says.
+func TestDiffTellsPush(t *testing.T) {
+	s := newStand(t)
+	s.commit(t, conf(catalog("1")))
+	s.commit(t, conf(catalog("2")))
+	waits, _ := json.Marshal(conf(catalog("ждет")))
+	for _, tc := range []struct {
+		name, prod string
+		waits      bool // for F7
+		says       string
+		code       int
+	}{
+		{"an edit", "чужое", false, "one push сейчас откажет: он затер бы изменения прода. Сохранить их: ", ExitRefused},
+		{"an edit that waits for F7", "1", true, "one push сейчас откажет: на проде есть правки, которые ждут F7. Показать их: one diff --pending shop-prod\n", ExitRefused},
+		{"ours is not there", "1", false, "one push сейчас доставит это: затирать на проде нечего\n", ExitOK},
+		{"the same", "2", false, "отличий нет\n", ExitOK},
+	} {
+		s.set(t, "shop-prod", conf(catalog(tc.prod)))
+		if tc.waits {
+			if err := putFiles(filepath.Join(s.home, "srv", "shop-prod"), map[string]string{mainOf: string(waits)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out, errOut := run(t, "diff")
+		if code != ExitOK || !strings.Contains(out, tc.says) || strings.Contains(out+errOut, "отличий нет") != (tc.name == "the same") ||
+			strings.Contains(out, "one push") == (tc.name == "the same") {
+			t.Errorf("%s: diff = %d\n%s%s", tc.name, code, out, errOut)
+		}
+		if code, _, errOut := run(t, "push", "--allow-prod"); code != tc.code {
+			t.Errorf("%s: push = %d, want %d\n%s", tc.name, code, tc.code, errOut)
+		}
+	}
+}
+
 // TestBothEdited: a file edited here and on prod is a conflict though HEAD is
 // as close to prod by its files as the commit prod was released from: neither
 // a pull nor a push goes over either edit. Put together by hand it stops no
@@ -411,7 +446,7 @@ func TestBothEdited(t *testing.T) {
 	s.set(t, "shop-prod", files("1", "<a/>", "<their/>", "<edit/>"))
 
 	code, out, errOut := run(t, "pull")
-	if code != ExitRefused || !strings.Contains(out, "конфликт: правили и у нас, и на проде (файлов: 1)") ||
+	if code != ExitRefused || !strings.Contains(out, "      Catalogs/Товары (1), правили и у нас\n") ||
 		!strings.Contains(errOut, goods) || !strings.Contains(errOut, "prod.diff") {
 		t.Errorf("a pull over ours = %d\n%s%s", code, out, errOut)
 	}
@@ -432,7 +467,7 @@ func TestBothEdited(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errOut = run(t, "pull")
-	if code != ExitOK || !strings.Contains(out, "правки уже в git: на проде другая версия, но все ее строки в git есть (файлов: 1):\n      Catalogs/Товары (1)") {
+	if code != ExitOK || !strings.Contains(out, "      Catalogs/Товары (1), все строки уже есть в git\n") {
 		t.Errorf("a pull past them = %d\n%s%s", code, out, errOut)
 	}
 	got, err := cfFiles(filepath.Join(s.home, "shop-one", mainOf))
@@ -592,7 +627,7 @@ func TestPushMergeNew(t *testing.T) {
 	}
 
 	s.set(t, "shop-prod", shop(catalog("правка")+spelled))
-	if code, out, _ := run(t, "diff"); code != ExitOK || !strings.Contains(out, "на проде, нет в git (файлов: 1):\n      Catalogs/Бренды (1)") {
+	if code, out, _ := run(t, "diff"); code != ExitOK || !strings.Contains(out, "изменено на проде мимо git (файлов: 1):\n      Catalogs/Бренды (1)") {
 		t.Errorf("diff of an edited object = %d\n%s", code, out)
 	}
 	if code, out, errOut := run(t, "push", "--allow-prod", "--merge", "Справочник.Бренды"); code != ExitRefused {
@@ -649,7 +684,7 @@ func TestPushMergeRest(t *testing.T) {
 	}
 
 	code, out, errOut := run(t, "diff")
-	if code != ExitOK || !strings.Contains(out, "удалено на проде, а в git есть (файлов: 1):\n      Catalogs/Бренды (1)") {
+	if code != ExitOK || !strings.Contains(out, "\n      Catalogs/Бренды (1): удален на базе\n") {
 		t.Errorf("diff = %d\n%s%s", code, out, errOut)
 	}
 	if code, out, _ = run(t, "status"); code != ExitOK || !strings.Contains(out, "на проде 1, удалено на проде 1 (one diff)") {

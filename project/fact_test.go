@@ -328,7 +328,7 @@ func TestPlaces(t *testing.T) {
 	two := moduleError("ОбщийМодуль.Отчеты.Модуль", 2, "Процедура не определена (Х)", "<<?>>Х();")
 	*log = one + two + strings.ReplaceAll(one+two, "Сервер", "Внешнее соединение")
 	err := p.CheckModules(t.Context(), CheckOptions{})
-	if err == nil || err.Error() != "проверка модулей x-one: ошибок 2, они выше\nесли так и задумано: one cfg check --baseline" {
+	if err == nil || err.Error() != "проверка модулей x-one: ошибок 2, они выше" {
 		t.Errorf("the error: %v", err)
 	}
 	want := `==> Ошибки:
@@ -341,8 +341,8 @@ func TestPlaces(t *testing.T) {
 		t.Errorf("printed\n%s\nwant\n%s", out, want)
 	}
 	err = p.CheckModules(t.Context(), CheckOptions{Extended: true, Modes: []string{"Server", "ThinClient"}})
-	if err == nil || !strings.HasSuffix(err.Error(), "one cfg check --baseline --extended --modes Server,ThinClient") {
-		t.Errorf("the error of other modes: %v", err)
+	if err == nil {
+		t.Error("other modes have no known errors yet")
 	}
 	out.Reset()
 	if err := p.CheckModules(t.Context(), CheckOptions{Baseline: true}); err != nil {

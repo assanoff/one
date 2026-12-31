@@ -46,7 +46,7 @@ C:\Users\<вы>\
         Configuration.xml, Catalogs\, Documents\, ...
         .env                       доступ к базе проекта, не в git
         .one\                      служебные файлы one, не в git
-    artifacts\                     artifacts: выпуски shop-<дата>-<коммит>.cf
+    artifacts\                     artifacts: выпуски shop-<дата>-<коммит>.cf и выгрузки без -o из каталога проекта
 
 C:\1C\prod\shop.cf                 prod-dir: .cf рабочей базы для init, diff и pull, если
                                    она без агента; кладете вы или задание на сервере

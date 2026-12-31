@@ -90,12 +90,17 @@ func outputFlag(c *cobra.Command, p *string, usage string) {
 		if !isDT(place) && (err == nil || !isPath(place) && filepath.Ext(place) == "") {
 			return err
 		}
-		line := slices.Clone(os.Args[1:])
-		if i := slices.Index(line, place); i >= 0 {
-			line = slices.Insert(line, i, "-o")
-		}
-		return betterCall("куда писать, говорит -o: %s", callLine(line))
+		return betterCall("куда писать, говорит -o: %s", asFlag(place, "-o"))
 	}
+}
+
+// asFlag is the call of the person with a word of it as the value of flag.
+func asFlag(word, flag string) string {
+	line := slices.Clone(os.Args[1:])
+	if i := slices.Index(line, word); i >= 0 {
+		line = slices.Insert(line, i, flag)
+	}
+	return callLine(line)
 }
 
 func isDT(word string) bool { return strings.EqualFold(filepath.Ext(word), ".dt") }

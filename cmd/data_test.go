@@ -154,7 +154,7 @@ func TestRefusedBeforeStdin(t *testing.T) {
 // alone on standard error, and not for a base named.
 func TestStandsIn(t *testing.T) {
 	ops := fakeAgent(t)
-	const line = "база shop-one (копии с данными shop нет)\n"
+	const line = " база shop-one\n"
 	code := filepath.Join(t.TempDir(), "code.bsl")
 	if err := os.WriteFile(code, []byte("Результат = 1;"), 0o644); err != nil {
 		t.Fatal(err)

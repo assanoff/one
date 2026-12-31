@@ -74,7 +74,7 @@ func newExecCmd(a *app) *cobra.Command {
 			if perr := a.printExec(c, out); err == nil {
 				err = perr
 			}
-			return a.ran(c, b, err)
+			return a.ran(c, b, rollback, err)
 		},
 	}
 	a.baseFlag(c, &base, notProd, notData)
@@ -128,7 +128,7 @@ func newCallCmd(a *app) *cobra.Command {
 			if perr := a.printExec(c, out); err == nil {
 				err = perr
 			}
-			return a.ran(c, b, err)
+			return a.ran(c, b, false, err)
 		},
 	}
 	a.baseFlag(c, &base, notProd, notData)
@@ -196,14 +196,22 @@ func (a *app) agentExec(c *cobra.Command, b *config.Base, cl *agent.Client, req 
 	if a.preview {
 		return err
 	}
-	return a.ran(c, b, a.opResult(c, done, err))
+	return a.ran(c, b, req.Args["rollback"] == true, a.opResult(c, done, err))
 }
 
-// ran is how code ended in b: said when all went well, for the code may have
-// said nothing itself.
-func (a *app) ran(c *cobra.Command, b *config.Base, err error) error {
-	if err == nil {
+// ran is how code ended in b, and what is left of its work there: the code says
+// nothing of that itself.
+func (a *app) ran(c *cobra.Command, b *config.Base, rolledBack bool, err error) error {
+	switch {
+	case err != nil:
+	case rolledBack:
 		say(a, c, "Код выполнен в %s", b.Name)
+	default:
+		try := ""
+		if c.Flags().Lookup("rollback") != nil {
+			try = "; попробовать без записи: " + a.callWith("--rollback")
+		}
+		say(a, c, "Код выполнен, изменения данных остались в базе %s%s", b.Name, try)
 	}
 	return a.behind(b, err)
 }

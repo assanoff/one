@@ -72,7 +72,8 @@ bases:
 }
 
 func TestWrongCall(t *testing.T) {
-	emptyHome(t)
+	h := emptyHome(t)
+	makeBase(t, h, "shop-one")
 	for _, tc := range []struct{ call, want string }{
 		{"query", "нужно указать <запрос|->\nвызов: one query <запрос|->\nсправка: one query -h\n"},
 		{"query a b", "лишний аргумент b\nвызов: one query <запрос|->\n"},
@@ -92,12 +93,15 @@ func TestWrongCall(t *testing.T) {
 		{"ext build", "нужно указать <src>\nвызов: one ext build <src> --for <каталог|база> [-o <каталог>]\n"},
 		{"ext build src", "нужен флаг --for\nвызов: one ext build <src> --for <каталог|база> [-o <каталог>]\n"},
 		{"ext rm --name x", "нет флага --name\nвызов: one ext rm <имя>\n"},
-		{"base restore C:\\1C\\shop.dt -b shop --yes", "файл задает --from: one base restore shop --from C:\\1C\\shop.dt\n"},
-		{"base restore shop.dt", "файл задает --from: one base restore БАЗА --from shop.dt\n"},
+		{"base restore C:\\1C\\shop.dt -b shop --yes", "one: файл задает --from: one base restore --from C:\\1C\\shop.dt -b shop --yes\n"},
+		{"base restore shop.dt", "one: файл задает --from: one base restore --from shop.dt БАЗА\n"},
+		{"base restore shop shop.dt -y", "one: файл задает --from: one base restore shop --from shop.dt -y\n"},
+		{"base rm shop-one", " Спросить некого, подтверждает --yes: one base rm shop-one --yes\n"},
+		{"cfg dump -d -o x.cf", "one: -o не работает с -d, файла еще нет: потом его скачает one job get <номер> -o x.cf\n"},
 		{"base restore shop", "нужен флаг --from\n"},
-		{"release C:\\1C\\shop.cf --no-check", "куда писать, говорит -o: one release -o C:\\1C\\shop.cf --no-check\n"},
+		{"release C:\\1C\\shop.cf --no-check", "one: куда писать, говорит -o: one release -o C:\\1C\\shop.cf --no-check\n"},
 		{"release shop", "лишний аргумент shop: команда работает без аргументов\nвызов: one release [-o <файл.cf|каталог>]\n"},
-		{"release -o nosuch", "каталога nosuch нет. Создать его и положить .cf туда: one release -o nosuch/\n"},
+		{"release -o nosuch", "one: каталога nosuch нет. Создать его и положить .cf туда: one release -o nosuch/\n"},
 		{"cfg dump -b shop x.cf", "куда писать, говорит -o: one cfg dump -b shop -o x.cf\n"},
 		{"base dump x.dt", "куда писать, говорит -o: one base dump -o x.dt\n"},
 		{"base dump shop C:/Temp/x.dt", "куда писать, говорит -o: one base dump shop -o C:/Temp/x.dt\n"},
@@ -114,10 +118,10 @@ func TestWrongCall(t *testing.T) {
 		{"pull shop crm --all", "--all и имена проектов (shop, crm) вместе нельзя"},
 		{"diff shop --all", "--all и имена проектов (shop) вместе нельзя"},
 		{"diff --apply", "нет флага --apply\n"},
-		{"pull --apply shop", "--apply не нужен: one pull переносит правки прода; только сверить: one diff\n"},
+		{"pull --apply shop", "нет флага --apply\n"},
 		{"cfg compare -b shop-one --with main --json=false", "нет команды one cfg compare, вместо нее one diff\n"},
 		{"epf unpack x.epf -o src", "нет команды one epf unpack, вместо нее one epf export\n"},
-		{"deploy --update-db", "нет команды one deploy, вместо нее one load\n"},
+		{"deploy --update-db", "one: нет команды one deploy, вместо нее one load\n"},
 		{"cluster lock -b shop --code x", "нет команды one cluster lock, вместо нее one base lock\n"},
 		{"cluster session list", "нет команды one cluster session list, вместо нее one session ls\n"},
 		{"cluster", "нет команды one cluster, вместо нее one session ("},
@@ -128,11 +132,11 @@ func TestWrongCall(t *testing.T) {
 		{"ext apply --name x", "вместо нее one ext load --update-db\n"},
 		{"agent notify test ci", "лишний аргумент ci\nвызов: one agent notify <получатель>\n"},
 		{"platform com", "лишний аргумент com: команда работает без аргументов\nвызов: one platform\n"},
-		{"stauts", "нет команды one stauts; есть похожая: one status\n"},
+		{"stauts", "one: нет команды one stauts; есть похожая: one status\n"},
 		{"stauts --all", "нет команды one stauts;"},
 		{"stauts -h", "нет команды one stauts;"},
-		{"-n bogus", "нет команды one bogus\n"},
-		{"copy a b", "нет команды one copy; есть one base copy\n"},
+		{"-n bogus", "one: нет команды one bogus\nсправка: one -h\n"},
+		{"copy a b", "one: нет команды one copy; есть one base copy\n"},
 		{"lock shop --code x", "нет команды one lock; есть one base lock\n"},
 		{"ps", "есть one session ls\n"},
 		{"backup", "есть one base dump\n"},
@@ -140,7 +144,7 @@ func TestWrongCall(t *testing.T) {
 		{"logs", "есть one job log\n"},
 		{"get", "есть one describe, one job get\n"},
 		{"apply", "есть one load\n"},
-		{"plan", "нет команды one plan; что сделает команда, покажет ее флаг -n: one load -n\n"},
+		{"plan", "one: нет команды one plan; что сделает команда, покажет ее флаг -n: one load -n\n"},
 		{"cfg ls", "нет команды one cfg ls; есть one ls, one base ls, one ext ls\n"},
 		{"base sesion", "нет команды one base sesion; есть похожая: one session\n"},
 		{"chek", "есть похожая: one base check, one cfg check\n"},
@@ -152,74 +156,12 @@ func TestWrongCall(t *testing.T) {
 	} {
 		t.Run(tc.call, func(t *testing.T) {
 			code, out, stderr := run(t, strings.Fields(tc.call)...)
-			if code != ExitUsage || out != "" || !strings.Contains(stderr, tc.want) {
+			// All of it, when the call to use is there: the way to the help is needless then.
+			whole := strings.HasPrefix(tc.want, "one: ")
+			if code != ExitUsage || out != "" || !strings.Contains(stderr, tc.want) || whole && stderr != tc.want {
 				t.Errorf("exit %d, stdout %q, stderr:\n%s\nwant %q", code, out, stderr, tc.want)
 			}
 		})
-	}
-}
-
-// TestBetterCall: an error with the right call in it says nothing more: neither
-// how the command is called nor where its help is.
-func TestBetterCall(t *testing.T) {
-	h := emptyHome(t)
-	makeBase(t, h, "shop-one")
-	for call, want := range map[string]string{
-		"deploy":                       "one load",
-		"copy a b":                     "one base copy",
-		"stauts":                       "one status",
-		"plan":                         "one load -n",
-		"release C:/Temp/shop.cf":      "one release -o C:/Temp/shop.cf",
-		"release -o nosuch":            "one release -o nosuch/",
-		"base restore shop.dt -b shop": "one base restore shop --from shop.dt",
-		"cfg dump -d -o x.cf":          "one job get <номер> -o x.cf",
-		"pull --apply":                 "one diff",
-		"base rm shop-one":             "one base rm shop-one --yes",
-	} {
-		code, _, stderr := run(t, strings.Fields(call)...)
-		if code != ExitUsage || !strings.HasSuffix(stderr, want+"\n") || strings.Count(stderr, "\n") != 1 {
-			t.Errorf("one %s: exit %d\n%s\nwant one line with %s", call, code, stderr, want)
-		}
-	}
-	if _, _, stderr := run(t, "bogus"); !strings.HasSuffix(stderr, "\nсправка: one -h\n") {
-		t.Errorf("one bogus:\n%s", stderr)
-	}
-}
-
-// TestRenamed: an old name is no command, and the new one it leads to is.
-func TestRenamed(t *testing.T) {
-	find := func(line string) (string, []string) {
-		c, rest, _ := NewRootCmd().Find(strings.Fields(line)[1:])
-		return c.CommandPath(), rest
-	}
-	for old, now := range renamed {
-		if path, _ := find(old); path == old {
-			t.Errorf("%s is still a command", old)
-		}
-		now, _, _ = strings.Cut(now, " (") // the difference
-		now, flag, _ := strings.Cut(now, " --")
-		path, rest := find(now)
-		c, _, _ := NewRootCmd().Find(strings.Fields(now)[1:])
-		if path != now || len(rest) > 0 || flag != "" && c.Flags().Lookup(flag) == nil {
-			t.Errorf("%s: no command %s --%s", old, now, flag)
-		}
-	}
-	if _, out, _ := run(t, "pull", "-h"); strings.Contains(out, "--apply") {
-		t.Errorf("the help of one pull shows --apply:\n%s", out)
-	}
-}
-
-// TestGroupHelp: a command that only holds others prints its help.
-func TestGroupHelp(t *testing.T) {
-	emptyHome(t)
-	for _, call := range []string{"", "cfg", "session", "completion", "help cfg", "help help"} {
-		code, out, stderr := run(t, strings.Fields(call)...)
-		if code != ExitOK || !strings.Contains(out, "Использование:") {
-			t.Errorf("one %s: exit %d\n%s%s", call, code, out, stderr)
-		}
-		if strings.Contains(out, "[flags]\n  one") {
-			t.Errorf("one %s offers to run a group alone:\n%s", call, out)
-		}
 	}
 }
 

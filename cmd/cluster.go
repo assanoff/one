@@ -91,7 +91,8 @@ func allowProdFlag(c *cobra.Command, p *bool) {
 func (a *app) startOp(c *cobra.Command, b *config.Base, cl *agent.Client, req agent.OpRequest,
 	again ...func() error,
 ) (*agent.Op, error) {
-	req.Base, req.Preview, req.Verbose = b.Name, a.preview, a.verbose
+	// The agent has no --debug: its log of a plan has the command lines with Verbose.
+	req.Base, req.Preview, req.Verbose = b.Name, a.preview, a.verbose || a.preview && a.debug
 	ctx, cancel := context.WithTimeout(c.Context(), a.cfg.Timeout)
 	defer cancel()
 	for {
@@ -110,7 +111,9 @@ func (a *app) startOp(c *cobra.Command, b *config.Base, cl *agent.Client, req ag
 		if err != nil {
 			return nil, err
 		}
-		say(a, c, "агент %s: %s %s, операция %s", b.Agent.Name, req.Op, b.Name, op.ID)
+		if !a.preview { // a plan is not one to look for in one job ls
+			say(a, c, "агент %s: %s %s, операция %s", b.Agent.Name, req.Op, b.Name, op.ID)
+		}
 		return op, nil
 	}
 }

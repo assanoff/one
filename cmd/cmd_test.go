@@ -227,7 +227,7 @@ func TestNoSettings(t *testing.T) {
 		{"config view", ExitOK, "home: " + one + " # по умолчанию\n", "нет файла"},
 		{"query -b shop x", ExitNotFound, "", filepath.Join(one, "shop")},
 		{"status shop", ExitNotFound, "", "нет проекта shop в " + filepath.Join(one, "conf")},
-		{"base create shop-one -n", ExitOK, "", filepath.Join(one, "shop-one")},
+		{"base create shop-one -n", ExitOK, "", "Создание пустой базы shop-one\n==> план: результат: ~\\one\\shop-one\n==> план: ничего не изменено\n"},
 		{"init shop -n --prod-dir " + user, ExitNotFound, "", "shop.cf"},
 		{"load", ExitNotFound, "", filepath.Join(one, "conf", "<проект>")},
 	} {

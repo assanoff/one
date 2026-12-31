@@ -24,6 +24,7 @@ import (
 	"github.com/assanoff/one/git"
 	"github.com/assanoff/one/platform"
 	"github.com/assanoff/one/prod"
+	"github.com/assanoff/one/project"
 )
 
 // job ties a prod .cf to its project and the project's base.
@@ -281,15 +282,6 @@ func newPullCmd(a *app) *cobra.Command {
 	}
 	c.Flags().BoolVar(&all, "all", false, "все проекты")
 	prodDirFlag(c)
-	// one pull carried the edits only with --apply.
-	c.Flags().Bool("apply", false, "не нужен: one pull переносит правки прода")
-	_ = c.Flags().MarkHidden("apply")
-	alsoCheck(c, func() error {
-		if !c.Flags().Changed("apply") {
-			return nil
-		}
-		return betterCall("--apply не нужен: one pull переносит правки прода; только сверить: one diff")
-	})
 	return c
 }
 
@@ -304,7 +296,7 @@ func (a *app) withProd(c *cobra.Command, names []string, all, carry bool) error 
 	reports := []*prod.Report{}
 	var errs []error
 	for _, cp := range ps {
-		r, err := a.prodOf(c, cp, carry)
+		r, now, err := a.prodOf(c, cp, carry)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", cp.Name, err))
 		}
@@ -312,7 +304,9 @@ func (a *app) withProd(c *cobra.Command, names []string, all, carry bool) error 
 			reports = append(reports, r)
 			if !a.json {
 				printReport(c.OutOrStdout(), r, prod.Prod)
-				printUnaccepted(c.OutOrStdout(), r.Unaccepted, cp.Prod)
+				if now != "" {
+					_, _ = fmt.Fprintf(c.OutOrStdout(), "    %s\n", now)
+				}
 			}
 			if carry && err == nil {
 				a.sayCarried(c, cp, r)
@@ -339,18 +333,18 @@ func (a *app) sayCarried(c *cobra.Command, cp *config.Project, r *prod.Report) {
 }
 
 // prodOf compares one project with prod and, with carry, brings the edits of
-// prod into it.
-func (a *app) prodOf(c *cobra.Command, cp *config.Project, carry bool) (*prod.Report, error) {
+// prod into it; now is whether a push would go, for a prod that has an agent.
+func (a *app) prodOf(c *cobra.Command, cp *config.Project, carry bool) (r *prod.Report, now string, err error) {
 	head, err := headOf(c.Context(), cp.Dir)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if head == "" {
-		return nil, config.Refused("в %s нет коммитов; развернуть: one init %s", cp.Dir, cp.Name)
+		return nil, "", config.Refused("в %s нет коммитов; развернуть: one init %s", cp.Dir, cp.Name)
 	}
 	src, err := a.source(c, cp)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var unaccepted *platform.Comparison
 	if src.Dump != nil {
@@ -365,24 +359,28 @@ func (a *app) prodOf(c *cobra.Command, cp *config.Project, carry bool) (*prod.Re
 	}
 	j, err := a.job(c, cp, src)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if carry { // before the files are changed
 		if err := cmp.Or(j.P.Base.NotOwn, j.P.Base.Writable(false)); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
 	j.AnyOrder = true
 	unlock, err := j.P.Lock()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer unlock()
-	r, err := prod.Pull(c.Context(), j, carry)
-	if r != nil {
-		r.Unaccepted = unaccepted
+	r, err = prod.Pull(c.Context(), j, carry)
+	if r == nil {
+		return nil, "", err
 	}
-	return r, err
+	r.Unaccepted = unaccepted
+	if err == nil && !carry && src.Dump != nil {
+		now, err = a.pushNow(c.Context(), cp, j, r)
+	}
+	return r, now, err
 }
 
 // unaccepted is what of the project's prod base waits for F7. The report
@@ -403,83 +401,83 @@ func (a *app) unaccepted(c *cobra.Command, cp *config.Project) (*platform.Compar
 	return res, nil
 }
 
-// printUnaccepted says what of the main configuration of the base waits for
-// F7; nothing when nobody knows.
-func printUnaccepted(w io.Writer, c *platform.Comparison, base string) {
+// pushNow is whether prod takes a delivery of one push as it is now, "" when
+// there is nothing to deliver: what beforePush and the agent will say of it.
+func (a *app) pushNow(ctx context.Context, cp *config.Project, j *prod.Job, r *prod.Report) (string, error) {
+	lost, err := j.Unknown(ctx, slices.Concat(r.Prod, r.Conflicts, r.Merged))
+	waits := r.Unaccepted != nil && !r.Unaccepted.Same && !project.OnlyMoved(r.Unaccepted)
 	switch {
-	case c == nil:
-		return
-	case c.Same:
-		_, _ = fmt.Fprintf(w, "    непринятых правок (F7) в %s нет\n", base)
-		return
+	case err != nil:
+		return "", err
+	case len(lost) > 0:
+		return "one push сейчас откажет: он затер бы изменения прода. Сохранить их: " + toGit(r, "", true), nil
+	case waits:
+		return "one push сейчас откажет: на проде есть правки, которые ждут F7. Показать их: one diff --pending " + cp.Prod, nil
+	case r.Same():
+		return "", nil
 	}
-	_, _ = fmt.Fprintf(w, "    в основной конфигурации %s правки, не принятые F7, в сверку они не входят "+
-		"(подробно: one diff --pending %s):\n", base, base)
-	objects := c.Objects()
-	if len(objects) == 0 {
-		objects = []string{"сама конфигурация: свойства, модули приложения или порядок объектов"}
-	}
-	for _, o := range objects {
-		_, _ = fmt.Fprintf(w, "      %s\n", o)
-	}
+	return "one push сейчас доставит это: затирать на проде нечего", nil
 }
 
 // printReport prints a report of a comparison with git; s names what the
-// .cf is of: prod, a base after a push, a release.
+// .cf is of: prod, a base after a push, a release. What waits for F7 is not in
+// the comparison and is told apart.
 func printReport(w io.Writer, r *prod.Report, s prod.Subject) {
-	if r.BaseIsHead {
-		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к HEAD: %s\n", r.Project, s.Name, r.CF, r.CFDate, r.Base)
-	} else {
-		_, _ = fmt.Fprintf(w, "%s: %s (%s, %s) ближе всего к %s, коммитов после него еще нет %s\n",
-			r.Project, s.Name, r.CF, r.CFDate, r.Base, s.In)
+	line := func(format string, args ...any) {
+		_, _ = fmt.Fprintf(w, "    "+format+"\n", args...)
+	}
+	section := func(title string, files []string, lines []string) {
+		if len(files) > 0 {
+			line("%s (файлов: %d):\n    %s", title, len(files), strings.Join(lines, "\n    "))
+		}
+	}
+	newer := ""
+	if !r.BaseIsHead {
+		newer = ", более новых коммитов там нет"
+	}
+	_, _ = fmt.Fprintf(w, "%s: %s (%s, %s), в git это %s%s\n", r.Project, s.Name, r.CF, r.CFDate, r.Base, newer)
+	waits := r.Unaccepted != nil && !r.Unaccepted.Same
+	switch {
+	case r.Same() && waits:
+		line("все, по чему работает база данных, есть в git")
+	case r.Same() && len(r.Noise) > 0:
+		line("отличий нет (кроме записи XML, файлов: %d)", len(r.Noise))
+	case r.Same():
+		line("отличий нет")
+	}
+	edited := slices.Concat(r.Prod, r.Conflicts, r.Merged)
+	section("изменено "+s.In+" мимо git", edited, lostLines(r, edited))
+	missing := slices.Concat(r.Ours, r.OldPaths())
+	section("еще нет "+s.In, missing, objectLines(missing, func(_ string, files []string) string {
+		note := ""
+		for _, o := range r.Old {
+			if slices.Contains(files, o.Path) && !strings.Contains(note, o.Commit) {
+				note += ", там версия " + o.Commit
+			}
+		}
+		if both(files, r.Unsure) > 0 {
+			note += ", не доставлено или удалено там: one не знает"
+		}
+		if both(files, r.Narrowed) > 0 {
+			note += ", роль без части прав (--drop-rights): доставьте ее снова"
+		}
+		return note
+	}))
+	if waits {
+		objects := r.Unaccepted.Objects()
+		if len(objects) == 0 {
+			objects = []string{"сама конфигурация: свойства, модули приложения или порядок объектов"}
+		}
+		line("ждут F7 "+s.In+", в сверку с git не входят:\n      %s", strings.Join(objects, "\n      "))
 	}
 	if r.Reordered {
-		_, _ = fmt.Fprintf(w, "    порядок объектов %s не как в git, это не правка\n", s.In)
+		line("порядок объектов %s не как в git, это не правка", s.In)
 	}
-	if r.Same() {
-		if len(r.Noise) > 0 {
-			_, _ = fmt.Fprintf(w, "    отличий нет (кроме записи XML, файлов: %d)\n", len(r.Noise))
-		} else {
-			_, _ = fmt.Fprintln(w, "    отличий нет")
-		}
-		return
+	if !r.Same() && len(r.Noise) > 0 {
+		line("в XML записано иначе, это не отличие (файлов: %d)", len(r.Noise))
 	}
-	edited, deleted := r.Edited()
-	printObjects(w, s.In+", нет в git", edited)
-	printObjects(w, "удалено "+s.In+", а в git есть", deleted)
-	if len(r.Old) > 0 {
-		_, _ = fmt.Fprintf(w, "    %s СТАРАЯ версия: наша правка там пропала или еще не доставлена (файлов: %d):\n",
-			s.In, len(r.Old))
-		for _, o := range r.Old {
-			_, _ = fmt.Fprintf(w, "      %s: как в %s\n", o.Path, o.Commit)
-		}
-	}
-	printObjects(w, "конфликт: правили и у нас, и "+s.In, r.Conflicts)
-	printObjects(w, "из них удалено "+s.In, slices.DeleteFunc(slices.Clone(r.Deleted), func(f string) bool {
-		return !slices.Contains(r.Conflicts, f)
-	}))
-	printObjects(w, "правки уже в git: "+s.In+" другая версия, но все ее строки в git есть", r.Merged)
-	printObjects(w, "у нас, еще нет "+s.In, r.Ours)
-	printObjects(w, "из них еще не доставлены или удалены "+s.In+", one не знает", r.Unsure)
-	printObjects(w, "из них роли без части прав (--drop-rights), доставьте их снова", r.Narrowed)
-	printObjects(w, "только запись XML, это не правка", r.Noise)
 	if r.Diff != "" {
-		_, _ = fmt.Fprintf(w, "    патч отличий %s от git: %s\n", s.Of, r.Diff)
-	}
-}
-
-// printObjects lists files as metadata objects (Catalogs/X) with counts.
-func printObjects(w io.Writer, title string, files []string) {
-	if len(files) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "    %s (файлов: %d):\n", title, len(files))
-	counts := map[string]int{}
-	for _, f := range files {
-		counts[objectOf(f)]++
-	}
-	for _, o := range objectsOf(files) {
-		_, _ = fmt.Fprintf(w, "      %s (%d)\n", o, counts[o])
+		line("патч отличий %s от git: %s", s.Of, r.Diff)
 	}
 }
 

@@ -346,7 +346,7 @@ func (a *app) beforePush(c *cobra.Command, cp *config.Project, b *config.Base, c
 		say(a, c, "затирать нечего: все, что заменит доставка, есть в git")
 		return r, nil
 	}
-	lines := lostLines(r, j.Files())
+	lines := lostLines(r, r.Lost)
 	if overwrite {
 		_, _ = fmt.Fprintf(c.ErrOrStderr(), "==> %s правки, которых нет в git, доставка их затрет (--overwrite):\n%s\nпатч: %s\n",
 			subject.In, strings.Join(lines, "\n"), r.Diff)
@@ -379,51 +379,51 @@ func toGit(r *prod.Report, files string, isProd bool) string {
 	return how + ", one load"
 }
 
-// lostLines are the objects of r.Lost, a line each, with what a person must
-// know to decide; files is the snapshot of the base.
-func lostLines(r *prod.Report, files string) []string {
-	exists := func(f string) bool {
-		return fileflow.Exists(filepath.Join(files, filepath.FromSlash(f)))
-	}
-	type object struct{ n, gone, ours, merged int }
-	objects := map[string]*object{}
-	for _, f := range r.Lost {
-		name := objectOf(f)
-		o := objects[name]
-		if o == nil {
-			o = &object{}
-			objects[name] = o
+// lostLines are the objects of files the base has otherwise than git, a line
+// each, with what a person must know to decide.
+func lostLines(r *prod.Report, files []string) []string {
+	return objectLines(files, func(name string, files []string) string {
+		note := ""
+		switch gone := both(files, r.Deleted); {
+		case gone == len(files) && slices.Contains(r.Deleted, name+".xml"):
+			note = ": удален на базе"
+		case gone > 0:
+			note = fmt.Sprintf(": на базе удалено файлов %d", gone)
 		}
-		o.n++
-		if !exists(f) {
-			o.gone++
+		if both(files, r.Conflicts) > 0 {
+			note += ", правили и у нас"
 		}
-		if slices.Contains(r.Conflicts, f) {
-			o.ours++
+		if both(files, r.Merged) == len(files) {
+			note += ", все строки уже есть в git"
 		}
-		if slices.Contains(r.Merged, f) {
-			o.merged++
-		}
+		return note
+	})
+}
+
+// objectLines are the objects of the files, a line each: how many files it has
+// there and the note on it.
+func objectLines(files []string, note func(name string, files []string) string) []string {
+	objects := map[string][]string{}
+	for _, f := range files {
+		objects[objectOf(f)] = append(objects[objectOf(f)], f)
 	}
 	var lines []string
 	for _, name := range slices.Sorted(maps.Keys(objects)) {
-		o := objects[name]
-		l := fmt.Sprintf("  %s (%d)", name, o.n)
-		switch {
-		case o.gone == o.n && !exists(name+".xml"):
-			l += ": удален на базе"
-		case o.gone > 0:
-			l += fmt.Sprintf(": на базе удалено файлов %d", o.gone)
-		}
-		if o.ours > 0 {
-			l += ", правили и у нас"
-		}
-		if o.merged == o.n {
-			l += ", все строки уже есть в git"
-		}
-		lines = append(lines, l)
+		in := objects[name]
+		lines = append(lines, fmt.Sprintf("  %s (%d)%s", name, len(in), note(name, in)))
 	}
 	return lines
+}
+
+// both is how many of files are in list too.
+func both(files, list []string) int {
+	n := 0
+	for _, f := range files {
+		if slices.Contains(list, f) {
+			n++
+		}
+	}
+	return n
 }
 
 // lostTo are the files whose objects the Designer finds different in the

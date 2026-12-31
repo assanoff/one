@@ -408,9 +408,15 @@ func TestVerboseAndPreviewAgent(t *testing.T) {
 		"run -b shop-test --command x":               "ENTERPRISE",
 		"cfg load " + s.release(t) + " -b shop-test": "/LoadCfg",
 	} {
-		code, _, stderr := run(t, append(strings.Fields(line), "--dry-run")...)
+		code, _, stderr := run(t, append(strings.Fields(line), "--dry-run", "--debug")...)
 		if code != ExitOK || !strings.Contains(stderr, want) || !strings.Contains(stderr, s.agentDir) {
-			t.Errorf("one %s -n: exit %d, no %s of the server in\n%s", line, code, want, stderr)
+			t.Errorf("one %s -n --debug: exit %d, no %s of the server in\n%s", line, code, want, stderr)
+		}
+		// Without --debug there is nothing one would look for as running.
+		code, _, stderr = run(t, append(strings.Fields(line), "--dry-run")...)
+		if code != ExitOK || strings.Contains(stderr, "1cv8") || strings.Contains(stderr, "op_") || strings.Count(stderr, "\n") < 2 ||
+			!strings.HasSuffix(stderr, "\n==> план: ничего не изменено\n") {
+			t.Errorf("one %s -n: exit %d\n%s", line, code, stderr)
 		}
 		for l := range strings.Lines(stderr) {
 			if !strings.HasPrefix(l, "==> план: ") {

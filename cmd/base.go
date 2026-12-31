@@ -81,8 +81,11 @@ func newBaseCreateCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if from != "" { // it may take long
+			switch { // from a file it may take long
+			case from != "":
 				say(a, c, "Создание базы %s из %s", b.Name, filepath.Base(from))
+			case a.preview:
+				say(a, c, "Создание пустой базы %s", b.Name)
 			}
 			if err := createBase(c, r, b, from); err != nil {
 				return err
@@ -354,8 +357,11 @@ func newBaseRestoreCmd(a *app) *cobra.Command {
 	byBase := c.Args
 	c.Args = func(c *cobra.Command, words []string) error {
 		if i := slices.IndexFunc(words, isDT); i >= 0 {
-			name := strings.Join(slices.Delete(slices.Clone(words), i, i+1), "")
-			return betterCall("файл задает --from: %s", callLine([]string{"base", "restore", cmp.Or(base, name, "БАЗА"), "--from", words[i]}))
+			call := asFlag(words[i], "--from")
+			if base == "" && len(words) == 1 {
+				call += " БАЗА"
+			}
+			return betterCall("файл задает --from: %s", call)
 		}
 		return byBase(c, words)
 	}
@@ -396,9 +402,13 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			pid, err := r.Launch(cn, mode, thin, opts...)
-			if err != nil || a.preview {
+			pid, err := r.Launch(c.Context(), cn, mode, thin, opts...)
+			if err != nil {
 				return err
+			}
+			if a.preview {
+				say(a, c, "Запуск %s с базой %s", map[bool]string{true: "Конфигуратора", false: "клиента 1С"}[designer], b.Name)
+				return nil
 			}
 			if a.json {
 				return printJSON(c, map[string]any{"base": b.File, "pid": pid})
@@ -462,10 +472,11 @@ func say(a *app, c *cobra.Command, format string, args ...any) {
 }
 
 // printPath ends a command that made a file or a base: what is done, for a
-// person, then its path to stdout, {key: path} with --json. Nothing is made
-// with --preview, so nothing is printed.
+// person, then its path to stdout, {key: path} with --json. With -n only the
+// plan has the place.
 func (a *app) printPath(c *cobra.Command, key, path, result string) error {
 	if a.preview {
+		say(a, c, "результат: %s", a.short(path))
 		return nil
 	}
 	say(a, c, "%s", result)

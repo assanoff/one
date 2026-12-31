@@ -89,7 +89,7 @@ func TestClusterProd(t *testing.T) {
 			{"", ExitUsage, nil, "не названа база\nвызов: one " + strings.TrimSuffix(cmd, " --yes") + " <база>"},
 			{"--allow-prod", ExitUsage, nil, "не названа база"},
 			{"shop-prod", ExitRefused, nil, "база shop-prod рабочая (role: prod): "},
-			{"shop-prod -n", ExitOK, []string{op + " shop-prod"}, "==> план: агент loc: " + op + " shop-prod"},
+			{"shop-prod -n", ExitOK, []string{op + " shop-prod"}, ""},
 			{"--allow-prod shop-prod", ExitOK, []string{op + " shop-prod"}, ""},
 			{"-b shop-prod --allow-prod -n", ExitOK, []string{op + " shop-prod"}, ""},
 			{"-b shop-test", ExitOK, []string{op + " shop-test"}, ""},

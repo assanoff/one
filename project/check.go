@@ -196,30 +196,16 @@ func (p *Project) report(ctx context.Context, c *moduleCheck) error {
 	switch {
 	case len(fresh) > 0 && len(old) > 0:
 		p.printErrors(p.Runner.Out, "Новые ошибки:", fresh, c.log)
-		return fmt.Errorf("проверка модулей %s: новых ошибок %d, они выше; старых %d\n%s",
-			p.Base.Name, len(fresh), len(old), c.accept())
+		return fmt.Errorf("проверка модулей %s: новых ошибок %d, они выше; старых %d", p.Base.Name, len(fresh), len(old))
 	case len(fresh) > 0:
 		p.printErrors(p.Runner.Out, "Ошибки:", fresh, c.log)
-		return fmt.Errorf("проверка модулей %s: ошибок %d, они выше\n%s", p.Base.Name, len(fresh), c.accept())
+		return fmt.Errorf("проверка модулей %s: ошибок %d, они выше", p.Base.Name, len(fresh))
 	case len(old) > 0:
 		p.Say("Проверка модулей: новых ошибок нет, старых %d", len(old))
 	default:
 		p.Say("Проверка модулей: ошибок нет")
 	}
 	return nil
-}
-
-// accept is how to take the errors of the check for known ones, which are kept
-// for its modes apart.
-func (c *moduleCheck) accept() string {
-	how := "если так и задумано: one cfg check --baseline"
-	if c.Extended {
-		how += " --extended"
-	}
-	if len(c.Modes) > 0 {
-		how += " --modes " + strings.Join(c.Modes, ",")
-	}
-	return how
 }
 
 // firstErrors parts the errors of the first check of a base, which has no

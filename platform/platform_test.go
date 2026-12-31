@@ -115,7 +115,7 @@ func TestPickDesigner(t *testing.T) {
 }
 
 // TestRunner: a person sees what a step does and not how: the command line is
-// for -n and --debug. The log is printed without what says nothing, of a
+// for --debug. The log is printed without what says nothing, of a
 // failed run its end.
 func TestRunner(t *testing.T) {
 	base := Conn{Name: "shop-one", File: `C:\b`, Password: "s3cret"}
@@ -139,7 +139,13 @@ func TestRunner(t *testing.T) {
 			want: "==> Загрузка .cf в shop-one\nНовое поле: X\nНеизвестное свойство\n",
 		},
 		{name: "-q", r: Runner{Quiet: true}, log: "Неизвестное свойство\n"},
-		{name: "-n", r: Runner{Preview: true}, want: "==> план: Загрузка .cf в shop-one: <1cv8>\n"},
+		{name: "-n", r: Runner{Preview: true}, want: "==> план: Загрузка .cf в shop-one\n"},
+		{name: "-n -v", r: Runner{Preview: true, Verbose: true}, want: "==> план: Загрузка .cf в shop-one\n"},
+		{name: "-n on an agent", r: Runner{Preview: true, OnAgent: true}, want: "==> план: Загрузка .cf в shop-one\n"},
+		{
+			name: "-n --debug on an agent", r: Runner{Preview: true, OnAgent: true, Verbose: true},
+			want: "==> план: Загрузка .cf в shop-one\n==> план: <1cv8>\n",
+		},
 		{
 			name: "it fails", fail: true, log: "Новое поле: X\nНет места\n",
 			want: "==> Загрузка .cf в shop-one\n    Нет места\n    (скрыто строк лога: 1, все покажет -v)\n",

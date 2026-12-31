@@ -39,11 +39,16 @@ func (a *app) questions(root *cobra.Command) {
 				return err
 			}
 		}
-		c.RunE = func(c *cobra.Command, argv []string) error {
+		c.RunE = func(c *cobra.Command, argv []string) (err error) {
 			if ask := a.whom(c); ask != nil {
-				return a.runAsking(c, ask, check, run, argv)
+				err = a.runAsking(c, ask, check, run, argv)
+			} else {
+				err = run(c, argv)
 			}
-			return run(c, argv)
+			if err == nil {
+				a.endPlan(c)
+			}
+			return err
 		}
 	}
 }

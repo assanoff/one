@@ -15,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/fileflow"
 
-	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/prod"
 	"github.com/assanoff/one/project"
 )
@@ -134,11 +133,7 @@ ONE_CF_PATH из .env проекта, иначе каталог artifacts из �
 			}
 			// one push takes the .cf from the folder of the releases.
 			if cp != nil && a.viaAgent(cp) && !a.preview && !c.Flags().Changed("output") {
-				next := "one push"
-				if a.cfg.Bases[strings.ToLower(cp.Prod)].Role == config.RoleProd {
-					next += " --allow-prod"
-				}
-				say(a, c, "дальше: %s", next)
+				say(a, c, "дальше: one push -n")
 			}
 			return nil
 		},

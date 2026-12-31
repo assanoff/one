@@ -254,6 +254,9 @@ func (a *app) diffWords(c *cobra.Command, d cfgDiff, twice int, own bool) {
 		anew = "объект удален и создан заново, данные прежнего F7 удалит"
 	}
 	switch {
+	case d.Same && own:
+		say(a, c, "непринятых правок нет, F7 ничего не изменит")
+		return
 	case d.Same:
 		say(a, c, "отличий нет: %s и %s", first, second)
 		return

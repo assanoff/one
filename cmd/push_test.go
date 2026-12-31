@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/assanoff/one/config"
+	"github.com/assanoff/one/platform"
 	"github.com/assanoff/one/prod"
 )
 
@@ -141,30 +142,68 @@ bases:
 	}
 }
 
-func TestPrintReportSubject(t *testing.T) {
-	r := &prod.Report{
-		Project: "shop", CF: "shop-test-after-push.cf", CFDate: "2026-12-19", Base: "abc1234 2026-12-19 x",
-		BaseIsHead: true, Old: []prod.Old{{Path: "Catalogs/A/Ext/ObjectModule.bsl", Commit: "f00 2026-12-01 y"}},
-		Ours: []string{"Catalogs/B.xml"}, Diff: `C:\x\prod.diff`,
-	}
-	var b strings.Builder
-	printReport(&b, r, prod.BaseSubject("shop-test"))
-	out := b.String()
-	for _, want := range []string{
-		"shop: база shop-test (", "в базе shop-test СТАРАЯ версия", "у нас, еще нет в базе shop-test",
-		"патч отличий базы shop-test от git",
+// TestPrintReport: the report says what is changed on prod past git, what is not
+// there yet and what waits for F7, each object once and with a note; "no
+// differences" is said when there are none at all.
+func TestPrintReport(t *testing.T) {
+	head := prod.Report{Project: "shop", CF: "shop.cf", CFDate: "2026-12-19", Base: "abc1234 2026-12-19 x", BaseIsHead: true}
+	waits := &platform.Comparison{Report: "	- ***Конфигурация.Магазин\n		- ***Справочник.Товары"}
+	none := &platform.Comparison{Same: true}
+	const first = "shop: прод (shop.cf, 2026-12-19), в git это abc1234 2026-12-19 x"
+	for _, tc := range []struct {
+		name string
+		of   prod.Subject
+		do   func(r *prod.Report)
+		want string
+	}{
+		{"nothing", prod.Prod, func(r *prod.Report) {
+			r.Unaccepted = none
+		}, first + "\n    отличий нет\n"},
+		{"only the words", prod.Prod, func(r *prod.Report) {
+			r.Noise = []string{"Catalogs/A.xml"}
+		}, first + "\n    отличий нет (кроме записи XML, файлов: 1)\n"},
+		{
+			"only F7", prod.Prod, func(r *prod.Report) {
+				r.Unaccepted = waits
+			},
+			first + "\n    все, по чему работает база данных, есть в git\n    ждут F7 на проде, в сверку с git не входят:\n      Справочник.Товары\n",
+		},
+		{
+			"all", prod.Prod, func(r *prod.Report) {
+				r.BaseIsHead = false
+				r.Prod, r.Deleted = []string{"Catalogs/A.xml", "Catalogs/B.xml"}, []string{"Catalogs/B.xml"}
+				r.Conflicts, r.Merged = []string{"Catalogs/C.xml"}, []string{"Catalogs/D.xml"}
+				r.Ours = []string{"Catalogs/E.xml", "Catalogs/F.xml", "Roles/G.xml"}
+				r.Unsure, r.Narrowed = []string{"Catalogs/F.xml"}, []string{"Roles/G.xml"}
+				r.Old = []prod.Old{{Path: "Catalogs/H.xml", Commit: "f00 2026-12-01 y"}}
+				r.Unaccepted, r.Diff = none, `C:\x\prod.diff`
+			}, first + `, более новых коммитов там нет
+    изменено на проде мимо git (файлов: 4):
+      Catalogs/A (1)
+      Catalogs/B (1): удален на базе
+      Catalogs/C (1), правили и у нас
+      Catalogs/D (1), все строки уже есть в git
+    еще нет на проде (файлов: 4):
+      Catalogs/E (1)
+      Catalogs/F (1), не доставлено или удалено там: one не знает
+      Catalogs/H (1), там версия f00 2026-12-01 y
+      Roles/G (1), роль без части прав (--drop-rights): доставьте ее снова
+    патч отличий прода от git: C:\x\prod.diff
+`,
+		},
+		{
+			"a base", prod.BaseSubject("shop-test"), func(r *prod.Report) {
+				r.Ours = []string{"Catalogs/E.xml"}
+			},
+			strings.Replace(first, "прод (", "база shop-test (", 1) + "\n    еще нет в базе shop-test (файлов: 1):\n      Catalogs/E (1)\n",
+		},
 	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("report lacks %q:\n%s", want, out)
+		r := head
+		tc.do(&r)
+		var b strings.Builder
+		if printReport(&b, &r, tc.of); b.String() != tc.want {
+			t.Errorf("%s:\n%s\nwant\n%s", tc.name, b.String(), tc.want)
 		}
-	}
-	if strings.Contains(out, "прод") {
-		t.Errorf("a test base is called prod:\n%s", out)
-	}
-	b.Reset()
-	printReport(&b, r, prod.Prod)
-	if !strings.Contains(b.String(), "shop: прод (") || !strings.Contains(b.String(), "на проде СТАРАЯ") {
-		t.Errorf("prod report:\n%s", b.String())
 	}
 }
 
@@ -180,14 +219,13 @@ func TestFirstN(t *testing.T) {
 // TestLostLines: a line for an object, with what a person needs to decide;
 // what goes into the project by itself and what by hand.
 func TestLostLines(t *testing.T) {
-	files := t.TempDir()
-	if err := putFiles(files, map[string]string{
-		"Configuration.xml": "", "Товары.xml": "", "Склады.xml": "", "Catalogs/Товары.xml": "",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	const files = `C:\1C\conf\shop\.one\push\shop-test\files`
 	r := &prod.Report{
 		Conflicts: []string{"Склады.xml", "Цены.xml"},
+		Merged:    []string{"Configuration.xml"},
+		Deleted: []string{
+			"Товары/Ext/ObjectModule.bsl", "Цены.xml", "Catalogs/Товары/Forms/Список.xml", "Catalogs/Нет.xml", "Catalogs/Нет/Ext/ObjectModule.bsl",
+		},
 		Lost: []string{
 			"Товары.xml", "Товары/Ext/ObjectModule.bsl", "Цены.xml", "Склады.xml", "Configuration.xml",
 			"Catalogs/Товары/Forms/Список.xml", "Catalogs/Нет.xml", "Catalogs/Нет/Ext/ObjectModule.bsl",
@@ -196,19 +234,19 @@ func TestLostLines(t *testing.T) {
 	want := []string{
 		"  Catalogs/Нет (2): удален на базе",
 		"  Catalogs/Товары (1): на базе удалено файлов 1",
-		"  Configuration (1)",
+		"  Configuration (1), все строки уже есть в git",
 		"  Склады (1), правили и у нас",
 		"  Товары (1)",
-		"  Товары/Ext (1): удален на базе",
+		"  Товары/Ext (1): на базе удалено файлов 1",
 		"  Цены (1): удален на базе, правили и у нас",
 	}
-	if got := lostLines(r, files); !slices.Equal(got, want) {
+	if got := lostLines(r, r.Lost); !slices.Equal(got, want) {
 		t.Errorf("lostLines =\n%s", strings.Join(got, "\n"))
 	}
 	if got := toGit(r, files, true); !strings.Contains(got, "руками") {
 		t.Errorf("a conflict: %s", got)
 	}
-	r.Conflicts = nil
+	r.Conflicts, r.Deleted = nil, nil
 	if got := toGit(r, files, true); got != "one pull" {
 		t.Errorf("prod: %s", got)
 	}

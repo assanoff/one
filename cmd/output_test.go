@@ -78,7 +78,7 @@ func TestOutput(t *testing.T) {
 ==> Сверка выпуска с git
 ==> Выпуск равен <>
 ~\art\shop-<>-*.cf
-==> дальше: one push --allow-prod
+==> дальше: one push -n
 `},
 		{nil, "release -o " + s.home + `\r.cf`, `==> Сверка shop-one с файлами проекта
 ==> Загружать нечего: в shop-one то же, что в файлах проекта
@@ -111,7 +111,7 @@ func TestOutput(t *testing.T) {
 ==> Скачивание с агента loc
 ==> shop: сверка основной конфигурации shop-test с git (shop-test-<>-after-push.cf)
 ==> Доставлено в shop-test: основная конфигурация = git
-shop: основная конфигурация shop-test (shop-test-<>-after-push.cf, *) ближе всего к HEAD: *
+shop: основная конфигурация shop-test (shop-test-<>-after-push.cf, *), в git это *
     отличий нет
 ==> дальше: F7 в Конфигураторе shop-test; отменить доставку: one cfg rollback -b shop-test
 `},
@@ -217,6 +217,29 @@ func TestCopyAccount(t *testing.T) {
 	if code != ExitOK || out != to+"\n" || strings.Count(errOut, "\n") != 2 ||
 		!strings.Contains(errOut, ", под учетной записью shop ее открывает -b 'shop@"+to+"'\n") {
 		t.Errorf("base copy = %d %q\n%s", code, out, errOut)
+	}
+}
+
+// TestCodeStays: code that has run says that what it changed stays, and how to try
+// it without that; with --rollback nothing is said to stay.
+func TestCodeStays(t *testing.T) {
+	fakeAgent(t)
+	code := filepath.Join(t.TempDir(), "my code.bsl")
+	if err := os.WriteFile(code, []byte("Результат = 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const stays = "изменения данных остались в базе shop-one"
+	for _, tc := range []struct {
+		args []string
+		last string
+	}{
+		{[]string{"exec", code}, stays + "; попробовать без записи: one exec '" + code + "' --rollback\n"},
+		{[]string{"exec", "--rollback", code}, "==> Код выполнен в shop-one\n"},
+		{[]string{"call", "М.Ф"}, stays + "\n"},
+	} {
+		if got, _, errOut := run(t, tc.args...); got != ExitOK || !strings.HasSuffix(errOut, tc.last) {
+			t.Errorf("one %q = %d\n%s\nwant in the end %s", tc.args, got, errOut, tc.last)
+		}
 	}
 }
 

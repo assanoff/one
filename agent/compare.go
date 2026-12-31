@@ -80,9 +80,14 @@ func cfgCompare(ctx context.Context, s *Server, op *Op, r *platform.Runner) erro
 		return err
 	}
 	s.ops.set(op, func(o *Op) { o.Result = c })
-	if c.Same {
+	switch pending := a.second == platform.MainCfg; {
+	case c.Same && pending: // one diff asks for it beside what differs from git
+		say(op, "непринятых правок в %s нет", op.Base)
+	case c.Same:
 		say(op, "отличий нет")
-	} else {
+	case pending:
+		say(op, "в %s есть правки, которые ждут F7: отчет в result", op.Base)
+	default:
 		say(op, "строк отличий: %d; отчет в result", len(c.Lines()))
 	}
 	return nil
@@ -138,7 +143,7 @@ func cfgRollback(ctx context.Context, s *Server, op *Op, r *platform.Runner) err
 // writeReport writes a comparison to the log of an operation.
 func writeReport(op *Op, c *platform.Comparison) {
 	if c.Same {
-		say(op, "отличий нет")
+		say(op, "F7 ничего не изменит")
 		return
 	}
 	_, _ = fmt.Fprintln(op.log, c.Report)

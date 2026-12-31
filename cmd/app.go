@@ -32,7 +32,33 @@ func (a *app) progress(c *cobra.Command) io.Writer {
 	if a.quiet {
 		return io.Discard
 	}
+	return a.stderr(c)
+}
+
+// stderr is that of the command; with -n it notes that a plan is told, for its
+// last line (endPlan).
+func (a *app) stderr(c *cobra.Command) io.Writer {
+	if a.preview {
+		return planned{c.ErrOrStderr(), a}
+	}
 	return c.ErrOrStderr()
+}
+
+type planned struct {
+	io.Writer
+	a *app
+}
+
+func (p planned) Write(b []byte) (int, error) {
+	p.a.planned = true
+	return p.Writer.Write(b)
+}
+
+// endPlan ends a plan with what matters most of it.
+func (a *app) endPlan(c *cobra.Command) {
+	if a.planned {
+		say(a, c, "ничего не изменено")
+	}
 }
 
 // designer is the platform version the base wants (b may be nil), else
@@ -57,7 +83,7 @@ func (a *app) newRunner(c *cobra.Command, exe, logDir string) *platform.Runner {
 	}
 	return &platform.Runner{
 		Exe: exe, LogDir: logDir, Preview: a.preview, Verbose: a.verbose,
-		Quiet: a.quiet, Timeout: a.cfg.Timeout, Out: c.ErrOrStderr(),
+		Quiet: a.quiet, Timeout: a.cfg.Timeout, Out: a.stderr(c),
 	}
 }
 
@@ -182,8 +208,8 @@ func (a *app) notInProject(command string, others ...string) error {
 		strings.Join(ways, ", "), command)
 }
 
-// standsIn says which base a command took when the project has no copy with
-// data and none was named. Not with --json: the error there is JSON, alone
+// standsIn says which base a command on data took when none was named and the
+// project has no copy with data. Not with --json: the error there is JSON, alone
 // on standard error.
 func (a *app) standsIn(c *cobra.Command, b *config.Base) {
 	switch {
@@ -192,7 +218,7 @@ func (a *app) standsIn(c *cobra.Command, b *config.Base) {
 		say(a, c, "база %s из .env проекта: %s (%s не беру: это копия с данными рядом с другой базой)",
 			b.Name, cmp.Or(a.short(b.File), b.Connection()), a.short(b.Skipped))
 	default:
-		say(a, c, "база %s (копии с данными %s нет)", b.Name, b.Instead)
+		say(a, c, "база %s", b.Name)
 	}
 }
 

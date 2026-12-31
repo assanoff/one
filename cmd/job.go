@@ -76,7 +76,7 @@ func (a *app) cfgBase(c *cobra.Command, name string, detach bool) (b *config.Bas
 // With -n it does not: the plan is wanted at once.
 func (a *app) background(c *cobra.Command, detach bool) bool {
 	if detach && a.preview {
-		say(a, c, "с -n в фон ничего не уходит: печатается план")
+		say(a, c, "с -n в фон ничего не уходит")
 		return false
 	}
 	return detach

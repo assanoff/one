@@ -203,7 +203,7 @@ func (a *app) mergeWords(c *cobra.Command, p *project.Project, t *project.Taken)
 		}
 	}
 	if t.Plan {
-		say(a, c, "Это план: база %s и файлы не изменены, сборка сверена и загрузится", t.Base)
+		say(a, c, "план: ничего не изменено, сборка сверена и загрузится в %s", t.Base)
 		return
 	}
 	say(a, c, "Взято в %s из %s: %s", t.Base, t.Source, strings.Join(t.Objects, ", "))

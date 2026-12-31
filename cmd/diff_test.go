@@ -101,7 +101,7 @@ func TestDiff(t *testing.T) {
 		{"live copy -n", ExitOK, []string{filepath.Join(h, "live") + " ", "/DumpCfg", "first.cf", "second.cf"}}, // prod is only read
 		{"shop-one " + after + " -n --db", ExitOK, []string{"/DumpDBCfg"}},
 	} {
-		code, out, stderr := run(t, append([]string{"diff"}, strings.Fields(tc.args)...)...)
+		code, out, stderr := run(t, append([]string{"diff", "--debug"}, strings.Fields(tc.args)...)...)
 		if code != tc.code || out != "" {
 			t.Errorf("one diff %s: exit %d, want %d, stdout %q\n%s", tc.args, code, tc.code, out, stderr)
 		}
@@ -177,7 +177,7 @@ func TestDiffPending(t *testing.T) {
 		}
 	}
 	code, out, errOut := run(t, "diff", "--pending", "shop-prod")
-	if code != ExitOK || out != "" || !strings.Contains(errOut, "отличий нет: конфигурация базы данных и основная конфигурация") {
+	if code != ExitOK || out != "" || !strings.Contains(errOut, "непринятых правок нет, F7 ничего не изменит") {
 		t.Errorf("nothing pending: exit %d\n%s%s", code, out, errOut)
 	}
 	if left := s.left(t); len(left) > 0 {
@@ -245,9 +245,9 @@ func TestBaseCheck(t *testing.T) {
 		code int
 		says []string
 	}{
-		{"-n", ExitOK, []string{shop, "/IBCheckAndRepair -LogAndRefsIntegrity -TestOnly"}},
-		{"copy --repair -n", ExitOK, []string{"before-repair-", "-ReIndex -LogIntegrity -RecalcTotals -BadRefNone", "-TestOnly"}},
-		{"copy --repair --bad-refs clear --no-backup -n", ExitOK, []string{"-LogAndRefsIntegrity -RecalcTotals -BadRefClear"}},
+		{"-n --debug", ExitOK, []string{shop, "/IBCheckAndRepair -LogAndRefsIntegrity -TestOnly"}},
+		{"copy --repair -n --debug", ExitOK, []string{"before-repair-", "-ReIndex -LogIntegrity -RecalcTotals -BadRefNone", "-TestOnly"}},
+		{"copy --repair --bad-refs clear --no-backup -n --debug", ExitOK, []string{"-LogAndRefsIntegrity -RecalcTotals -BadRefClear"}},
 		{"copy --repair", ExitUsage, []string{"подтверждает --yes: one base check"}},
 		{"copy --bad-refs clear", ExitUsage, []string{"--bad-refs работает только вместе с --repair"}},
 		{"copy --no-backup", ExitUsage, []string{"--no-backup работает только вместе с --repair"}},

@@ -55,7 +55,7 @@ func TestPlaces(t *testing.T) {
 		"ext export Обмен -b temp -o x":    `/DumpConfigToFiles \S+\\x -Format`,
 		"ext export Обмен -b temp -o conf": `/DumpConfigToFiles \S+\\conf -Format`, // named, be it with files
 	} {
-		code, out, stderr := run(t, append(strings.Fields(line), "-n")...)
+		code, out, stderr := run(t, append(strings.Fields(line), "-n", "--debug")...)
 		if code != ExitOK || out != "" || !regexp.MustCompile(want).MatchString(stderr) {
 			t.Errorf("one %s -n: exit %d, no %s in\n%s%s", line, code, want, out, stderr)
 		}
@@ -186,7 +186,7 @@ func TestNamedByPlace(t *testing.T) {
 	}
 	for _, base := range []string{build, "File=" + build, `File="` + build + `";`} {
 		for _, args := range [][]string{{"base", "dump", "-b"}, {"base", "open", "-b"}, {"base", "check", "-b"}, {"base", "rm"}} {
-			code, _, stderr := run(t, append(args, base, "-n")...)
+			code, _, stderr := run(t, append(args, base, "-n", "--debug")...)
 			if code != ExitOK || !strings.Contains(stderr, build) {
 				t.Errorf("one %s %s -n = %d\n%s", args, base, code, stderr)
 			}

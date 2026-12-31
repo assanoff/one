@@ -487,7 +487,6 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		return loaded(fmt.Errorf("конфигурация после доставки не выгружена: %w", err))
 	}
 	if op.Preview {
-		say(op, "база не меняется")
 		return nil
 	}
 	res.CF = after

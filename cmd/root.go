@@ -51,6 +51,7 @@ type app struct {
 	configFile string // --config
 	platform   string
 	preview    bool
+	planned    bool // a line of a plan is told
 	quiet      bool
 	verbose    bool
 	debug      bool
@@ -85,7 +86,7 @@ func NewRootCmd() *cobra.Command {
 
 	f := root.PersistentFlags()
 	f.SortFlags = false
-	f.BoolVarP(&a.preview, "preview", "n", false, "план: шаги и строки запуска 1cv8, ничего не меняя (или --dry-run)")
+	f.BoolVarP(&a.preview, "preview", "n", false, "план: шаги словами, ничего не меняя (или --dry-run); строки 1cv8 с --debug")
 	f.BoolVar(&a.json, "json", false, "данные в stdout и ошибка в stderr в JSON")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "только ошибки")
 	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора")

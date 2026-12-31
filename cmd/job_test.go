@@ -418,16 +418,22 @@ func TestJobPlan(t *testing.T) {
 	s := newStand(t)
 	s.set(t, "shop-prod", conf(catalog("1")))
 	code, _, errOut := run(t, "cfg", "rollback", "-b", "shop-prod", "-n")
-	m := regexp.MustCompile(`операция (op_\w+)`).FindStringSubmatch(errOut)
-	if code != ExitOK || m == nil {
-		t.Fatalf("the plan = %d\n%s", code, errOut)
+	cfg, err := agent.LoadConfig(s.agentDir)
+	if err != nil {
+		t.Fatal(err)
 	}
+	s.idle(t)
+	st, err := agent.ReadState(cfg)
+	if err != nil || code != ExitOK || len(st.Ops) != 1 {
+		t.Fatalf("the plan = %d, operations of the agent %+v, %v\n%s", code, st, err, errOut)
+	}
+	id := st.Ops[0].ID
 	for _, args := range [][]string{{"job", "list"}, {"job", "list", "--json"}} {
-		if code, out, errOut := run(t, args...); code != ExitOK || strings.Contains(out, m[1]) {
+		if code, out, errOut := run(t, args...); code != ExitOK || strings.Contains(out, id) {
 			t.Errorf("%q = %d %q\n%s", args, code, out, errOut)
 		}
 	}
-	if code, out, errOut := run(t, "job", "log", m[1]); code != ExitOK || !strings.Contains(out, "==> план: ") {
+	if code, out, errOut := run(t, "job", "log", id); code != ExitOK || !strings.Contains(out, "==> план: ") {
 		t.Errorf("job log = %d %q\n%s", code, out, errOut)
 	}
 }

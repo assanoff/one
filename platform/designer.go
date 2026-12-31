@@ -54,7 +54,7 @@ func (c Conn) args() []string {
 type Runner struct {
 	Exe     string        // 1cv8.exe
 	LogDir  string        // where the /Out logs go; "" = a temporary folder
-	Preview bool          // say what would run, run nothing
+	Preview bool          // say the steps, run nothing
 	Verbose bool          // print the whole log, noise included
 	Quiet   bool          // print a log only when the run failed
 	Timeout time.Duration // one run; 0 = no limit
@@ -176,8 +176,8 @@ func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Res
 // Launch starts 1C for a person on conn and does not wait for it: the
 // client (ENTERPRISE) or the Designer (DESIGNER), with the options given.
 // thin starts the thin client, 1cv8c.exe next to the Designer. It returns
-// the process id; with Preview it only says what it would start.
-func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int, error) {
+// the process id; with Preview it starts nothing.
+func (r *Runner) Launch(ctx context.Context, conn Conn, mode string, thin bool, opts ...string) (int, error) {
 	exe := r.Exe
 	if thin {
 		exe = filepath.Join(filepath.Dir(r.Exe), "1cv8c.exe")
@@ -189,8 +189,7 @@ func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int,
 		return 0, err
 	}
 	args := append(append([]string{mode}, conn.args()...), opts...)
-	if r.Preview {
-		r.say(render(exe, args))
+	if r.command(ctx, exe, args); r.Preview {
 		return 0, nil
 	}
 	cmd := exec.Command(exe, args...)
@@ -211,17 +210,12 @@ func (r *Runner) run(ctx context.Context, conn Conn, step string, head, opts []s
 	}
 	args := append(append(head, "/Out", log), opts...)
 	words := stepWords(step, conn.Name)
-	if r.Preview {
-		if words != "" {
-			words += ": "
-		}
-		r.say(words + render(r.Exe, args))
-		return &Result{LogFile: log}, nil
-	}
 	if words != "" {
 		r.say(words)
 	}
-	trace.Log(ctx, "1cv8 запускается", "команда", render(r.Exe, args))
+	if r.command(ctx, r.Exe, args); r.Preview {
+		return &Result{LogFile: log}, nil
+	}
 	if r.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
@@ -259,6 +253,20 @@ func (r *Runner) run(ctx context.Context, conn Conn, step string, head, opts []s
 		return res, fmt.Errorf("%w (%s)", runErr, where)
 	}
 	return res, nil
+}
+
+// command tells --debug of a command line of 1cv8, that of a plan too. There is
+// no --debug on an agent: the log of a plan has it when one is asked for it.
+func (r *Runner) command(ctx context.Context, exe string, args []string) {
+	line := render(exe, args)
+	switch {
+	case !r.Preview:
+		trace.Log(ctx, "1cv8 запускается", "команда", line)
+	case r.OnAgent && r.Verbose:
+		r.say(line)
+	default:
+		trace.Log(ctx, "1cv8 с -n не запускается", "команда", line)
+	}
 }
 
 // lastLines are how many lines of the log of a failed run are printed.
