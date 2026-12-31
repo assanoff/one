@@ -145,13 +145,9 @@ func TestQuestions(t *testing.T) {
 // the question.
 func TestPlaceholders(t *testing.T) {
 	emptyHome(t)
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
+	for _, c := range tree(NewRootCmd()) {
 		if c.Args == nil || c.HasSubCommands() {
-			return
+			continue
 		}
 		names := len(placeholder.FindAllString(c.Use, -1))
 		for n := range 3 {
@@ -160,7 +156,6 @@ func TestPlaceholders(t *testing.T) {
 			}
 		}
 	}
-	walk(NewRootCmd())
 }
 
 // TestNothingBeforeBase: a command that asks for its base runs twice, so by
@@ -184,14 +179,10 @@ func TestNothingBeforeBase(t *testing.T) {
 	// These take the base of a project only, or need none.
 	free := []string{"cfg export", "cfg merge", "cfg roles", "job ls", "load", "push", "release"}
 	asked := 0
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
+	for _, c := range tree(NewRootCmd()) {
 		path := strings.TrimPrefix(c.CommandPath(), "one ")
 		if c.Flags().Lookup("base") == nil || slices.Contains(free, path) {
-			return
+			continue
 		}
 		asked++
 		answers(t, answer{"база: ", ctrlC})
@@ -200,7 +191,6 @@ func TestNothingBeforeBase(t *testing.T) {
 			t.Errorf("one %s: exit %d\n%s%s", path, code, out, stderr)
 		}
 	}
-	walk(NewRootCmd())
 	if now := files(); !slices.Equal(now, was) {
 		t.Errorf("made: %q", now)
 	}

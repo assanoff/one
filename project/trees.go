@@ -284,16 +284,6 @@ func OnlyOrder(a, b []byte) bool {
 	return !sameXML(a, b) && sameXML(sortedObjects(a), sortedObjects(b))
 }
 
-// Reordered is OnlyOrder of two blobs of Configuration.xml.
-func Reordered(ctx context.Context, s *git.Repo, a, b string) (bool, error) {
-	if a == "" || b == "" || a == b {
-		return false, nil
-	}
-	da, errA := s.Bytes(ctx, "cat-file", "blob", a)
-	db, errB := s.Bytes(ctx, "cat-file", "blob", b)
-	return OnlyOrder(da, db), errors.Join(errA, errB)
-}
-
 // Had reports whether git ever had this version of path, blob, in HEAD's
 // history: the same, or the same in other words (Noise). Configuration.xml
 // is taken by its parts, whatever the order of the objects in it. A file that

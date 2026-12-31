@@ -111,7 +111,7 @@ func (a *app) forget(file string) error {
 	}
 	for _, cp := range ps {
 		dev, err := a.cfg.BaseOf(cp, config.KindDev)
-		if err != nil || !strings.EqualFold(filepath.Clean(dev.File), filepath.Clean(file)) {
+		if err != nil || !dev.At(file, "", "") {
 			continue
 		}
 		p := &project.Project{Root: cp.Dir, Name: cp.Name, Base: dev, Preview: a.preview}
@@ -236,8 +236,7 @@ prod-act).
 				return getLater(out)
 			}
 			b, err := a.resolve(base, config.KindData)
-			viaAgent := err == nil && b.Agent != nil
-			if !viaAgent {
+			if err != nil || b.Agent == nil {
 				if b, err = a.existing(base, config.KindData); err != nil {
 					return err
 				}
@@ -254,7 +253,7 @@ prod-act).
 				return a.detach(c, b, cl, agent.OpRequest{Op: "base.dump"})
 			}
 			if keep {
-				if !viaAgent {
+				if b.Agent == nil {
 					return wrongCall(c, "--keep есть только у базы через агента, а %s на этой машине: файл задает -o", b.Name)
 				}
 				return a.dumpKept(c, b)
@@ -263,7 +262,7 @@ prod-act).
 			if err != nil {
 				return err
 			}
-			if err := a.dump(c, b, viaAgent, file); err != nil {
+			if err := a.dump(c, b, file); err != nil {
 				return err
 			}
 			return a.printPath(c, "dt", file, "База "+b.Name+" выгружена")
@@ -403,8 +402,8 @@ func newBaseOpenCmd(a *app) *cobra.Command {
 
 // dump saves the base as the .dt file: on its server by its agent, the .dt
 // downloaded, or here.
-func (a *app) dump(c *cobra.Command, b *config.Base, viaAgent bool, file string) error {
-	if viaAgent {
+func (a *app) dump(c *cobra.Command, b *config.Base, file string) error {
+	if b.Agent != nil {
 		cl, err := agentClient(b.Agent)
 		if err != nil {
 			return err

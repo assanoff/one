@@ -107,26 +107,21 @@ func newCfgDumpCmd(a *app) *cobra.Command {
   one cfg dump -b shop-prod -d             в фоне; скачать: one job get <номер>`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
-			switch {
-			case detach && out != "":
+			if detach && out != "" {
 				return getLater(out)
-			case detach:
-				return a.dumpBehind(c, base, db)
 			}
-			b, err := a.resolve(base, config.KindDev)
-			remote := err == nil && base != "" && b.Agent != nil
-			var p *project.Project
-			if !remote {
-				if p, err = a.project(c, base, false); err != nil {
-					return err
-				}
-				b = p.Base
+			b, p, err := a.cfgBase(c, base, detach)
+			if err != nil {
+				return err
+			}
+			if detach {
+				return a.dumpBehind(c, b, db)
 			}
 			file, err := dumpFile(out, b, ".cf")
 			if err != nil {
 				return err
 			}
-			if remote {
+			if p == nil {
 				err = a.agentDump(c, b, file, db)
 			} else {
 				err = p.DumpCfg(c.Context(), file, db)
@@ -157,11 +152,7 @@ func getLater(out string) error {
 
 // dumpBehind is one cfg dump -d: the agent dumps, one job get fetches. With
 // -n it is the plan of the dump.
-func (a *app) dumpBehind(c *cobra.Command, base string, db bool) error {
-	b, err := a.detachedBase(c, base)
-	if err != nil {
-		return err
-	}
+func (a *app) dumpBehind(c *cobra.Command, b *config.Base, db bool) error {
 	cl, err := agentClient(b.Agent)
 	if err != nil {
 		return err
@@ -193,19 +184,12 @@ func newCfgLoadCmd(a *app) *cobra.Command {
   one cfg load shop.cf -n              что будет сделано`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
-			if detach {
-				b, err := a.detachedBase(c, base)
-				if err != nil {
-					return err
-				}
-				return a.agentLoad(c, b, operands[0], updateDB, true)
-			}
-			if b, err := a.resolve(base, config.KindDev); err == nil && base != "" && b.Agent != nil {
-				return a.agentLoad(c, b, operands[0], updateDB, false)
-			}
-			p, err := a.project(c, base, false)
+			b, p, err := a.cfgBase(c, base, detach)
 			if err != nil {
 				return err
+			}
+			if p == nil {
+				return a.agentLoad(c, b, operands[0], updateDB, detach)
 			}
 			file, err := filepath.Abs(operands[0])
 			if err != nil {
@@ -255,28 +239,18 @@ func newCfgRollbackCmd(a *app) *cobra.Command {
 			if base == "" {
 				return noBaseNamed(c)
 			}
+			b, p, err := a.cfgBase(c, base, detach)
+			if err != nil {
+				return err
+			}
 			var res agent.RollbackResult
-			if detach {
-				b, err := a.detachedBase(c, base)
-				if err != nil {
-					return err
-				}
-				_, err = a.agentRollback(c, b, allowProd, true, &res)
-				return err
+			if p == nil {
+				err = a.agentRollback(c, b, allowProd, detach, &res)
+			} else {
+				err = a.rollback(c, p, &res)
 			}
-			if b, err := a.resolve(base, config.KindDev); err == nil && b.Agent != nil {
-				where, err := a.agentRollback(c, b, allowProd, false, &res)
-				if err != nil {
-					return err
-				}
-				if res.Backup != "" {
-					say(a, c, "прежняя основная конфигурация%s: %s", where, res.Backup)
-				}
-			} else if err := a.rollback(c, base, &res); err != nil {
+			if err != nil || a.preview || detach {
 				return err
-			}
-			if a.preview {
-				return nil
 			}
 			if a.json {
 				return printJSON(c, res)
@@ -291,11 +265,7 @@ func newCfgRollbackCmd(a *app) *cobra.Command {
 }
 
 // rollback is one cfg rollback of a base reached from here.
-func (a *app) rollback(c *cobra.Command, base string, res *agent.RollbackResult) error {
-	p, err := a.project(c, base, false)
-	if err != nil {
-		return err
-	}
+func (a *app) rollback(c *cobra.Command, p *project.Project, res *agent.RollbackResult) (err error) {
 	name := fmt.Sprintf("%s-%s-before-rollback.cf", p.Base.Name, time.Now().Format("20060102-150405"))
 	backup := stateDir("rollback", name)
 	if p.Root != "" {

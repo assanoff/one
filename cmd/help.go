@@ -166,10 +166,9 @@ func russian(root *cobra.Command) {
 
 // plainUsage has the help of every command show its flags in the order they are
 // added, the ones people need first, and no "[flags]" of cobra.
-func plainUsage(c *cobra.Command) {
-	c.DisableFlagsInUseLine, c.Flags().SortFlags = true, false
-	for _, sub := range c.Commands() {
-		plainUsage(sub)
+func plainUsage(root *cobra.Command) {
+	for _, c := range tree(root) {
+		c.DisableFlagsInUseLine, c.Flags().SortFlags = true, false
 	}
 }
 

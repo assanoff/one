@@ -24,6 +24,7 @@ import (
 	"github.com/assanoff/one/config"
 	"github.com/assanoff/one/data"
 	"github.com/assanoff/one/platform"
+	"github.com/assanoff/one/project"
 )
 
 func newJobCmd(a *app) *cobra.Command {
@@ -53,20 +54,22 @@ func notDetached(b *config.Base, detach bool) error {
 	return config.Refused("база %s не через агента, а в фоне (-d) пока идут только операции агента: повторите без -d", b.Name)
 }
 
-// detachedBase is the base a cfg command works on with -d: one through an
-// agent, or the error the command would end with.
-func (a *app) detachedBase(c *cobra.Command, name string) (*config.Base, error) {
-	b, err := a.resolve(name, config.KindDev)
+// cfgBase is the base a command on a configuration works on: one named that is
+// reached through its agent, p is nil then, or one here with its project.
+func (a *app) cfgBase(c *cobra.Command, name string, detach bool) (b *config.Base, p *project.Project, err error) {
+	b, err = a.resolve(name, config.KindDev)
 	switch {
 	case err != nil:
-		return nil, err
-	case b.Agent == nil && b.CF == "":
-		return nil, notDetached(b, true)
+		return nil, nil, err
 	case b.Agent != nil && name != "":
-		return b, nil
+		return b, nil, nil
+	case b.CF == "" && b.Agent == nil && detach:
+		return nil, nil, notDetached(b, true)
 	}
-	_, err = a.project(c, name, false) // takes neither a .cf nor an agent's
-	return nil, err
+	if p, err = a.project(c, name, false); err != nil {
+		return nil, nil, err
+	}
+	return p.Base, p, nil
 }
 
 // background reports whether the command leaves its operation to the agent.

@@ -112,8 +112,8 @@ func TestStatusNewBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	next("")
-	left := filepath.Join(shop, ".one", "state", "left.txt")
-	if err := os.WriteFile(left, []byte("check File="+base+"\n"), 0o644); err != nil {
+	left := filepath.Join(shop, ".one", "state", "shop-one.check")
+	if err := os.WriteFile(left, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, out, _ := run(t, "status"); !strings.Contains(out, "shop-one = рабочее дерево, но проверка модулей не пройдена") {

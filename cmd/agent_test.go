@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/assanoff/one/agent"
@@ -116,8 +115,7 @@ func TestAgentExitCodes(t *testing.T) {
 // takes its folder from --agent-dir, and so does the service.
 func TestDirIsGlobal(t *testing.T) {
 	root := NewRootCmd()
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
+	for _, c := range tree(root) {
 		c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
 			if g := root.PersistentFlags().Lookup(f.Name); g != nil && f != g {
 				t.Errorf("%s has its own --%s", c.CommandPath(), f.Name)
@@ -126,11 +124,7 @@ func TestDirIsGlobal(t *testing.T) {
 				t.Errorf("%s has its own -%s", c.CommandPath(), f.Shorthand)
 			}
 		})
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
 	}
-	walk(root)
 
 	c, rest, err := root.Find(agent.ServeArgs(`D:\one-agent`))
 	if err != nil {

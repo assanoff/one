@@ -425,7 +425,7 @@ func (c *Config) placed(b *Base) (*Base, error) {
 	name := ""
 	for _, n := range slices.Sorted(maps.Keys(c.Bases)) {
 		// Described twice, a prod base is one.
-		if s := c.Bases[n]; s != nil && s.at(b) && (spec == nil || s.Role == RoleProd) {
+		if s := c.Bases[n]; s != nil && b.At(s.File, s.Server, s.Ref) && (spec == nil || s.Role == RoleProd) {
 			spec, name = s, n
 		}
 	}
@@ -452,16 +452,19 @@ func (c *Config) placed(b *Base) (*Base, error) {
 	return found, nil
 }
 
-// at reports whether s describes the base in the place of b.
-func (s *BaseSpec) at(b *Base) bool {
-	if s.File != "" && b.File != "" {
-		return samePath(s.File, b.File)
+// At reports whether b is in the folder file or is ref on the server.
+func (b *Base) At(file, server, ref string) bool {
+	if b.File != "" || file != "" {
+		return b.File != "" && file != "" && samePath(b.File, file)
 	}
 	host := func(server string) string { // with the port it has by default
 		return strings.TrimSuffix(strings.ToLower(server), ":1541")
 	}
-	return b.Server != "" && host(s.Server) == host(b.Server) && strings.EqualFold(s.Ref, b.Ref)
+	return b.Server != "" && host(server) == host(b.Server) && strings.EqualFold(ref, b.Ref)
 }
+
+// Same reports whether b and o are one base.
+func (b *Base) Same(o *Base) bool { return b.At(o.File, o.Server, o.Ref) }
 
 // copyOf is base@folder: the folder of a file base, as -b <folder> takes
 // it, with the user and the password of the base src. A copy of a base

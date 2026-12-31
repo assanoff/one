@@ -7,7 +7,6 @@ package project
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -157,36 +156,36 @@ func (p *Project) runCheck(ctx context.Context, o CheckOptions) (*moduleCheck, e
 // report says how the check went and keeps its errors for the next one; new
 // ones are its error.
 func (p *Project) report(ctx context.Context, c *moduleCheck) error {
-	known, had, err := readBaseline(c.file)
+	known, err := readBaseline(c.file)
 	if err != nil {
 		return err
 	}
-	// done keeps whether the check has passed: a deploy makes it again until then.
-	done := func(passed bool) error {
-		if len(c.Modes) > 0 {
-			return nil
-		}
-		return p.setLeft(stepCheck, !passed)
-	}
-	if c.Baseline {
-		if err := errors.Join(writeBaseline(c.file, c.errs), done(true)); err != nil {
+	var fresh, old []checkError
+	switch {
+	case c.Baseline:
+		old = c.errs
+	case known != nil:
+		fresh, old = sortErrors(known, c.errs)
+	default:
+		if fresh, old, err = p.firstErrors(ctx, c.errs); err != nil {
 			return err
 		}
-		p.Say("Проверка модулей: ошибок %d, теперь они известные", len(places(c.errs)))
-		return nil
-	}
-	var fresh, old []checkError
-	if had {
-		fresh, old = sortErrors(known, c.errs)
-	} else if fresh, old, err = p.firstErrors(ctx, c.errs); err != nil {
-		return err
 	}
 	// The baseline keeps the old errors still there: a fixed one is gone.
-	if err := errors.Join(writeBaseline(c.file, old), done(len(fresh) == 0)); err != nil {
+	if err := writeBaseline(c.file, old); err != nil {
 		return err
 	}
+	if len(c.Modes) == 0 { // a deploy checks again until this passes
+		if err := p.setLeft(stepCheck, len(fresh) > 0); err != nil {
+			return err
+		}
+	}
 	fresh, old = places(fresh), places(old)
-	if !had && len(old) > 0 {
+	if c.Baseline {
+		p.Say("Проверка модулей: ошибок %d, теперь они известные", len(old))
+		return nil
+	}
+	if known == nil && len(old) > 0 {
 		p.Say("Старые ошибки (%d), их объекты как в коммите; потом one о них только напомнит:", len(old))
 		p.printErrors(old, c.log)
 	}
@@ -378,22 +377,22 @@ func (p *Project) baselineFile(modes []string, extended bool) string {
 	return p.oneDir("check", p.Base.Name+"-"+name+".txt")
 }
 
-// readBaseline counts the errors of a baseline by key; had is false when
-// there is none yet.
-func readBaseline(file string) (known map[string]int, had bool, err error) {
+// readBaseline counts the errors of a baseline by key; nil when there is none
+// yet.
+func readBaseline(file string) (map[string]int, error) {
 	data, err := os.ReadFile(file)
 	if os.IsNotExist(err) {
-		return nil, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	known = map[string]int{}
+	known := map[string]int{}
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	for i := 0; i+1 < len(lines); i += 2 {
 		known[lines[i]+"\n"+lines[i+1]]++
 	}
-	return known, true, nil
+	return known, nil
 }
 
 // writeBaseline keeps the keys of errs, two lines each, sorted.

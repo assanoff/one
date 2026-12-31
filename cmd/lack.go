@@ -23,8 +23,7 @@ import (
 // the words Tab offers there, so a command with a completion has its question.
 // Without them, without a terminal and with --json the call is refused.
 func (a *app) questions(root *cobra.Command) {
-	for _, c := range root.Commands() {
-		a.questions(c)
+	for _, c := range tree(root)[1:] {
 		check, run := c.Args, c.RunE
 		if run == nil { // a page of the help
 			continue

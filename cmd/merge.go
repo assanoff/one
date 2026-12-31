@@ -144,7 +144,7 @@ func (a *app) mergeInto(c *cobra.Command, base string) (*project.Project, error)
 	if err := b.Writable(false); err != nil {
 		return nil, err
 	}
-	if own != nil && sameBase(own, b) {
+	if own != nil && own.Same(b) {
 		if b.File != "" && !ib.IsBase(b.File) {
 			return nil, a.cfg.NoBase(b)
 		}
@@ -174,19 +174,11 @@ func (a *app) projectOf(b *config.Base) *config.Project {
 		if p == nil {
 			continue
 		}
-		if own, err := a.baseOf(p, config.KindDev); err == nil && sameBase(own, b) {
+		if own, err := a.baseOf(p, config.KindDev); err == nil && own.Same(b) {
 			return p
 		}
 	}
 	return nil
-}
-
-// sameBase reports whether two descriptions are of one base.
-func sameBase(a, b *config.Base) bool {
-	if a.File != "" || b.File != "" {
-		return strings.EqualFold(filepath.Clean(a.File), filepath.Clean(b.File))
-	}
-	return strings.EqualFold(a.Connection(), b.Connection())
 }
 
 // mergeWords says what came of a merge and what is left to do.

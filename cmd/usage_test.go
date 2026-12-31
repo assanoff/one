@@ -203,8 +203,7 @@ func TestWrongCallJSON(t *testing.T) {
 // TestHelpTexts: the help is in Russian to the last flag, a short text
 // starts with a capital letter, and what runs has an example.
 func TestHelpTexts(t *testing.T) {
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
+	for _, c := range tree(NewRootCmd()) {
 		path := c.CommandPath()
 		if first, _ := utf8.DecodeRuneInString(c.Short); unicode.IsLower(first) {
 			t.Errorf("%s: %q starts with a small letter", path, c.Short)
@@ -221,27 +220,18 @@ func TestHelpTexts(t *testing.T) {
 		if c.Name() != "help" && (!russian.MatchString(c.Short) || c.Long != "" && !russian.MatchString(c.Long)) {
 			t.Errorf("%s: %q, %q", path, c.Short, c.Long)
 		}
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
 	}
-	walk(NewRootCmd())
 }
 
 // TestArgsChecked: every command that runs checks its arguments itself, so
 // that no English text of cobra gets out.
 func TestArgsChecked(t *testing.T) {
-	free := map[string]bool{"one help": true, "one session kill": true}
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
+	free := map[string]bool{"one help": true}
+	for _, c := range tree(NewRootCmd()) {
 		if c.HasParent() && c.Runnable() && c.Args == nil && !free[c.CommandPath()] {
 			t.Errorf("%s takes any arguments", c.CommandPath())
 		}
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
 	}
-	walk(NewRootCmd())
 }
 
 // TestHelpStyle holds the help of every command to one style: no hyphen in
@@ -257,8 +247,7 @@ func TestHelpStyle(t *testing.T) {
 			}
 		}
 	}
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
+	for _, c := range tree(NewRootCmd()) {
 		path := c.CommandPath()
 		noHyphen(path+" Short", c.Short)
 		noHyphen(path+" Long", c.Long)
@@ -271,16 +260,8 @@ func TestHelpStyle(t *testing.T) {
 		if strings.HasSuffix(c.Short, ".") {
 			t.Errorf("%s: a dot at the end of %q", path, c.Short)
 		}
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
 	}
-	walk(NewRootCmd())
 }
-
-// longHelp are the commands whose help is longer than TestHelpSize lets it be.
-// Give a reason for each.
-var longHelp = map[string]string{}
 
 // TestHelpSize: the help of a command is read at a glance, on a narrow
 // terminal too: 25 lines, 32 when it has more than six flags, 50 for one
@@ -288,8 +269,7 @@ var longHelp = map[string]string{}
 // must be there. A flag with a value has a word for it.
 func TestHelpSize(t *testing.T) {
 	emptyHome(t)
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
+	for _, c := range tree(NewRootCmd()) {
 		path := c.CommandPath()
 		own := 0
 		c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
@@ -311,7 +291,7 @@ func TestHelpSize(t *testing.T) {
 		}
 		_, out, _ := run(t, append(strings.Fields(path)[1:], "-h")...)
 		lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-		if len(lines) > most && longHelp[path] == "" {
+		if len(lines) > most {
 			t.Errorf("%s: %d lines of help, want %d", path, len(lines), most)
 		}
 		for _, l := range lines {
@@ -331,11 +311,7 @@ func TestHelpSize(t *testing.T) {
 				t.Errorf("%s: the last line is %q", path, lines[len(lines)-1])
 			}
 		}
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
 	}
-	walk(NewRootCmd())
 	for path := range pages {
 		if c, _, err := NewRootCmd().Find(strings.Fields(path)[1:]); err != nil || c.CommandPath() != path {
 			t.Errorf("pages has %q, which is no command", path)
@@ -371,16 +347,11 @@ func TestHelpOrder(t *testing.T) {
 
 // TestLs: every list is ls and answers to list too.
 func TestLs(t *testing.T) {
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
+	for _, c := range tree(NewRootCmd()) {
 		if c.Name() == "list" || c.Name() == "ls" && !slices.Equal(c.Aliases, []string{"list"}) {
 			t.Errorf("%s, other names %q", c.CommandPath(), c.Aliases)
 		}
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
 	}
-	walk(NewRootCmd())
 }
 
 // TestCommandsPage: docs/commands.md has every command, described by its
@@ -411,17 +382,12 @@ func TestCommandsPage(t *testing.T) {
 			}
 		}
 	}
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
-		if path := c.CommandPath(); shown[path] || path == "one help" || path == "one bases" {
-			return
+	for _, c := range tree(root)[1:] {
+		if path := c.CommandPath(); shown[path] || shown[c.Parent().CommandPath()] || path == "one help" || path == "one bases" {
+			continue
 		}
 		if !c.HasSubCommands() {
 			t.Errorf("docs/commands.md has no %s", c.CommandPath())
 		}
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
 	}
-	walk(root)
 }

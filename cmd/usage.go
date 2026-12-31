@@ -151,12 +151,20 @@ func exclusive(c *cobra.Command, names ...string) {
 	})
 }
 
+// tree is c and all the commands under it, a group before its own.
+func tree(c *cobra.Command) []*cobra.Command {
+	all := []*cobra.Command{c}
+	for _, sub := range c.Commands() {
+		all = append(all, tree(sub)...)
+	}
+	return all
+}
+
 // groups has every command that only holds others answer a name it does not
 // have; cobra would print its help and exit 0. The root is cobra's: see
 // noCommand.
 func groups(root *cobra.Command) {
-	for _, c := range root.Commands() {
-		groups(c)
+	for _, c := range tree(root)[1:] {
 		if !c.HasSubCommands() || c.Runnable() {
 			continue
 		}
@@ -234,27 +242,22 @@ func unknownCommand(c *cobra.Command, words []string) error {
 // true, else those spelled like it, of c if it has any.
 func meant(c *cobra.Command, name string) (paths []string, sure bool) {
 	var called, own, spelled []string
-	var walk func(in *cobra.Command)
-	walk = func(in *cobra.Command) {
+	for _, sub := range tree(c.Root())[1:] {
+		in := sub.Parent()
 		in.SuggestionsMinimumDistance = 1
 		if in == c {
 			in.SuggestionsMinimumDistance = 2 // as cobra has it
 		}
-		like := in.SuggestionsFor(name)
-		for _, sub := range in.Commands() {
-			switch path := sub.CommandPath(); {
-			case sub.Name() == name, sub.HasAlias(name), slices.Contains(sub.SuggestFor, name):
-				called = append(called, path)
-			case !slices.Contains(like, sub.Name()):
-			case in == c:
-				own = append(own, path)
-			default:
-				spelled = append(spelled, path)
-			}
-			walk(sub)
+		switch path := sub.CommandPath(); {
+		case sub.Name() == name, sub.HasAlias(name), slices.Contains(sub.SuggestFor, name):
+			called = append(called, path)
+		case !slices.Contains(in.SuggestionsFor(name), sub.Name()):
+		case in == c:
+			own = append(own, path)
+		default:
+			spelled = append(spelled, path)
 		}
 	}
-	walk(c.Root())
 	switch {
 	case len(called) > 0:
 		return called, true

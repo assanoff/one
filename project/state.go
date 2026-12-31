@@ -8,7 +8,6 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -30,10 +29,6 @@ func (s state) stamp() string {
 
 func (s state) files() string  { return filepath.Join(s.dir, "files.txt") }
 func (s state) target() string { return filepath.Join(s.dir, "target.txt") }
-
-// left are the steps a load has left to do, a line each with its base:
-// "check File=C:\1C\bases\shop-one".
-func (s state) left() string { return filepath.Join(s.dir, "left.txt") }
 
 // The steps after a load.
 const (
@@ -132,50 +127,28 @@ func (p *Project) DBBehind() bool { return p.isLeft(stepUpdateDB) }
 // since a deploy loaded them, or failed the last one.
 func (p *Project) Unchecked() bool { return p.isLeft(stepCheck) }
 
+// left is the mark of a step a load has left to do in the base: the file is
+// there until the step is done.
+func (p *Project) left(step string) string {
+	return p.oneDir("state", p.Base.Name+"."+step)
+}
+
 func (p *Project) isLeft(step string) bool {
-	lines, _ := p.stepsLeft()
-	return slices.ContainsFunc(lines, p.lineOf(step))
-}
-
-// lineOf picks the line of the step in the file left.
-func (p *Project) lineOf(step string) func(string) bool {
-	return func(l string) bool {
-		return strings.EqualFold(l, step+" "+p.Target())
-	}
-}
-
-// stepsLeft are the lines of the file left, none when there is no file.
-func (p *Project) stepsLeft() ([]string, error) {
-	if p.Root == "" {
-		return nil, nil
-	}
-	data, err := os.ReadFile(p.state().left())
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	return strings.FieldsFunc(string(data), func(r rune) bool {
-		return r == '\n' || r == '\r'
-	}), nil
+	return p.Root != "" && fileflow.Exists(p.left(step))
 }
 
 // setLeft keeps whether the step is left to do in the base.
 func (p *Project) setLeft(step string, left bool) error {
-	if p.Preview || p.Root == "" || p.isLeft(step) == left {
+	switch {
+	case p.Preview || p.Root == "" || p.isLeft(step) == left:
 		return nil
-	}
-	lines, err := p.stepsLeft()
-	if err != nil {
-		return err
-	}
-	if left {
-		lines = append(lines, step+" "+p.Target())
-	} else {
-		lines = slices.DeleteFunc(lines, p.lineOf(step))
+	case !left:
+		return os.Remove(p.left(step))
 	}
 	if err := os.MkdirAll(p.state().dir, 0o755); err != nil {
 		return err
 	}
-	return fileflow.ReplaceBytes(p.state().left(), []byte(strings.Join(lines, "\n")), 0o644)
+	return os.WriteFile(p.left(step), nil, 0o644)
 }
 
 // ForgetState drops the state: the base no longer matches the files (a .cf

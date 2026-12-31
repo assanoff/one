@@ -17,8 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"github.com/assanoff/one/agent"
 )
 
@@ -127,13 +125,9 @@ func TestSessionsAndBase(t *testing.T) {
 func TestBaseWord(t *testing.T) {
 	manyBases(t)
 	var words []string
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
-		for _, sub := range c.Commands() {
-			walk(sub)
-		}
+	for _, c := range tree(NewRootCmd()) {
 		if _, ok := c.Annotations[byWord]; !ok || c.Flags().Lookup("base") == nil {
-			return
+			continue
 		}
 		path := strings.TrimPrefix(c.CommandPath(), "one ")
 		words = append(words, path)
@@ -151,7 +145,6 @@ func TestBaseWord(t *testing.T) {
 			t.Errorf("one %s data: exit %d\n%s%s\nwith -b: exit %d\n%s%s", path, code, out, stderr, again, same, said)
 		}
 	}
-	walk(NewRootCmd())
 	want := "push base dump base restore base check base open base lock base unlock session ls session kill"
 	if got := strings.Join(words, " "); got != want {
 		t.Errorf("by a word: %s\nwant %s", got, want)

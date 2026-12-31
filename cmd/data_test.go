@@ -226,7 +226,7 @@ func TestBehind(t *testing.T) {
 	if err := a.behind(b, noFunction); strings.Contains(err.Error(), hint) {
 		t.Errorf("nothing is loaded: %v", err)
 	}
-	if err := putFiles(shop, map[string]string{".one/state/left.txt": "update-db File=" + base}); err != nil {
+	if err := putFiles(shop, map[string]string{".one/state/shop-one.update-db": ""}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

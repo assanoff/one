@@ -593,23 +593,28 @@ func (a *app) agentCompare(c *cobra.Command, b *config.Base, full, detach bool) 
 	return res, nil
 }
 
-// agentRollback is one cfg rollback of a base reached through its agent;
-// it returns where the .cf saved is, "" with detach.
-func (a *app) agentRollback(c *cobra.Command, b *config.Base, allowProd, detach bool, res *agent.RollbackResult) (string, error) {
+// agentRollback is one cfg rollback of a base reached through its agent.
+func (a *app) agentRollback(c *cobra.Command, b *config.Base, allowProd, detach bool, res *agent.RollbackResult) error {
 	if err := a.prodAllowed(b, "возврат", allowProd); err != nil {
-		return "", err
+		return err
 	}
 	cl, err := agentClient(b.Agent)
 	if err != nil {
-		return "", err
+		return err
 	}
 	req := agent.OpRequest{Op: "cfg.rollback"}
 	if a.background(c, detach) {
-		return "", a.detach(c, b, cl, req)
+		return a.detach(c, b, cl, req)
 	}
 	done, err := a.agentOp(c, b, cl, req)
 	if err != nil || a.preview {
-		return "", err
+		return err
 	}
-	return " на агенте " + b.Agent.Name, done.Decode(res)
+	if err := done.Decode(res); err != nil {
+		return err
+	}
+	if res.Backup != "" {
+		say(a, c, "прежняя основная конфигурация на агенте %s: %s", b.Agent.Name, res.Backup)
+	}
+	return nil
 }

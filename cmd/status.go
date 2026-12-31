@@ -115,7 +115,7 @@ func (a *app) sayNext(c *cobra.Command, b *config.Base) {
 		return
 	}
 	next := ""
-	if own, err := a.baseOf(cp, config.KindDev); err == nil && sameBase(own, b) {
+	if own, err := a.baseOf(cp, config.KindDev); err == nil && own.Same(b) {
 		s, err := a.status(c, cp)
 		if err != nil {
 			return

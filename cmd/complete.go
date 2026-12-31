@@ -177,8 +177,7 @@ func anyFile(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellC
 // noFiles has Tab offer nothing after a command that takes no arguments; the
 // shell would offer the files of the folder.
 func noFiles(root *cobra.Command) {
-	for _, c := range root.Commands() {
-		noFiles(c)
+	for _, c := range tree(root)[1:] {
 		if c.Args != nil && !c.HasSubCommands() && c.ValidArgsFunction == nil &&
 			c.Args(c, []string{"x"}) != nil {
 			c.ValidArgsFunction = cobra.NoFileCompletions

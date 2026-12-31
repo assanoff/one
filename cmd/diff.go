@@ -140,24 +140,17 @@ func (a *app) isBase(name string) bool {
 // diffPending compares the two configurations of one base, the one its database
 // works by with the main one: what F7 will change. "" is the project's.
 func (a *app) diffPending(c *cobra.Command, name string, o diffOptions) error {
-	b, err := a.resolve(name, config.KindDev)
-	named := name != "" && err == nil // else a.project has the error or the base
-	if o.detach && (err != nil || b.CF == "") {
-		if _, err := a.detachedBase(c, name); err != nil {
-			return err
-		}
+	if b, err := a.resolve(name, config.KindDev); err == nil && name != "" && b.CF != "" {
+		return betterCall("%s: это файл .cf, в нем ничего не ждет F7; сравнить его: one diff %[1]s <вторая>", name)
+	}
+	b, p, err := a.cfgBase(c, name, o.detach)
+	if err != nil {
+		return err
 	}
 	var res *platform.Comparison
-	switch {
-	case named && b.CF != "":
-		return betterCall("%s: это файл .cf, в нем ничего не ждет F7; сравнить его: one diff %[1]s <вторая>", name)
-	case named && b.Agent != nil:
+	if p == nil {
 		res, err = a.agentCompare(c, b, o.full, o.detach)
-	default:
-		var p *project.Project
-		if p, err = a.project(c, name, false); err != nil {
-			return err
-		}
+	} else {
 		res, err = p.Runner.Compare(c.Context(), p.Conn, "diff", platform.DBCfg, platform.MainCfg, o.full)
 	}
 	if err != nil || a.preview || o.detach {
