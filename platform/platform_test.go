@@ -257,3 +257,17 @@ func TestSteps(t *testing.T) {
 		}
 	}
 }
+
+// TestFileOf: the platform takes a folder with a space only in single quotes.
+func TestFileOf(t *testing.T) {
+	for dir, want := range map[string]string{
+		`C:\1C\shop`:          `C:\1C\shop`,
+		`C:\my bases\shop`:    `'C:\my bases\shop'`,
+		`C:\it's here\shop`:   `C:\it's here\shop`,
+		`C:\Мои базы\Магазин`: `'C:\Мои базы\Магазин'`,
+	} {
+		if got := fileOf(dir); got != want {
+			t.Errorf("fileOf(%s) = %s, want %s", dir, got, want)
+		}
+	}
+}

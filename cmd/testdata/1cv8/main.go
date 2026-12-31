@@ -51,7 +51,7 @@ func designer(args []string) error {
 		return ""
 	}
 	if args[0] == "CREATEINFOBASE" {
-		dir := strings.TrimPrefix(args[1], "File=")
+		dir := strings.Trim(strings.TrimPrefix(args[1], "File="), "'")
 		cf, _ := json.Marshal(map[string]string{root: emptyConf})
 		if from := arg("/UseTemplate"); from != "" {
 			var err error

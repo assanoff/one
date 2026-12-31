@@ -160,8 +160,6 @@ const NoWindows = "Запрещено использование окон"
 // CreateInfobase makes a file base in dir: an empty one, or one from
 // template, a .cf or a .dt.
 func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Result, error) {
-	// File= without quotes: with them CREATEINFOBASE answers "Неверные или
-	// отсутствующие параметры соединения" (8.3.27).
 	var opts []string
 	if template != "" {
 		opts = []string{"/UseTemplate", template}
@@ -170,7 +168,17 @@ func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Res
 	if err := r.check("CREATEINFOBASE", conn, opts); err != nil {
 		return nil, err
 	}
-	return r.run(ctx, conn, "create", []string{"CREATEINFOBASE", "File=" + dir}, opts)
+	return r.run(ctx, conn, "create", []string{"CREATEINFOBASE", "File=" + fileOf(dir)}, opts)
+}
+
+// fileOf is dir as File= of CREATEINFOBASE takes it (8.3.27): a path with a
+// space needs quotes, and double ones, escaped by os/exec, it does not
+// understand.
+func fileOf(dir string) string {
+	if strings.Contains(dir, " ") && !strings.Contains(dir, "'") {
+		return "'" + dir + "'"
+	}
+	return dir
 }
 
 // Launch starts 1C for a person on conn and does not wait for it: the
