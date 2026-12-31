@@ -17,6 +17,7 @@ func newMCPCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "mcp",
 		Short: "MCP-сервер для ИИ-агента",
+		Long:  "Дает ИИ-клиенту данные и метаданные базы инструментами MCP.",
 	}
 	c.AddCommand(newMCPServeCmd(a))
 	return c
@@ -30,20 +31,12 @@ func newMCPServeCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "serve",
 		Short: "MCP-сервер по stdio с данными базы",
-		Long: `MCP-сервер по stdin/stdout, его запускает сам клиент (Claude Code). Инструменты
-info, query, metadata, describe те же, что у агента (/mcp/<база>), с теми же
-аргументами и ответами; с --write добавляется write: изменить, создать, провести
-объект в пределах прав пользователя 1С.
-
-Соединение с базой открывается при первом вызове и закрывается после
---idle-close без вызовов, чтобы сеанс 1С не висел в базе; следующий вызов
-открывает его снова. Запросы и записи пишутся в stderr, его хранит клиент.
-
-В .mcp.json:
+		Long: `MCP-сервер по stdin/stdout, его запускает ИИ-клиент, например Claude Code. Инструменты: info, query,
+metadata, describe, с --write еще write (не на рабочей базе). В .mcp.json:
   "shop": {"type": "stdio", "command": "one", "args": ["mcp", "serve", "-b", "shop"]}
-` + dataLong,
+
+Соединение с базой открывает первый вызов, а закрывает срок без вызовов, --idle-close.`,
 		Example: `  one mcp serve -b shop
-  one mcp serve -b shop-one --write
   claude mcp add shop -- one mcp serve -b shop`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -83,10 +76,10 @@ info, query, metadata, describe те же, что у агента (/mcp/<баз�
 			return srv.Run(c.Context(), mcpserver.Stdio(c.InOrStdin(), c.OutOrStdout()))
 		},
 	}
-	a.baseFlag(c, &base, readable)
+	a.baseFlag(c, &base, readable, notData)
 	f := c.Flags()
-	f.BoolVar(&write, "write", false, "инструмент write: изменять, создавать, проводить объекты (не на проде)")
-	f.IntVar(&limit, "limit", mcpserver.DefaultLimit, "строк в ответе query, если в запросе не задано другое")
-	f.DurationVar(&idle, "idle-close", 5*time.Minute, "закрыть соединение после этого времени без вызовов (0 не закрывать)")
+	f.BoolVar(&write, "write", false, "инструмент write: изменять, создавать, проводить объекты")
+	f.IntVar(&limit, "limit", mcpserver.DefaultLimit, fmt.Sprintf("число: строк в ответе query, по умолчанию %d", mcpserver.DefaultLimit))
+	f.DurationVar(&idle, "idle-close", 5*time.Minute, "срок: закрыть соединение после него без вызовов, по умолчанию 5m, 0 не закрывать")
 	return c
 }

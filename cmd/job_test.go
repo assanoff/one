@@ -157,7 +157,7 @@ func TestDetachRefused(t *testing.T) {
 		{[]string{"call", "М.Ф", "-b", local}, ExitRefused, noAgent},
 		{[]string{"run", "--command", "x", "-b", local}, ExitRefused, noAgent},
 		{[]string{"run", "--command", "x", "-b", local, "-n"}, ExitRefused, noAgent},
-		{[]string{"cfg", "load", file}, ExitRefused, "через агента не работает"}, // the project's base, as without -d
+		{[]string{"cfg", "load", file}, ExitRefused, "такую базу нужно назвать: one cfg load"}, // the project's base, as without -d
 		{[]string{"diff", "--pending", file}, ExitUsage, "это файл .cf"},
 		{[]string{"diff", "shop-one", "shop-prod"}, ExitUsage, "--detach работает только с --pending"},
 		{[]string{"diff", "--pending", "shop-one", "--objects"}, ExitUsage, "--objects и --detach вместе нельзя"},
@@ -197,7 +197,7 @@ func TestPushDetached(t *testing.T) {
 	}
 	id := strings.TrimSpace(out)
 	code, out, errOut = run(t, "job", "wait", id)
-	if code != ExitOK || out != "" || !strings.Contains(errOut, "осталось принять: Конфигуратор, F7") || s.main(t, "shop-prod") != catalog("2") {
+	if code != ExitOK || out != "" || !strings.Contains(errOut, "дальше: F7 в Конфигураторе shop-prod") || s.main(t, "shop-prod") != catalog("2") {
 		t.Errorf("job wait = %d %q\n%s", code, out, errOut)
 	}
 	code, out, _ = run(t, "job", "status", id)
@@ -520,7 +520,7 @@ func TestJobAgents(t *testing.T) {
 		{"list -b mute-test", ExitError, nil, named},
 		{"list --agent nope", ExitNotFound, nil, "агент nope не описан"},
 		{"list --state бежит", ExitUsage, nil, "queued, running, done, failed, canceled"},
-		{"list -b here", ExitRefused, nil, "база описана без агента"},
+		{"list -b here", ExitRefused, nil, "база here описана без агента"},
 	} {
 		code, out, errOut := run(t, append([]string{"job"}, strings.Fields(tc.args)...)...)
 		var ids []string

@@ -190,7 +190,7 @@ func (a *app) confirm(c *cobra.Command, yes bool, format string, args ...any) er
 	question := fmt.Sprintf(format, args...)
 	ask := person(c)
 	if ask == nil {
-		return usageError{fmt.Errorf("%s Подтвердите флагом --yes", question)}
+		return betterCall("%s Спросить некого, подтверждает --yes: %s", question, a.callWith("--yes"))
 	}
 	ok, err := ask.yes(question, false)
 	if err == nil && !ok {

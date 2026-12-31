@@ -26,35 +26,14 @@ func newCfgMergeCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "merge <источник> --take <объект>[,<объект>...]",
 		Short: "Перенос объектов из другой конфигурации в X-one и проект",
-		Long: `Берет названные объекты целиком из другой конфигурации в основную конфигурацию
-X-one и в файлы проекта. Источник: файл .cf или база, как в one diff.
-Остальные объекты, свойства конфигурации и права ролей не меняются. Имена на
-любом языке: Catalog.Товары или Справочник.Товары; список дает
-one diff --objects.
+		Long: `Берет названные объекты целиком из другой конфигурации, файла .cf или базы, в X-one и в файлы
+проекта. Остальные объекты и права ролей не меняются: сборка сверяется до загрузки.
 
-До объединения X-one должна совпадать с файлами проекта, а в файлах этих
-объектов не должно быть незакоммиченных правок, иначе отказ (код 5): они были бы
-затерты. Объединение собирается в служебной базе .one\merge и сверяется: взятое
-равно источнику, остальное равно прежней X-one. Только после этого готовый .cf
-загружается в X-one, а измененные файлы в проект: что взято, покажут git status
-и git diff. При любой неудаче X-one и файлы остаются прежними.
-
-Если взятое ссылается на объекты, которых в базе нет, отказ с их списком: эти
-объекты нужно взять тоже или очистить ссылки (--clear-unresolved). То, чего в
-источнике нет, не удаляется. В прежние роли и подсистемы новые объекты не
-входят: права добавляются отдельно. Модули не проверяются, для этого есть
-one cfg check.
-
-С -b меняется только названная база: файлов у нее нет. Рабочие базы (role: prod)
-не меняются. В базу через агента объекты доставляет one push --merge.
-
-С -n объединение собирается и сверяется на самом деле, но ни в базу, ни в файлы
-не попадает: видно, что изменится во взятых объектах.`,
-		Example: `  one diff shop-one vendor.cf --objects
+До объединения X-one должна совпадать с файлами, а файлы этих объектов быть закоммичены. С -n
+объединение собирается и сверяется на самом деле, но ничего не меняет.`,
+		Example: `  one diff shop-one vendor.cf --objects                      что отличается
   one cfg merge vendor.cf --take Catalog.Товары -n
-  one cfg merge vendor.cf --take Catalog.Товары,Catalog.Поставщики
-  one cfg merge shop-test --take Справочник.Товары --take Role.Кладовщик --update-db
-  one cfg merge vendor.cf --take Document.Заказ -b C:\Temp\try`,
+  one cfg merge vendor.cf --take Справочник.Товары,Role.Кладовщик`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			var err error
@@ -66,11 +45,10 @@ one cfg check.
 		ValidArgsFunction: operands(a.completeConfig),
 	}
 	f := c.Flags()
-	f.StringSliceVar(&take, "take", nil, "объекты, через запятую или повторением флага: Catalog.Товары")
-	a.baseFlagAs(c, &base, here, "база вместо X-one проекта, без файлов проекта")
-	f.BoolVar(&o.Clear, "clear-unresolved", false, "очистить ссылки на объекты, которых в базе нет: "+
-		"реквизит такого типа станет строкой, права на них и строки состава пропадут")
-	f.BoolVar(&o.UpdateDB, "update-db", false, "сразу обновить конфигурацию базы данных")
+	f.StringSliceVar(&take, "take", nil, "объекты: Catalog.Товары, через запятую или повторением флага")
+	a.baseFlag(c, &base, here, "база: вместо X-one, и без файлов проекта (one help bases)")
+	f.BoolVar(&o.Clear, "clear-unresolved", false, "очистить ссылки на то, чего в базе нет: такой реквизит станет строкой")
+	f.BoolVar(&o.UpdateDB, "update-db", false, "сразу обновить базу данных, как F7")
 	return c
 }
 
@@ -237,15 +215,20 @@ func (a *app) mergeWords(c *cobra.Command, p *project.Project, t *project.Taken)
 		return
 	}
 	say(a, c, "Взято в %s из %s: %s", t.Base, t.Source, strings.Join(t.Objects, ", "))
-	next := "Дальше: one cfg check"
-	if p.Root != "" {
-		say(a, c, "Изменено файлов проекта: %d, что взято, покажут git status и git diff", len(t.Files))
-		next += ", коммит, one release"
+	next := "one cfg check"
+	switch {
+	case p.Root == "":
+		next += " -b " + quoted(c.Flag("base").Value.String())
 		if !t.Updated {
-			next += "; конфигурация базы данных не обновлялась: one load --update-db"
+			next += ", потом F7 в Конфигураторе: база данных не обновлена"
 		}
-	} else if !t.Updated {
-		next += "; конфигурация базы данных не обновлялась: --update-db или F7 в Конфигураторе"
+	case t.Updated:
+		next += ", git diff, git commit"
+	default:
+		next += ", one load --update-db, git diff, git commit"
 	}
-	say(a, c, "%s", next)
+	if p.Root != "" {
+		say(a, c, "Изменено файлов проекта: %d", len(t.Files))
+	}
+	say(a, c, "дальше: %s", next)
 }

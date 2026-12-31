@@ -115,8 +115,7 @@ func TestDeployLines(t *testing.T) {
 				t.Errorf("%s: %s = %q, want %q", tc.name, f, got, want)
 			}
 		}
-		if !slices.Equal(pl.LineEnds, tc.ends) ||
-			strings.Contains(s.out.String(), "Концы строк приведены к CRLF") != (len(tc.ends) > 0) {
+		if !slices.Equal(pl.LineEnds, tc.ends) || strings.Contains(s.out.String(), "Концы строк") { // -v tells of them
 			t.Errorf("%s: line ends of %q, want %q; it said\n%s", tc.name, pl.LineEnds, tc.ends, s.out.String())
 		}
 		if loads := slices.Contains(s.runs, partial) || slices.Contains(s.runs, "shop-one /LoadCfg"); loads != (tc.load != "") ||
@@ -160,8 +159,7 @@ func TestTakeLines(t *testing.T) {
 		t.Errorf("a plan: %v\ngit status: %s", err, b.status(t))
 	}
 	got, err := b.take(t, TakeOptions{}, "Catalog.Товары")
-	if err != nil || !slices.Equal(got.Files, []string{"Catalogs/Товары.xml"}) || text(t, b.Root, module) != "a\r\nb\r\n" ||
-		!strings.Contains(b.out.String(), "Концы строк приведены к CRLF, как их пишет 1С, файлов: 1") {
+	if err != nil || !slices.Equal(got.Files, []string{"Catalogs/Товары.xml"}) || text(t, b.Root, module) != "a\r\nb\r\n" {
 		t.Errorf("a merge: %+v, %v, the module %q; it said\n%s", got, err, text(t, b.Root, module), b.out.String())
 	}
 }

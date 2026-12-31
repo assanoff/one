@@ -104,7 +104,6 @@ func cfgRollback(ctx context.Context, s *Server, op *Op, r *platform.Runner) err
 	if err != nil {
 		return err
 	}
-	say(op, "что будет потеряно: конфигурация базы данных против основной")
 	lost, err := r.Compare(ctx, conn, "rollback-check", platform.DBCfg, platform.MainCfg, false)
 	if err != nil {
 		return fmt.Errorf("конфигурации базы не сравнены, база не тронута: %w", err)
@@ -117,17 +116,16 @@ func cfgRollback(ctx context.Context, s *Server, op *Op, r *platform.Runner) err
 			say(op, "непринятых правок нет: возвращать нечего")
 			return nil
 		}
+		say(op, "будет потеряно:")
 		writeReport(op, lost)
 	}
 	name := fmt.Sprintf("%s-%s-before-rollback.cf", op.Base, stamp())
-	say(op, "основная конфигурация до возврата: %s", name)
 	if err := s.dump(ctx, op, r, conn, "rollback-before", "/DumpCfg", name); err != nil {
 		return fmt.Errorf("основная конфигурация не выгружена, база не тронута: %w", err)
 	}
 	if !op.Preview {
 		res.Backup = name
 	}
-	say(op, "возврат к конфигурации базы данных")
 	if _, err := r.Designer(ctx, conn, "rollback", "/RollbackCfg"); err != nil {
 		return fmt.Errorf("возврат не выполнен (прежняя основная конфигурация: %s): %w", name, err)
 	}

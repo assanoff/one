@@ -55,54 +55,17 @@ func newDiffCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "diff [<проект> | --all | <первая> <вторая> | --pending [база]]",
 		Short: "Сверка проекта с продом или сравнение двух конфигураций",
-		Long: `Сравнивает и печатает отчет, ни в проекте, ни в базах ничего не меняется. Код 0 и
-при отличиях.
+		Long: `Печатает отличия и ничего не меняет. Код 0 и тогда, когда они есть. Сравнивает одно из трех:
 
-Проект с продом: без аргументов проект текущего каталога; проект можно назвать и
-его рабочей базой, shop-prod. Конфигурацию прода дает сама рабочая база: если она
-описана с agent:, ее агент выгружает конфигурацию базы данных, ту, по которой
-работают пользователи (ключу хватает права read, сеансы не мешают). Не ответил
-агент, это ошибка: файл вместо базы берется только с --prod-dir, он может быть
-старым. Без agent: берется файл .cf: cf проекта в файле настроек, иначе X.cf в
-prod-dir. Находится коммит, ближайший к проду, и отличия делятся на группы:
+  one diff [проект]             проект с рабочей базой: что правили там и чего там еще нет
+  one diff <первая> <вторая>    две конфигурации, каждая база или файл .cf
+  one diff --pending [база]     правки базы, которые ждут F7
 
-  на проде, нет в git        правка прода;
-  удалено на проде           прошлая сверка файл там видела, git его не удалял:
-                             тоже правка прода;
-  старая версия              файл прода равен прежней версии из git: правка
-                             проекта на проде пропала или еще не доставлена;
-  конфликт                   файл изменен и в проекте, и на проде;
-  правки уже в git           на проде другая версия файла, но все ее строки в git
-                             есть: правки прода перенесли руками;
-  у нас, еще нет на проде    коммиты после выпущенного и то из них, что
-                             one push --merge не доставлял;
-  запись XML                 отступы, пустые теги и порядок там, где платформа
-                             ставит его сама: это не правка.
-
-Патч правок прода: .one\prod\prod.diff, в проект их переносит one pull. Через
-агента в отчете есть и правки, которые на проде ждут F7: в сверку они не входят.
-С -n через агента печатается план без отчета.
-
-Две конфигурации: чем вторая отличается от первой, отчет Конфигуратора. Каждая
-задается файлом .cf или базой: имя, каталог, строка соединения. От базы берется
-основная конфигурация, с --db конфигурация базы данных; у базы через агента .cf
-выгружает агент. *** объект изменен, --> есть только в первой, <-- только во
-второй. С --objects одни имена объектов: их берет one cfg merge --take. Объекты
-сопоставляются по внутренним идентификаторам, как при F7; конфигурациям разного
-происхождения нужен --by-name.
-
---pending: правки одной базы, которые ждут F7, то есть конфигурация базы данных
-против основной. Без имени база проекта X-one. Их примет F7 в Конфигураторе и
-уберет one cfg rollback. У базы через агента сравнивает агент (хватает права
-read); с -d в фоне, отчет потом печатает one job wait.`,
-		Example: `  one diff                                 текущий проект и прод
-  one diff --all --json                    все проекты, отчет в JSON
-  one diff --prod-dir C:\1C\prod           по файлу C:\1C\prod\shop.cf, не через агента
-  one diff --pending shop-prod --full      что изменит F7 на рабочей базе
-  one diff shop-old.cf shop-new.cf         два файла
-  one diff shop-one shop.cf --objects      имена для one cfg merge --take
-  one diff shop-prod shop-test --db        две конфигурации базы данных
-  one diff shop-one vendor.cf --by-name    другого происхождения`,
+Рабочую базу выгружает ее агент, а файл .cf берется, если агента нет или задан --prod-dir. Правки
+прода в проект переносит one pull.`,
+		Example: `  one diff                                проект текущего каталога и прод
+  one diff --pending shop-prod --full     что изменит F7 на рабочей базе
+  one diff shop-one vendor.cf --objects   имена для one cfg merge --take`,
 		RunE: func(c *cobra.Command, names []string) error {
 			switch {
 			case pending:
@@ -110,7 +73,7 @@ read); с -d в фоне, отчет потом печатает one job wait.`,
 			case len(names) == 2:
 				return a.diffTwo(c, names, o)
 			case len(names) == 1 && a.projectNamed(names[0]) == nil && a.isBase(names[0]):
-				return wrongCall(c, "%[1]s не проект, а база или файл .cf; сравнить: one diff %[1]s <вторая>; "+
+				return betterCall("%[1]s не проект, а база или файл .cf; сравнить: one diff %[1]s <вторая>; "+
 					"правки базы, которые ждут F7: one diff --pending %[1]s", names[0])
 			}
 			return a.withProd(c, names, all, false)
@@ -146,11 +109,11 @@ read); с -d в фоне, отчет потом печатает one job wait.`,
 	}
 	f := c.Flags()
 	f.BoolVar(&all, "all", false, "все проекты с их продом")
-	f.BoolVar(&pending, "pending", false, "правки одной базы, которые ждут F7: конфигурация базы данных против основной")
-	f.BoolVar(&o.db, "db", false, "для двух: от баз конфигурация базы данных, а не основная")
+	f.BoolVar(&pending, "pending", false, "правки базы, которые ждут F7")
+	f.BoolVar(&o.db, "db", false, "для двух: конфигурация базы данных, а не основная")
 	f.BoolVar(&o.full, "full", false, "для двух и --pending: и значения свойств, и тексты модулей")
-	f.BoolVar(&o.names, "objects", false, "для двух и --pending: только имена отличающихся объектов, по одному в строке")
-	f.BoolVar(&o.byName, "by-name", false, "для двух: сопоставлять и по именам, конфигурации разного происхождения")
+	f.BoolVar(&o.names, "objects", false, "для двух и --pending: только имена объектов, по одному в строке")
+	f.BoolVar(&o.byName, "by-name", false, "для двух: сопоставлять по именам, они разного происхождения")
 	prodDirFlag(c)
 	detachFlag(c, &o.detach)
 	exclusive(c, "full", "objects")
@@ -187,7 +150,7 @@ func (a *app) diffPending(c *cobra.Command, name string, o diffOptions) error {
 	var res *platform.Comparison
 	switch {
 	case named && b.CF != "":
-		return wrongCall(c, "%s: это файл .cf, в нем ничего не ждет F7; сравнить его: one diff %[1]s <вторая>", name)
+		return betterCall("%s: это файл .cf, в нем ничего не ждет F7; сравнить его: one diff %[1]s <вторая>", name)
 	case named && b.Agent != nil:
 		res, err = a.agentCompare(c, b, o.full, o.detach)
 	default:
@@ -250,7 +213,7 @@ func (a *app) diffTwo(c *cobra.Command, sides []string, o diffOptions) error {
 	if o.byName {
 		mapping = platform.ByNames
 	}
-	res, err := r.CompareBy(ctx, platform.Conn{File: base}, "diff", files[0], files[1], mapping, o.full)
+	res, err := r.CompareBy(ctx, platform.Conn{File: base}, "diff-two", files[0], files[1], mapping, o.full)
 	if err != nil || a.preview {
 		return err
 	}

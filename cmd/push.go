@@ -36,56 +36,15 @@ func newPushCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "push [база]",
 		Short: "Доставка .cf на базу через агента и сверка с git",
-		Long: `Доставляет .cf в основную конфигурацию базы, через one agent на сервере базы.
-.cf берется из каталога выпусков, тот, что one release выпустил из HEAD, или из
---cf. Без базы это рабочая база проекта (X-prod). Для рабочей базы нужен
---allow-prod, а агенту права prod-act и allow-prod-writes. План (-n) обходится без
---allow-prod.
+		Long: `Доставляет .cf, выпущенный из HEAD, в основную конфигурацию базы через агента на ее сервере. Без
+базы это рабочая база проекта: ей нужны --allow-prod, а на агенте prod-act и allow-prod-writes.
 
-Сначала база сверяется с git, как в one diff: берется свежая конфигурация базы
-данных от ее агента. Если на базе есть правки, которых нет в git, отказ (код 5),
-база не изменена: доставка их затерла бы. С --merge мешают только правки в
-доставляемых объектах. Старая версия из git на базе доставке не мешает: терять
-там нечего. Не мешает и объект, которого на базе еще не было; удаленный там
-считается правкой базы.
-
-Новая конфигурация попадает в основную конфигурацию базы, а база данных работает
-по прежней, пока новую не примут в Конфигураторе (F7). Агент сам ее не
-принимает, поэтому завершать сеансы пользователей не нужно. Шаги агента:
-
-  1. сравнение конфигурации базы данных с основной. Отличия означают чужие
-     непринятые правки: доставки нет, отличия в ответе;
-  2. с --merge то же объединение в служебной базе агента и его сверка:
-     названные объекты с .cf, остальные с прежними. При расхождении отказ
-     (код 5) с причиной, база не изменена;
-  3. выгрузка основной конфигурации в <база>-<время>-before-push.cf;
-  4. загрузка .cf целиком или объединение только объектов --merge: объект
-     заменяется версией из .cf целиком, новый добавляется, остальные объекты
-     базы и их порядок не меняются;
-  5. повторное сравнение: что изменит F7;
-  6. выгрузка основной конфигурации в <база>-<время>-after-push.cf.
-
-Затем one сверяет этот .cf с git, с --merge только доставленные объекты. При
-отличиях код 1, с --cf тоже: сверка всегда с git. Новый объект база хранит в
-другой записи, чем git, это не отличие. Отмена доставки до F7: one cfg rollback.
-
-Если роль из --merge дает права на объект или реквизит, которых в базе нет,
-отказ со списком: в базу эти права не войдут. Нужно назвать в --merge и эти
-объекты или доставить роль без таких прав: --drop-rights. Права, которые не
-вошли, печатаются.
-
---overwrite доставляет поверх правок обоих видов, не попавших в git и не
-принятых, и печатает, что именно затирает.
-
-С -d сверка до доставки проходит как обычно, .cf передается агенту, печатается
-номер операции, и one выходит. Сверки после доставки нет: ее потом делает one
-diff, когда новую конфигурацию примут (F7), а до F7 one diff <база> <файл.cf>
-сравнит с этим .cf основную конфигурацию. Ход и итог доставки: one job.`,
-		Example: `  one push --allow-prod                          HEAD в shop-prod
-  one push shop-test --merge Catalog.Товары --merge CommonModule.Обмен
-  one push shop-test --merge Role.Кладовщик --drop-rights
-  one push -n                                    план, ничего не меняя
-  one push --allow-prod -d                       доставка в фоне, печатает номер операции`,
+База данных работает по прежней конфигурации, пока человек не нажмет F7: сеансы не мешают. Правки
+на базе, которых нет в git или которые ждут F7, дают отказ (код 5), база не тронута. Прежняя
+конфигурация сохраняется на агенте, отменить доставку до F7: one cfg rollback.`,
+		Example: `  one push -n                                  план
+  one push --allow-prod                        HEAD в shop-prod
+  one push shop-test --merge Catalog.Товары    только этот объект`,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if merge = platform.ObjectNames(merge); len(merge) == 0 && c.Flags().Changed("merge") {
 				return wrongCall(c, "--merge без объектов: нужны полные имена, Catalog.Товары")
@@ -168,10 +127,7 @@ diff, когда новую конфигурацию примут (F7), а до 
 			if dropRights { // an agent of an older version does not know it
 				req.Args["drop_rights"] = true
 			}
-			say(a, c, "%s в базу %s (агент %s)", cf, b.Name, b.Agent.Name)
-			if !a.preview {
-				say(a, c, "загружаю .cf на агента: %s", remote)
-			}
+			say(a, c, "Доставка %s в %s, агент %s", a.short(cf), b.Name, b.Agent.Name)
 			// the .cf of the base after stays there, not ours
 			drop, err := a.upload(c, cl, cf, remote, "загруженный .cf остался на агенте")
 			if err != nil {
@@ -204,11 +160,8 @@ diff, когда новую конфигурацию примут (F7), а до 
 					_, _ = fmt.Fprintf(c.ErrOrStderr(), "    %s\n", l)
 				}
 			}
-			if res.Backup != "" {
-				say(a, c, "прежняя основная конфигурация на агенте: %s", res.Backup)
-			}
 			after := filepath.Join(cp.Dir, ".one", "push", res.CF)
-			say(a, c, "скачиваю .cf базы после доставки: %s", res.CF)
+			say(a, c, "Скачивание с агента %s", b.Agent.Name)
 			if err := cl.Download(ctx, res.CF, after); err != nil {
 				return err
 			}
@@ -229,11 +182,11 @@ diff, когда новую конфигурацию примут (F7), а до 
 	}
 	f := c.Flags()
 	a.baseWord(c, &base, viaAgent)
-	f.StringVar(&cf, "cf", "", ".cf вместо выпущенного из HEAD")
-	f.StringSliceVar(&merge, "merge", nil, "только эти объекты (Catalog.Товары или Справочник.Товары); без флага загрузка целиком")
-	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы: не попавшие в git и не принятые (F7)")
-	f.BoolVar(&dropRights, "drop-rights", false, "с --merge: доставить роли без прав на то, чего в базе нет")
-	f.BoolVar(&allowProd, "allow-prod", false, "доставить на рабочую базу (role: prod)")
+	f.StringVar(&cf, "cf", "", "файл: .cf вместо выпущенного из HEAD")
+	f.StringSliceVar(&merge, "merge", nil, "объекты: только эти, Catalog.Товары,Role.Кладовщик; без флага .cf целиком")
+	f.BoolVar(&overwrite, "overwrite", false, "затереть правки базы, которых нет в git или которые ждут F7")
+	f.BoolVar(&dropRights, "drop-rights", false, "с --merge: роли без прав на то, чего в базе нет")
+	f.BoolVar(&allowProd, "allow-prod", false, "разрешить доставку на рабочую базу")
 	detachFlag(c, &detach)
 	return c
 }
@@ -242,14 +195,14 @@ diff, когда новую конфигурацию примут (F7), а до 
 // back.
 func (a *app) sayPending(c *cobra.Command, b *config.Base, pending *platform.Comparison) {
 	if pending != nil && pending.Same {
-		say(a, c, "принимать нечего: конфигурация базы данных %s уже такая же", b.Name)
+		say(a, c, "Принимать нечего: конфигурация базы данных %s уже такая же", b.Name)
 		return
 	}
 	flag := ""
 	if b.Role == config.RoleProd {
 		flag = " --allow-prod"
 	}
-	say(a, c, "осталось принять: Конфигуратор, F7. Передумали: one cfg rollback -b %s%s", b.Name, flag)
+	say(a, c, "дальше: F7 в Конфигураторе %s; отменить доставку: one cfg rollback -b %s%s", b.Name, b.Name, flag)
 }
 
 // releaseOf is the .cf one release made of the commit: the newest
@@ -561,7 +514,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 		if !r.Same() {
 			return r, fmt.Errorf("после доставки %s отличается от git (%s), что именно: выше", subject.Name, r.Base)
 		}
-		say(a, c, "%s = git (%s)", subject.Name, r.Base)
+		say(a, c, "Доставлено в %s: основная конфигурация = git", b.Name)
 		return r, nil
 	}
 	bad := slices.DeleteFunc(slices.Concat(r.Prod, r.Conflicts, r.Merged, r.Ours, r.OldPaths()), func(f string) bool {
@@ -574,7 +527,7 @@ func (a *app) pushCheck(c *cobra.Command, cp *config.Project, b *config.Base, d 
 	if len(d.lost) > 0 {
 		but = ", кроме прав на то, чего в базе нет (--drop-rights)"
 	}
-	say(a, c, "доставленные объекты = git%s; остальные отличия базы выше, их push не трогал", but)
+	say(a, c, "Доставлено в %s: объекты как в git%s; другие отличия базы выше, их push не трогал", b.Name, but)
 	return r, nil
 }
 
@@ -603,10 +556,7 @@ func (a *app) agentLoad(c *cobra.Command, b *config.Base, cf string, updateDB, d
 		return err
 	}
 	remote := fmt.Sprintf("%s-load-%s.cf", b.Name, time.Now().Format("20060102-150405"))
-	say(a, c, "%s в базу %s (агент %s)", file, b.Name, b.Agent.Name)
-	if !a.preview {
-		say(a, c, "загружаю .cf на агента: %s", remote)
-	}
+	say(a, c, "Загрузка %s в %s, агент %s", a.short(file), b.Name, b.Agent.Name)
 	drop, err := a.upload(c, cl, file, remote, "загруженный .cf остался на агенте")
 	if err != nil {
 		return err

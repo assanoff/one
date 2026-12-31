@@ -39,7 +39,7 @@ func say(op *Op, format string, args ...any) {
 
 // connOf is how 1cv8 reaches b: as its admin, else its data user.
 func connOf(b *Base, a cluster.Auth) platform.Conn {
-	return platform.Conn{File: b.File, Server: b.Server, Ref: b.Ref, User: a.User, Password: a.Password}
+	return platform.Conn{Name: b.Name, File: b.File, Server: b.Server, Ref: b.Ref, User: a.User, Password: a.Password}
 }
 
 // designerConn is how the Designer reaches the base of op, past a lock of
@@ -318,7 +318,6 @@ func cfgLoad(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	if err != nil {
 		return err
 	}
-	say(op, "загрузка %s в %s", a.name, op.Base)
 	if _, err := r.Designer(ctx, conn, "cfg-load", "/LoadCfg", a.path); err != nil {
 		return fmt.Errorf("конфигурация не загружена: %w", err)
 	}
@@ -421,7 +420,6 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	defer s.ops.set(op, func(o *Op) { o.Result = res })
 	at := stamp()
 	before := fmt.Sprintf("%s-%s-before-push.cf", op.Base, at)
-	say(op, "есть ли в %s непринятые правки: конфигурация базы данных против основной", op.Base)
 	was, err := r.Compare(ctx, conn, "push-check", platform.DBCfg, platform.MainCfg, false)
 	switch {
 	case err != nil:
@@ -452,7 +450,6 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		}
 		res.LostRights = done.Lost
 	} else {
-		say(op, "основная конфигурация до доставки: %s", before)
 		if err := s.dump(ctx, op, r, conn, "push-before", "/DumpCfg", before); err != nil {
 			return fmt.Errorf("прежняя конфигурация не выгружена, база не тронута: %w", err)
 		}
@@ -464,7 +461,6 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 	if a.mode == "merge" {
 		err = mergeObjects(ctx, op, r, conn, a, done)
 	} else {
-		say(op, "загрузка %s целиком", a.name)
 		if _, err = r.Designer(ctx, conn, "push-load", "/LoadCfg", a.path); err != nil {
 			err = fmt.Errorf("конфигурация не загружена: %w", err)
 		}
@@ -478,7 +474,6 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		return fmt.Errorf("%w\nновая конфигурация уже в основной конфигурации %s, база данных работает по прежней. "+
 			"Принять: Конфигуратор, F7; вернуть: %s", err, op.Base, back)
 	}
-	say(op, "что изменит F7: конфигурация базы данных против основной")
 	now, err := r.Compare(ctx, conn, "push-pending", platform.DBCfg, platform.MainCfg, false)
 	if err != nil {
 		return loaded(fmt.Errorf("отчет о том, что изменит F7, не сделан: %w", err))
@@ -488,7 +483,6 @@ func push(ctx context.Context, s *Server, op *Op, r *platform.Runner) error {
 		writeReport(op, now)
 	}
 	after := fmt.Sprintf("%s-%s-after-push.cf", op.Base, at)
-	say(op, "основная конфигурация после доставки, для сверки с git: %s", after)
 	if err := s.dump(ctx, op, r, conn, "push-after", "/DumpCfg", after); err != nil {
 		return loaded(fmt.Errorf("конфигурация после доставки не выгружена: %w", err))
 	}
@@ -522,7 +516,6 @@ func mergeObjects(ctx context.Context, op *Op, r *platform.Runner, conn platform
 		say(op, "объединять нечего: в %s эти объекты уже как в %s", op.Base, a.name)
 		return nil
 	}
-	say(op, "объединение: из %s берутся %s, остальные объекты остаются как в базе", a.name, strings.Join(a.objects, ", "))
 	if _, err := r.Designer(ctx, conn, "push-merge", "/MergeCfg", a.path, "-Settings", done.Settings); err != nil {
 		return fmt.Errorf("объекты не объединены: %w", err)
 	}
@@ -570,7 +563,6 @@ func (s *Server) rehearse(ctx context.Context, op *Op, r *platform.Runner, conn 
 			_, _ = fmt.Fprintf(op.log, "    %s\n", l)
 		}
 	}
-	say(op, "основная конфигурация до доставки: %s", before)
 	if op.Preview {
 		return done, nil
 	}

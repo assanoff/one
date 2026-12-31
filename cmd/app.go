@@ -121,7 +121,7 @@ func conn(b *config.Base) (platform.Conn, error) {
 	if err != nil {
 		return platform.Conn{}, err
 	}
-	return platform.Conn{File: b.File, Server: b.Server, Ref: b.Ref, User: b.User, Password: pw}, nil
+	return platform.Conn{Name: b.Name, File: b.File, Server: b.Server, Ref: b.Ref, User: b.User, Password: pw}, nil
 }
 
 // project is the project of the current folder with the base -b names or,
@@ -150,9 +150,12 @@ func (a *app) project(c *cobra.Command, baseName string, need bool) (*project.Pr
 		return nil, err
 	}
 	if b.Agent != nil {
-		return nil, config.Refused("база %s доступна через агента %s, а %s через агента не работает "+
-			"(через агента: query, describe, mcp serve, exec, call, run, cfg dump, cfg load, "+
-			"cfg rollback, diff, base dump, base lock, session, push)", b.Name, b.Agent.Name, c.CommandPath())
+		if baseName == "" && c.Flags().Lookup("detach") != nil { // it does work through an agent
+			return nil, config.Refused("база %s доступна через агента %s, такую базу нужно назвать: %s",
+				b.Name, b.Agent.Name, a.callWith("-b", b.Name))
+		}
+		return nil, config.Refused("база %s доступна через агента %s, а %s работает только с базами этой машины, "+
+			"их покажет one ls", b.Name, b.Agent.Name, c.CommandPath())
 	}
 	if b.CF != "" {
 		return nil, config.Refused("%s это файл .cf, а команде нужна база", b.Name)
@@ -187,10 +190,23 @@ func (a *app) standsIn(c *cobra.Command, b *config.Base) {
 	case a.json || b.Instead == "":
 	case b.Skipped != "":
 		say(a, c, "база %s из .env проекта: %s (%s не беру: это копия с данными рядом с другой базой)",
-			b.Name, cmp.Or(b.File, b.Connection()), b.Skipped)
+			b.Name, cmp.Or(a.short(b.File), b.Connection()), a.short(b.Skipped))
 	default:
 		say(a, c, "база %s (копии с данными %s нет)", b.Name, b.Instead)
 	}
+}
+
+// short is a path for a person, from the project of the current folder or
+// from ~.
+func (a *app) short(path string) string {
+	if path == "" {
+		return ""
+	}
+	root := ""
+	if cp, err := a.cfg.FindProject("."); err == nil && cp != nil {
+		root = cp.Dir
+	}
+	return config.ShortPath(root, path)
 }
 
 // newProject is the project named name in the folder root ("" for no

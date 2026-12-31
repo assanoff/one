@@ -31,12 +31,11 @@ func newAgentConnectCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "connect <имя> <url>",
 		Short: "Подключение агента на машине разработчика",
-		Long: `Подключается к агенту, показывает отпечаток его сертификата и, после сверки с
-one agent status на сервере (или --fingerprint), записывает агента в настройки
-one agents.<имя>: url, fingerprint и key, ссылку на ключ, а не сам ключ. После
-этого базы с agent: <имя> читаются через агента.`,
+		Long: `Подключает эту машину к агенту: показывает отпечаток его сертификата и, когда вы сверили его с one
+agent status на сервере, записывает агента в настройки one. Сам ключ не записывает, только ссылку на
+него. Порт, если его нет в адресе, 3230.`,
 		Example: `  one agent connect srv1 https://1c.example.com:3230
-  one agent connect srv1 https://192.0.2.10:3230 --fingerprint 3F:A2:... --key env:ONE_AGENT_KEY_SRV1`,
+  one agent connect srv1 https://192.0.2.10:3230 --fingerprint 3F:A2:... --key file:C:\keys\srv1`,
 		Args: args(2, 2),
 		RunE: func(c *cobra.Command, argv []string) error {
 			name, raw := argv[0], argv[1]
@@ -69,21 +68,21 @@ one agents.<имя>: url, fingerprint и key, ссылку на ключ, а н�
 				}
 			}
 			if a.preview {
-				say(a, c, "записать agents.%s в %s", name, a.cfg.File)
+				say(a, c, "записать agents.%s в %s", name, a.short(a.cfg.File))
 				return nil
 			}
 			if err := setAgent(a.cfg.File, name, u.String(), got, key); err != nil {
 				return err
 			}
-			say(a, c, "agents.%s записан в %s", name, a.cfg.File)
+			say(a, c, "agents.%s записан в %s", name, a.short(a.cfg.File))
 			checkKey(a, c, name, u, got, key)
 			return nil
 		},
 	}
 	c.ValidArgsFunction = operands(a.completeAgent)
 	f := c.Flags()
-	f.StringVar(&fingerprint, "fingerprint", "", "отпечаток из one agent status, сверка без вопроса")
-	f.StringVar(&key, "key", "", "ссылка на ключ (по умолчанию env:ONE_AGENT_KEY_<ИМЯ>)")
+	f.StringVar(&fingerprint, "fingerprint", "", "отпечаток: из one agent status, сверка без вопроса")
+	f.StringVar(&key, "key", "", "ссылка: env:ИМЯ или file:ПУТЬ ключа, по умолчанию env:ONE_AGENT_KEY_<ИМЯ>")
 	f.BoolVarP(&yes, "yes", "y", false, "без вопроса: отпечаток уже сверен")
 	return c
 }
@@ -137,6 +136,7 @@ func checkKey(a *app, c *cobra.Command, name string, u *url.URL, fingerprint, re
 	default:
 		say(a, c, "ключ работает: %s, права %s, базы %s", info.Me.Name, strings.Join(info.Me.Scopes, ","),
 			strings.Join(info.Bases, ", "))
+		say(a, c, "дальше: one ls --agent %s", name)
 	}
 }
 
@@ -178,7 +178,7 @@ func (a *app) agentDump(c *cobra.Command, b *config.Base, file string, db bool) 
 	}
 	_, err = a.agentCF(c, b, cl, which, file)
 	if a.preview && err == nil {
-		say(a, c, "файл с агента будет записан в %s", file)
+		say(a, c, "файл с агента будет записан в %s", a.short(file))
 	}
 	return err
 }

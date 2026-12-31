@@ -76,7 +76,7 @@ func TestDiff(t *testing.T) {
 		{"--pending -n --full", ExitOK, []string{pending + "Full"}},
 		{"--pending copy -n --objects", ExitOK, []string{filepath.Join(h, "copy"), pending}},
 		{"--pending live -n", ExitOK, []string{filepath.Join(h, "live"), pending}}, // prod is only read
-		{"--pending gone", ExitNotFound, []string{"нет файловой базы"}},
+		{"--pending gone", ExitNotFound, []string{"нет базы gone"}},
 		{"--pending vendor", ExitUsage, []string{"это файл .cf", "one diff vendor <вторая>"}},
 		{"--pending copy live", ExitUsage, []string{"лишний аргумент live"}},
 		{"--pending --db", ExitUsage, []string{"--db работает только с двумя конфигурациями"}},
@@ -93,7 +93,7 @@ func TestDiff(t *testing.T) {
 		{before + " " + after + " --db", ExitUsage, []string{"--db работает для баз"}},
 		{before + " " + after + " --full --objects", ExitUsage, nil},
 		{before + " none.cf", ExitNotFound, []string{"нет файла"}},
-		{before + " gone", ExitNotFound, []string{"нет файловой базы"}},
+		{before + " gone", ExitNotFound, []string{"нет базы gone"}},
 		{before + " " + after + " -n", ExitOK, []string{
 			"CREATEINFOBASE", "-FirstFile " + before, "-SecondFile " + after, "-MappingRule ByObjectIDs -ReportType Brief",
 		}},
@@ -204,7 +204,7 @@ func TestCfgMergeExitCodes(t *testing.T) {
 		{"gone --take Catalog.Товары -b vendor", ExitRefused, "файл .cf, а не база"},
 		{"vendor --take Catalog.Товары -b live", ExitRefused, "база live рабочая"},
 		{"vendor --take Catalog.Товары -b live -n", ExitRefused, "база live рабочая"},
-		{"vendor --take Catalog.Товары -b gone", ExitNotFound, "нет файловой базы"},
+		{"vendor --take Catalog.Товары -b gone", ExitNotFound, "нет базы gone"},
 		{"vendor --take Catalog.Товары -b other-one", ExitRefused, "one -C " + other + " cfg merge"},
 	} {
 		code, _, stderr := run(t, append([]string{"cfg", "merge"}, strings.Fields(tc.args)...)...)
@@ -248,7 +248,7 @@ func TestBaseCheck(t *testing.T) {
 		{"-n", ExitOK, []string{shop, "/IBCheckAndRepair -LogAndRefsIntegrity -TestOnly"}},
 		{"copy --repair -n", ExitOK, []string{"before-repair-", "-ReIndex -LogIntegrity -RecalcTotals -BadRefNone", "-TestOnly"}},
 		{"copy --repair --bad-refs clear --no-backup -n", ExitOK, []string{"-LogAndRefsIntegrity -RecalcTotals -BadRefClear"}},
-		{"copy --repair", ExitUsage, []string{"Подтвердите флагом --yes"}},
+		{"copy --repair", ExitUsage, []string{"подтверждает --yes: one base check"}},
 		{"copy --bad-refs clear", ExitUsage, []string{"--bad-refs работает только вместе с --repair"}},
 		{"copy --no-backup", ExitUsage, []string{"--no-backup работает только вместе с --repair"}},
 		{"copy --repair --bad-refs all", ExitUsage, []string{"нужно clear или create"}},

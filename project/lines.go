@@ -75,7 +75,7 @@ func (p *Project) endLines(pl *Plan) error {
 		}
 		pl.LineEnds = append(pl.LineEnds, f)
 	}
-	if len(pl.LineEnds) > 0 {
+	if len(pl.LineEnds) > 0 && p.Runner.Verbose {
 		p.Say("Концы строк приведены к CRLF, как их пишет 1С, файлов: %d", len(pl.LineEnds))
 		p.Line("%s", strings.TrimSpace(firstLines(pl.LineEnds, 20)))
 	}

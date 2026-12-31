@@ -30,9 +30,6 @@ import (
 // Version is stamped at build time: -ldflags "-X github.com/assanoff/one/cmd.Version=v0.1.0".
 var Version = ""
 
-// docs is where the help points for the rest.
-const docs = "https://github.com/assanoff/one#readme"
-
 // app is the state one run of the tree shares: the global flags and the
 // configuration read from them.
 type app struct {
@@ -44,6 +41,8 @@ type app struct {
 	wrong  error  // there is no such file, or keys and descriptions in it are wrong
 
 	unknown []config.UnknownKey // the keys of wrong
+
+	line []string // the call with the answers of a person in it, nil before the first
 
 	log   *slog.Logger    // of --debug
 	taken map[string]bool // the bases it has told of
@@ -69,29 +68,9 @@ func init() {
 func NewRootCmd() *cobra.Command {
 	a := &app{v: viper.New(), log: slog.New(slog.DiscardHandler), taken: map[string]bool{}}
 	root := &cobra.Command{
-		Use:   "one",
-		Short: "Командный интерфейс для баз 1С",
-		Long: `Единый командный интерфейс для типовых задач разработки и администрирования баз
-1С: информационные базы, конфигурация, данные, расширения, сеансы сервера 1С.
-
-Базу задает флаг -b, файл .env проекта (ONE_IB_PATH) или файл настроек. Файл
-настроек не обязателен: файловые базы по соглашению лежат в <home>, по умолчанию
-~/one, проекты в <home>/conf, выпуски .cf в <home>/artifacts. Действующие
-каталоги показывает one config view.
-
-Без команды one показывает состояние и следующий шаг: в каталоге проекта как one
-status, на сервере с агентом как one agent status.
-
-Проект X: репозиторий git с XML-выгрузкой конфигурации. Его базы:
-
-  X-one     база разработки: загрузка правок, проверка модулей, выпуск .cf
-  X         копия с данными, если есть: запросы, код и клиент без -b
-  X-prod    рабочая база: сверка с git и доставка`,
-		Example: `  one ls                              список баз
-  one query -b shop 'ВЫБРАТЬ 1'       запрос к базе
-  one diff shop-one vendor.cf         отличия двух конфигураций
-  one load --update-db                правки из файлов проекта в X-one
-  one release                         .cf из коммита в каталог выпусков`,
+		Use:           "one",
+		Short:         "Командный интерфейс для баз 1С",
+		Long:          `Команды для баз 1С: конфигурация, данные, сеансы, git. Без команды: состояние и следующий шаг.`,
 		Version:       version(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -105,15 +84,16 @@ status, на сервере с агентом как one agent status.
 	root.SetVersionTemplate("one {{.Version}}\n")
 
 	f := root.PersistentFlags()
-	f.StringVarP(&a.dir, "dir", "C", "", "рабочий каталог вместо текущего")
-	f.StringVar(&a.configFile, "config", "", "файл настроек (по умолчанию $ONE_CONFIG, $XDG_CONFIG_HOME/one/config.yaml или ~/.config/one/config.yaml)")
-	f.StringVar(&a.platform, "platform", "", "версия платформы или путь к 1cv8.exe (по умолчанию самая новая)")
-	f.Duration("timeout", 0, "предел одного запуска платформы и ожидания занятой базы у агента (по умолчанию 2h)")
-	f.BoolVarP(&a.preview, "preview", "n", false, "показать команды и шаги, ничего не меняя (то же: --dry-run)")
+	f.SortFlags = false
+	f.BoolVarP(&a.preview, "preview", "n", false, "план: шаги и строки запуска 1cv8, ничего не меняя (или --dry-run)")
+	f.BoolVar(&a.json, "json", false, "данные в stdout и ошибка в stderr в JSON")
 	f.BoolVarP(&a.quiet, "quiet", "q", false, "только ошибки")
-	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора, с шумом реструктуризации; вызовы самого one: --debug")
-	f.BoolVar(&a.debug, "debug", false, "вызовы one (git, 1cv8, COM, агент) и их время, в stderr ($ONE_DEBUG)")
-	f.BoolVar(&a.json, "json", false, "данные в stdout и ошибки в stderr в JSON")
+	f.BoolVarP(&a.verbose, "verbose", "v", false, "весь лог Конфигуратора")
+	f.BoolVar(&a.debug, "debug", false, "что вызывает one (1cv8, git, COM, агент) и сколько это длится, в stderr")
+	f.StringVarP(&a.dir, "dir", "C", "", "каталог: работать как из него")
+	f.StringVar(&a.configFile, "config", "", "файл: настройки, по умолчанию $ONE_CONFIG или ~/.config/one/config.yaml")
+	f.StringVar(&a.platform, "platform", "", "версия: платформы или путь к 1cv8.exe, по умолчанию самая новая")
+	f.Duration("timeout", 0, "срок: предел запуска платформы и ожидания занятой базы у агента, по умолчанию 2h")
 	// --dry-run is the common name of --preview: it is taken too.
 	root.SetGlobalNormalizationFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
 		if name == "dry-run" {
@@ -126,11 +106,10 @@ status, на сервере с агентом как one agent status.
 	group(root, "daily", "Каждый день:", newStatusCmd(a), newLoadCmd(a), newReleaseCmd(a), newPushCmd(a), newQueryCmd(a),
 		newBasesCmd(a, "one ls"))
 	group(root, "flow", "Проект (git с XML-выгрузкой):", newInitCmd(a), newDiffCmd(a), newPullCmd(a))
-	group(root, "cfg", "Конфигурация базы:", newCfgCmd(a))
-	group(root, "data", "Данные базы (COM):", newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newRunCmd(a), newMCPCmd(a))
-	group(root, "ib", "Базы, расширения, обработки:", newBaseCmd(a), newExtCmd(a), newEpfCmd(a))
+	group(root, "base", "База:", newDescribeCmd(a), newExecCmd(a), newCallCmd(a), newRunCmd(a), newMCPCmd(a),
+		newBaseCmd(a), newCfgCmd(a), newExtCmd(a), newEpfCmd(a))
 	group(root, "srv", "Сервер 1С:", newAgentCmd(a), newSessionCmd(a), newJobCmd(a))
-	group(root, "info", "Справочное:", newDoctorCmd(a), newConfigCmd(a), newPlatformCmd(a), newVersionCmd())
+	group(root, "info", "Справочное:", newBasesTopic(), newDoctorCmd(a), newConfigCmd(a), newPlatformCmd(a), newVersionCmd())
 	root.SetHelpCommandGroupID("info")
 	root.SetCompletionCommandGroupID("info")
 	russian(root)

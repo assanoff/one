@@ -110,7 +110,7 @@ func (p *Project) Release(ctx context.Context, o ReleaseOptions) (string, error)
 		}
 	}
 	if p.Preview {
-		p.Say("Затем сверка .cf с %s и перенос в %s", commit, file)
+		p.Say("Затем сверка .cf с %s и перенос в %s", commit, p.Short(file))
 		return file, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -119,7 +119,7 @@ func (p *Project) Release(ctx context.Context, o ReleaseOptions) (string, error)
 	if _, err := fileflow.Replace(stage, file); err != nil {
 		return "", err
 	}
-	p.Say("Выпуск равен %s: %s", commit, file)
+	p.Say("Выпуск равен коммиту %s", commit)
 	return file, nil
 }
 
@@ -188,7 +188,6 @@ func (p *Project) VerifyRoles(ctx context.Context) error {
 			"обычно это полная загрузка из XML: загрузите в базу .cf рабочей базы "+
 			"(one cfg load <файл.cf>) и выполните one cfg export", len(diffs), firstLines(diffs, 20))
 	}
-	p.Say("Права ролей в базе совпадают с git")
 	return nil
 }
 

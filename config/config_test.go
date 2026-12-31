@@ -646,7 +646,7 @@ func TestOldDev(t *testing.T) {
 	}
 	c := home(t, "shop")
 	c.File = `C:\cfg\config.yaml`
-	if s := hint(c); strings.Contains(s, "shop-dev") || !strings.Contains(s, "one base ls") {
+	if s := hint(c); strings.Contains(s, "shop-dev") || !strings.Contains(s, "создать: one base create shop-one; какие есть: one ls") {
 		t.Errorf("no old base: %s", s)
 	}
 	makeBase(t, c.Home, "shop-dev")
@@ -686,5 +686,27 @@ func makeBase(t *testing.T, home, name string) {
 	}
 	if err := os.WriteFile(filepath.Join(home, name, "1Cv8.1CD"), nil, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestShortPath: a path is from the project inside it, from ~ inside the home
+// folder; a neighbour with a like name is neither.
+func TestShortPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, "one", "conf", "shop")
+	other := filepath.Join(filepath.Dir(home), "other")
+	for _, tc := range []struct{ root, path, want string }{
+		{root, filepath.Join(root, ".one", "logs", "x.log"), filepath.Join(".one", "logs", "x.log")},
+		{root, root, filepath.Join("~", "one", "conf", "shop")},
+		{root, root + "2", filepath.Join("~", "one", "conf", "shop2")},
+		{"", filepath.Join(root, "x"), filepath.Join("~", "one", "conf", "shop", "x")},
+		{root, home, home},
+		{root, other, other},
+	} {
+		if got := ShortPath(tc.root, tc.path); got != tc.want {
+			t.Errorf("ShortPath(%q, %q) = %q, want %q", tc.root, tc.path, got, tc.want)
+		}
 	}
 }

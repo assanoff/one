@@ -619,7 +619,7 @@ func TestLocked(t *testing.T) {
 			t.Errorf("%s: %v, started with %q", tc.name, err, got)
 		}
 		log, _, _ := op.log.from(0)
-		if s := string(log); strings.Contains(s, code) || strings.Contains(s, "/UC***") != tc.uc ||
+		if s := string(log); strings.Contains(s, code) ||
 			strings.Contains(s, "кластер не отвечает") != tc.down {
 			t.Errorf("%s: the log is %s", tc.name, s)
 		}

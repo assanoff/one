@@ -84,7 +84,6 @@ func enterpriseRun(ctx context.Context, s *Server, op *Op, r *platform.Runner) e
 		opts = append(opts, "/Execute", a.path)
 	}
 	r.Timeout, r.NoLog = a.timeout, true
-	say(op, "клиент 1С на %s, предел %s", op.Base, a.timeout)
 	res, err := r.Enterprise(ctx, connOf(b, acc), "enterprise-run", opts...)
 	if op.Preview {
 		return err

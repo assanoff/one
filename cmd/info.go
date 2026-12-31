@@ -23,10 +23,37 @@ func newBaseCmd(a *app) *cobra.Command {
 		Use:     "base",
 		Aliases: []string{"ib"},
 		Short:   "Базы: список, создание, копия, .dt, проверка, запуск, запрет входа",
+		Long: `Базы на этой машине: создать, скопировать, выгрузить, проверить, открыть. Вход в базу на сервере
+закрывает агент. Базу называют словом, one base check shop. Какие бывают имена: one help bases.`,
 	}
 	c.AddCommand(newBasesCmd(a, "one base ls"), newBaseCreateCmd(a), newBaseCopyCmd(a), newBaseDumpCmd(a),
 		newBaseRestoreCmd(a), newBaseCheckCmd(a), newBaseOpenCmd(a), newBaseLockCmd(a), newBaseUnlockCmd(a), newBaseRmCmd(a))
 	return c
+}
+
+// newBasesTopic is a page of the help and no command: what -b takes, told once
+// for all the commands.
+func newBasesTopic() *cobra.Command {
+	return &cobra.Command{
+		Use:   "bases",
+		Short: "Как назвать базу и какую берет команда без -b",
+		Long: `Базу называют словом, если работают над ней (one base check shop), и флагом -b, если в ней
+(one query -b shop '...'). Это может быть:
+
+  shop                         имя из настроек или по соглашению
+  C:\Temp\copy                 каталог файловой базы
+  shop@C:\Temp\copy            каталог, а учетная запись от базы shop
+  'File="C:\Temp\copy";'       строка соединения, для серверной Srvr="...";Ref="...";
+
+У проекта X до трех баз. Без имени в его каталоге команда берет одну из них:
+
+  X-one     база разработки: load, release, cfg, ext, base open --designer
+  X         копия с данными: query, describe, exec, call, run, mcp, base; если ее нет, X-one
+  X-prod    рабочая: diff, pull, push, session ls
+
+Каталоги этих баз по соглашению: ~/one/X-one и ~/one/X. Рабочую базу описывают в настройках:
+напрямую one ее не меняет и не читает, только через агента. Какие базы есть: one ls.`,
+	}
 }
 
 // platforms is what one platform reports.
@@ -55,15 +82,9 @@ func newPlatformCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "platform",
 		Short: "Версии платформы и зарегистрированный COM-коннектор",
-		Long: `Сначала установленные версии: версия, * у той, которую one берет по умолчанию,
-состав (designer, thin, com, ibcmd, rac, ras), каталог.
-
-Затем COM-коннектор, comcntr.dll платформы: через него работают команды с данными
-(query, exec, mcp serve...) и агент, с данными и с сеансами кластера. Windows
-видит только зарегистрированный коннектор, и он всегда один: последний regsvr32
-заменяет прежний. Нужен коннектор той версии, которой открывается база, а для
-серверной базы версии сервера; регистрируется он из PowerShell от имени
-администратора, готовые строки regsvr32 печатаются для всех установленных версий.`,
+		Long: `Показывает установленные версии платформы, * у той, что запускается по умолчанию, и COM-коннектор:
+через него работают команды с данными и агент. Коннектор в Windows один, и нужна версия, которой
+открывается база, а для серверной базы версия сервера. Печатает готовые строки regsvr32.`,
 		Example: `  one platform
   one platform --json`,
 		Args: args(0, 0),
@@ -131,34 +152,15 @@ func newConfigCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "config",
 		Short: "Настройки one",
+		Long:  "Что one взял из файла настроек, переменных ONE_* и флагов.",
 	}
 	view := &cobra.Command{
 		Use:   "view",
 		Short: "Действующие настройки: файл, ONE_* и флаги вместе",
-		Long: `Порядок: флаги > переменные ONE_<КЛЮЧ> > файл настроек > умолчание. Файл:
---config, $ONE_CONFIG, $XDG_CONFIG_HOME/one/config.yaml или
-~/.config/one/config.yaml, первое из заданного.
+		Long: `Показывает действующие настройки: флаги, переменные ONE_<КЛЮЧ>, файл и умолчания, они отмечены.
+Файл: --config, иначе $ONE_CONFIG, иначе ~/.config/one/config.yaml; он не обязателен.
 
-  home       каталог файловых баз проектов (X-one)    ONE_HOME       ~/one
-  conf       каталог проектов                         ONE_CONF       <home>/conf
-  artifacts  каталог выпусков .cf (one release)       ONE_ARTIFACTS  <home>/artifacts
-  prod-dir   каталог .cf рабочих баз без агента       ONE_PROD_DIR   нет; --prod-dir
-  platform   версия платформы, --platform             ONE_PLATFORM   самая новая
-  timeout    предел запуска платформы, --timeout      ONE_TIMEOUT    2h
-  agent-wait сколько one job ждет ответа агента       ONE_AGENT_WAIT 5s
-  tab-wait   сколько Tab ждет агентов                 ONE_TAB_WAIT   1s
-  link-wait  сколько one job восстанавливает связь    ONE_LINK_WAIT  5m
-  bases, projects, agents                             только в файле
-
-Файл не обязателен, но если он назван в --config или $ONE_CONFIG, он должен
-быть. Значения, которых никто не задал, в выводе отмечены: "по умолчанию".
-Каталог создает команда, которая в него пишет: one init, one base create,
-one release. У prod-dir умолчания нет, команда, которой он нужен, просит его
-задать.
-
-Ошибки (нет названного файла, неизвестный ключ, неполное описание базы или
-агента) команда называет в stderr и показывает остальное. Другие команды с
-такими настройками не работают; что исправить, показывает и one doctor.`,
+Ошибки в файле называет в stderr и показывает остальное; что исправить, скажет и one doctor.`,
 		Example: `  one config view
   one config view --json`,
 		Args: args(0, 0),

@@ -19,16 +19,6 @@ import (
 	"github.com/assanoff/one/data"
 )
 
-// dataLong ends the help of every data command.
-const dataLong = `
-База задается -b: имя из настроек или по соглашению (shop, shop-one), строка
-соединения или каталог файловой базы. В проекте без -b берется копия с данными
-X, если она есть, иначе база проекта X-one. Пользователь и пароль берутся из
-настроек базы (password: env:ИМЯ).
-Рабочие базы (role: prod) one напрямую не читает, только через агента.
-Работа идет через COM-коннектор (one platform), в конце соединение
-закрывается.`
-
 // formats are the ways query prints rows.
 var formats = []string{"table", "tsv", "json"}
 
@@ -39,22 +29,14 @@ func newQueryCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "query <запрос|->",
 		Short: "Запрос к данным базы, только чтение",
-		Long: `Выполняет запрос на языке запросов 1С и печатает строки: в терминал таблицей, в
-конвейер TSV (строка заголовков, затем строка на запись), с --json в JSON;
-другой вид задает -o. Текст запроса: аргумент или stdin (-). Язык запросов
-данные не меняет.
+		Long: `Выполняет запрос на языке запросов 1С, данные не меняет. В терминал печатает таблицу, в конвейер
+TSV; полные значения только с --json. Вместо запроса "-": текст берется из stdin.
 
-Параметры: -p Имя=значение для строки; -p Имя:=JSON для числа, булева, ссылки,
-даты или списка. Ссылка и дата записываются как {"type": "...", "id": "..."}, так же
-их возвращает запрос с --json; список для В (&Имя) записывается массивом.
-
-В таблице длинные значения обрезаны; в таблице и TSV ссылки показаны
-представлением. Полные значения дает --json.
-` + dataLong,
-		Example: `  one query "ВЫБРАТЬ ПЕРВЫЕ 5 Код, Наименование ИЗ Справочник.Номенклатура"
-  one query -b shop -p Код=00-001234 "ВЫБРАТЬ Ссылка ИЗ Справочник.Номенклатура ГДЕ Код = &Код"
-  one query -p 'Начало:={"type":"Date","id":"2026-12-01T00:00:00"}' - < запрос.txt
-  one query --json --limit 0 "ВЫБРАТЬ Код ИЗ Справочник.Валюты" | jq '.rows[].Код'`,
+Параметры: -p Имя=строка, а -p Имя:=JSON для числа, булева, списка, даты и ссылки. Дата и ссылка
+выглядят как в ответе с --json: {"type": "Date", "id": "2026-12-01T00:00:00"}.`,
+		Example: `  one query "ВЫБРАТЬ ПЕРВЫЕ 5 Код, Наименование ИЗ Справочник.Товары"
+  one query -b shop -p Код=001 "ВЫБРАТЬ Ссылка ИЗ Справочник.Товары ГДЕ Код = &Код"
+  one query --json --limit 0 - < запрос.txt`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			switch {
@@ -112,11 +94,11 @@ func newQueryCmd(a *app) *cobra.Command {
 			return printRows(c.OutOrStdout(), res, format == "tsv")
 		},
 	}
-	a.baseFlag(c, &base, readable)
+	a.baseFlag(c, &base, readable, notData)
 	f := c.Flags()
-	f.StringArrayVarP(&params, "param", "p", nil, "параметр запроса: Имя=строка или Имя:=JSON")
-	f.IntVar(&limit, "limit", 1000, "наибольшее число строк (0 без предела)")
-	f.StringVarP(&format, "output", "o", "", "вывод: table, tsv или json (по умолчанию table в терминал, tsv в конвейер)")
+	f.StringArrayVarP(&params, "param", "p", nil, "Имя=строка: или Имя:=JSON, параметр запроса")
+	f.IntVar(&limit, "limit", 1000, "число: строк не больше, по умолчанию 1000, 0 без предела")
+	f.StringVarP(&format, "output", "o", "", "вид: table, tsv или json; по умолчанию table в терминал, tsv в конвейер")
 	_ = c.RegisterFlagCompletionFunc("output", cobra.FixedCompletions(formats, cobra.ShellCompDirectiveNoFileComp))
 	return c
 }
@@ -175,18 +157,11 @@ func newDescribeCmd(a *app) *cobra.Command {
 		Use:        "describe <вид|Вид.Имя>",
 		SuggestFor: []string{"get"},
 		Short:      "Объекты метаданных одного вида или состав одного объекта",
-		Long: `Вид дает список его объектов по имени. Вид на любом языке, во множественном или
-единственном числе: Catalogs, Справочники, Catalog, Справочник.
-Виды: ` + strings.Join(data.Kinds(), ", ") + `.
-
-Полное имя, тоже на любом языке, дает состав объекта: поля с типами в записи языка
-запросов (Строка(150), Число(15,2), Справочник.Номенклатура), табличные части,
-значения перечисления.
-` + dataLong,
+		Long: `По виду печатает список его объектов, по полному имени состав объекта: поля с типами, табличные
+части, значения. Вид на любом языке: Справочники, Catalogs, Документ.Заказ; все виды покажет Tab.`,
 		Example: `  one describe Справочники
-  one describe Документы --contains заказ -b shop
-  one describe Справочник.Номенклатура
-  one describe РегистрНакопления.ТоварыНаСкладах -b shop --json`,
+  one describe Документы --contains заказ
+  one describe Справочник.Товары -b shop`,
 		Args:              args(1, 1),
 		ValidArgsFunction: operands(cobra.FixedCompletions(data.Kinds(), cobra.ShellCompDirectiveNoFileComp)),
 		RunE: func(c *cobra.Command, operands []string) error {
@@ -208,8 +183,8 @@ func newDescribeCmd(a *app) *cobra.Command {
 			return a.listObjects(c, b, name, contains)
 		},
 	}
-	a.baseFlag(c, &base, readable)
-	c.Flags().StringVar(&contains, "contains", "", "для вида: только объекты, в имени или синониме которых есть эта строка")
+	a.baseFlag(c, &base, readable, notData)
+	c.Flags().StringVar(&contains, "contains", "", "строка: для вида, только объекты с ней в имени или синониме")
 	return c
 }
 

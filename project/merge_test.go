@@ -319,7 +319,7 @@ func TestDeployMerge(t *testing.T) {
 	if !slices.Equal(s.runs, want) {
 		t.Errorf("runs\n%q\nwant\n%q", s.runs, want)
 	}
-	if !strings.Contains(s.out.String(), "Через служебную базу: изменен Configuration.xml") {
+	if !strings.Contains(s.out.String(), "Правка собирается в служебной базе: изменен Configuration.xml") {
 		t.Errorf("the way is not told:\n%s", s.out.String())
 	}
 	if data, _ := os.ReadFile(s.state().dumpInfo()); string(data) != "v2" {
@@ -385,13 +385,13 @@ func TestDeployWay(t *testing.T) {
 		runs   []string
 		say    string
 	}{
-		{"an object", edit, DeployOptions{}, []string{"shop-one /DumpConfigToFiles", "shop-one /LoadConfigFromFiles"}, "Частичная загрузка"},
-		{"--merge", edit, DeployOptions{Merge: true}, scratch, "Через служебную базу: задан --merge"},
+		{"an object", edit, DeployOptions{}, []string{"shop-one /DumpConfigToFiles", "shop-one /LoadConfigFromFiles"}, "Загружено в shop-one: объектов 1 (Catalogs/Товары)"},
+		{"--merge", edit, DeployOptions{Merge: true}, scratch, "Правка собирается в служебной базе: задан --merge"},
 		{"a role", func(s *shop) {
 			edit(s)
 			put(t, s.Root, "Roles/Админ/Ext/Rights.xml", wide, time.Now().Add(time.Minute))
-		}, DeployOptions{}, scratch, "Через служебную базу: изменена роль Roles/Админ"},
-		{"--full", edit, DeployOptions{Full: true}, []string{"shop-one /LoadConfigFromFiles"}, "может расширить при ней права ролей"},
+		}, DeployOptions{}, scratch, "Правка собирается в служебной базе: изменена роль Roles/Админ"},
+		{"--full", edit, DeployOptions{Full: true}, []string{"shop-one /LoadConfigFromFiles"}, "Права ролей при ней могут расшириться"},
 		{"an empty base", func(s *shop) {
 			put(t, s.snapDir("files"), "Configuration.xml", conf("Language.Русский"), time.Now())
 		}, DeployOptions{Merge: true}, []string{"shop-one /DumpConfigToFiles", "shop-one /LoadConfigFromFiles"}, "еще нет конфигурации"},

@@ -53,8 +53,9 @@ one init -n shop     # что будет сделано
 one init shop
 ```
 
-`init` создает базу `shop-one`, загружает в нее конфигурацию, выгружает ее в `<conf>\shop` и делает первый
-коммит. Прерванный `init` продолжается повторным запуском. Проект, в котором уже есть коммиты, он
+`init` создает базу `shop-one`, загружает в нее конфигурацию (из `.cf`, а не из XML: права ролей не расширяются),
+выгружает ее в `<conf>\shop` и делает первый коммит, `init: prod <дата> (<откуда>)`. Прерванный `init` продолжается
+повторным запуском, с `--no-commit` повторный запуск делает только коммит. Проект, в котором уже есть коммиты, он
 не трогает.
 
 Для большой конфигурации увеличьте предел одного запуска платформы: `one --timeout 6h init shop`.
@@ -81,6 +82,7 @@ ONE_PASSWORD=...
 |---|---|
 | `load`, `release`, `cfg ...`, `ext ...`, `base open --designer` | `shop-one` |
 | `query`, `describe`, `exec`, `call`, `run`, `mcp serve`, `base open`, `base dump`, `base check` | `shop`, если она есть, иначе `shop-one` |
+| `base restore`, `base rm`, `base lock`, `base unlock`, `session kill`, `cfg rollback` | только названная |
 | `push`, `session ls` | `shop-prod` |
 
 Когда копии с данными нет, one пишет в stderr, что взял базу проекта.

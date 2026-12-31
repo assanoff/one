@@ -24,7 +24,7 @@ import (
 // takes for other words.
 const (
 	mainOf  = "1Cv8.1CD"
-	dbOf    = "db"
+	dbOf    = "1Cv8.db"
 	spelled = "<StandardAttributes>как было</StandardAttributes>\n"
 )
 
@@ -330,7 +330,7 @@ func TestPull(t *testing.T) {
 		t.Errorf("the same pull again = %d\n%s%s", code, out, errOut)
 	}
 	s.set(t, "shop-prod", all("1", "1", "1"))
-	if code, out, errOut = run(t, "pull"); code != ExitOK || !strings.Contains(out, "отличий нет") || !strings.Contains(errOut, "Переносить нечего") {
+	if code, out, errOut = run(t, "pull"); code != ExitOK || !strings.Contains(out, "отличий нет") || !strings.Contains(errOut, "переносить нечего") {
 		t.Errorf("pull of nothing = %d\n%s%s", code, out, errOut)
 	}
 

@@ -180,6 +180,7 @@ func (r *Runner) compareBy(ctx context.Context, conn Conn, step, first, second, 
 	if err != nil {
 		return nil, err
 	}
+	step += "-again" // a step without words: one line for all the runs it takes
 	if c.Same {
 		if c, err = same(ctx, conn, step, dir, first, second, mapping, full); err != nil {
 			return nil, err
@@ -203,7 +204,6 @@ func (r *Runner) compareBy(ctx context.Context, conn Conn, step, first, second, 
 func (r *Runner) sameTwice(ctx context.Context, conn Conn, step, dir, first, second, mapping string, full bool) (
 	*Comparison, error,
 ) {
-	r.say("отличий нет, проверяю еще раз: изредка платформа отвечает так и о разных конфигурациях")
 	var sums []string
 	files := []string{first, second}
 	for i, cfg := range files {

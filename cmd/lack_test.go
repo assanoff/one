@@ -72,7 +72,7 @@ func TestQuestions(t *testing.T) {
 		{"base lock", []answer{{agents, ctrlC}}, ExitInterrupt, "", ""},
 
 		// An argument, and an argument with the base: one line for both.
-		{"base rm -n", []answer{{"имя|каталог: 1 dev (dev, " + filepath.Join(h, "dev") + "), 2 temp (scratch, ", "2"}}, ExitOK, "Удаление базы " + filepath.Join(h, "temp"), "base rm -n temp"},
+		{"base rm -n", []answer{{"имя|каталог: 1 dev (dev, " + filepath.Join(h, "dev") + "), 2 temp (scratch, ", "2"}}, ExitOK, "Удаление базы temp (", "base rm -n temp"},
 		{"base create -n", []answer{{"имя|каталог: 1 new (dev, " + filepath.Join(h, "new") + ")\nномер в списке или имя [new]: ", "x"}, {"x: такого нет", ctrlC}}, ExitInterrupt, "", ""},
 		{"init --platform none", []answer{{"проект: 1 crm", "c"}}, ExitNotFound, "none", "init --platform none crm"},
 		{"describe", []answer{{"еще ", "Catalogs"}, {"база: ", "a-prod"}}, ExitRefused, noKey, "describe Catalogs -b a-prod"},

@@ -69,15 +69,8 @@ func newBasesCmd(a *app, path string) *cobra.Command {
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "Список баз",
-		Long: `Базы из настроек и базы проектов по соглашениям: X-one и копия с данными X,
-если она есть. Звездочка у баз проекта, которому принадлежит текущий каталог.
-Пароли не показываются, в --json видно, откуда они берутся (env:, file:, .env
-проекта). В конвейере нет заголовка и звездочки, поля через табуляцию: имя, роль,
-соединение, где описана.
-
-С --agent <имя> печатаются базы, которые отдает агент (ключу нужно право read):
-имя, роль и описана ли база в настройках здесь. Для неописанных печатаются
-готовые строки в раздел bases:. Если агент в настройках один, имя не нужно.`,
+		Long: `Базы из настроек и базы проектов: имя, роль, соединение, где описана. Звездочка у баз проекта
+текущего каталога. С --agent базы, которые отдает агент, и строки, которых не хватает в настройках.`,
 		Example: "  " + path + "\n  " + path + " --json\n  " + path + " --agent srv1     какие базы есть на сервере",
 	}
 	c.Args = func(c *cobra.Command, argv []string) error {
@@ -99,7 +92,7 @@ func newBasesCmd(a *app, path string) *cobra.Command {
 		}
 		return a.completeAgent(c, argv, typed)
 	}
-	c.Flags().Var(&ag, "agent", "базы, которые отдает агент; если агентов несколько, --agent <имя>")
+	c.Flags().Var(&ag, "agent", "базы, которые отдает агент; агентов несколько: --agent <имя>")
 	c.Flags().Lookup("agent").NoOptDefVal = "true"
 	_ = c.RegisterFlagCompletionFunc("agent", a.completeAgent)
 	return c
@@ -155,7 +148,7 @@ func (a *app) listBases(c *cobra.Command) error {
 		return err
 	}
 	if len(rows) == 0 {
-		say(a, c, "баз нет: здесь базы проектов (новый проект: one init <проект>) и описанные в bases в %s", a.cfg.File)
+		say(a, c, "баз нет: здесь базы проектов (новый проект: one init <проект>) и описанные в bases в %s", a.short(a.cfg.File))
 	}
 	return nil
 }
@@ -253,7 +246,7 @@ func (a *app) agentBases(c *cobra.Command, name string) error {
 	case len(rows) == 0:
 		say(a, c, "агент %s: вашему ключу баз не видно (one agent key ls на сервере)", ag.Name)
 	case len(lines) > 0:
-		say(a, c, "не описаны здесь; строки для bases: в %s\n%s", a.cfg.File, strings.Join(lines, "\n"))
+		say(a, c, "не описаны здесь; строки для bases: в %s\n%s", a.short(a.cfg.File), strings.Join(lines, "\n"))
 	}
 	return nil
 }

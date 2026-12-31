@@ -25,13 +25,9 @@ func newAgentConfigCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "config",
 		Short: "Настройки агента и его пароли",
-		Long: `Меняет agent.yaml, не открывая его: комментарии и порядок ключей остаются, а
-настройки, с которыми агент не запустился бы, не записываются. Ключ пишут через
-точку: limits.rows, bases.shop-prod.role.
-
-Пароли, токены и ключи подписи лежат отдельно, в secrets.yaml, в agent.yaml на них
-только ссылки. С мастер-паролем (one agent init, one agent passwd) они
-зашифрованы: записать новый можно без него, прочитать нельзя.`,
+		Long: `Меняет agent.yaml, сохраняя комментарии. Настройки, с которыми агент не запустился бы, не запишет.
+Ключ пишут через точку: limits.rows, bases.shop-prod.role. Пароли лежат в secrets.yaml, в agent.yaml
+на них только ссылки.`,
 		Example: `  one agent config view
   one agent config set limits.rows 500
   one agent config set bases.shop-prod.admin.password    спросит пароль`,
@@ -137,18 +133,14 @@ func newAgentConfigSetCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "set [ключ] [значение]",
 		Short: "Запись настройки или пароля",
-		Long: `Со значением записывает его в agent.yaml. Значение пишут как в YAML, список:
-"[done, failed]". Агент увидит его после перезапуска.
+		Long: `Со значением записывает его в agent.yaml, список так: "[done, failed]". Агент увидит его после
+перезапуска.
 
-Без значения записывает секрет: пароль, токен, ключ подписи. Команда спрашивает
-его, не показывая на экране, из скрипта берет из stdin и кладет в secrets.yaml.
-Работающий агент берет новый пароль сразу.
-
-Без ключа спрашивает все секреты, которых не хватает.`,
+Без значения спрашивает секрет (пароль, токен) или берет его из stdin и пишет в secrets.yaml, агент
+берет его сразу. Без ключа спрашивает все секреты, которых не хватает.`,
 		Example: `  one agent config set limits.rows 500
   one agent config set bases.shop-prod.admin.password
-  Get-Content D:\keys\admin.txt | one agent config set bases.shop-prod.admin.password
-  one agent config set`,
+  Get-Content D:\keys\admin.txt | one agent config set bases.shop-prod.admin.password`,
 		Args: func(c *cobra.Command, argv []string) error {
 			if len(argv) > 2 { // not repeated: a password may be among them
 				return wrongCall(c, "нужны ключ и значение; значение с пробелами берут в кавычки")
@@ -207,7 +199,7 @@ func (a *app) setSecret(c *cobra.Command, was *agent.Config, key string) (err er
 		name = key
 		now, err = edited(was, key, setKey(key, textNode(agent.SecretRef+name)))
 		if now != nil && now.Ref(key) == "" && slices.Contains(now.Keys(), key) {
-			return usageError{fmt.Errorf("%s не секрет, нужно значение: one agent config set %s ЗНАЧЕНИЕ", key, key)}
+			return betterCall("%s не секрет, нужно значение: one agent config set %s ЗНАЧЕНИЕ", key, key)
 		}
 		if err != nil {
 			return err
@@ -305,8 +297,7 @@ func newAgentConfigUnsetCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "unset <ключ>",
 		Short: "Удаление настройки: действует умолчание",
-		Long: `Убирает ключ из agent.yaml, а с ним и секрет, если на него больше ничто не
-ссылается.`,
+		Long:  `Убирает ключ из agent.yaml, а с ним и секрет, если на него больше ничто не ссылается.`,
 		Example: `  one agent config unset limits.rows
   one agent config unset cluster.password`,
 		Args: args(1, 1),
@@ -342,11 +333,8 @@ func newAgentConfigViewCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "view",
 		Short: "Действующие настройки агента",
-		Long: `Показывает настройки из agent.yaml вместе с умолчаниями, они отмечены: "по
-умолчанию". Вместо паролей и других секретов "задан" или "не задан"; значения
-показывает --secrets, для зашифрованных нужен мастер-пароль.
-
-Ошибки в agent.yaml команда называет в stderr и показывает остальное.`,
+		Long: `Показывает настройки из agent.yaml вместе с умолчаниями, они отмечены. Вместо паролей "задан" или
+"не задан"; значения покажет --secrets, для зашифрованных нужен мастер-пароль.`,
 		Example: `  one agent config view
   one agent config view --secrets`,
 		Args: args(0, 0),

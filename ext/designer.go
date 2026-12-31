@@ -50,15 +50,19 @@ func Load(ctx context.Context, r *platform.Runner, conn platform.Conn, src, name
 		}
 		opts = []string{"/LoadConfigFromFiles", src}
 	}
-	_, err := r.Designer(ctx, conn, "ext-load", append(opts, "-Extension", name)...)
-	return err
+	if _, err := r.Designer(ctx, conn, "ext-load", append(opts, "-Extension", name)...); err != nil {
+		return fmt.Errorf("расширение %s не загружено: %w", name, err)
+	}
+	return nil
 }
 
 // Apply updates the database for the extension name: its changes take
 // effect.
 func Apply(ctx context.Context, r *platform.Runner, conn platform.Conn, name string) error {
-	_, err := r.Designer(ctx, conn, "ext-apply", "/UpdateDBCfg", "-Extension", name)
-	return err
+	if _, err := r.Designer(ctx, conn, "ext-apply", "/UpdateDBCfg", "-Extension", name); err != nil {
+		return fmt.Errorf("расширение %s загружено, но база данных не обновлена: %w", name, err)
+	}
+	return nil
 }
 
 // Export writes the extension name of the base into dir as XML; with name
@@ -69,14 +73,18 @@ func Export(ctx context.Context, r *platform.Runner, conn platform.Conn, name, d
 		which = []string{"-Extension", name}
 	}
 	opts := append([]string{"/DumpConfigToFiles", dir, "-Format", "Hierarchical"}, which...)
-	_, err := r.Designer(ctx, conn, "ext-export", opts...)
-	return err
+	if _, err := r.Designer(ctx, conn, "ext-export", opts...); err != nil {
+		return fmt.Errorf("расширение не выгружено: %w", err)
+	}
+	return nil
 }
 
 // Remove deletes the extension name from the base, with the data it kept.
 func Remove(ctx context.Context, r *platform.Runner, conn platform.Conn, name string) error {
-	_, err := r.Designer(ctx, conn, "ext-rm", "/DeleteCfg", "-Extension", name)
-	return err
+	if _, err := r.Designer(ctx, conn, "ext-rm", "/DeleteCfg", "-Extension", name); err != nil {
+		return fmt.Errorf("расширение %s не удалено: %w", name, err)
+	}
+	return nil
 }
 
 // DumpTarget writes what Build needs of the base's configuration into

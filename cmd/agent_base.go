@@ -25,9 +25,8 @@ func newAgentBaseCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "base",
 		Short: "Базы, которые отдает агент",
-		Long: `Агент обслуживает только базы из agent.yaml. Эти команды записывают их туда, а
-пароли в secrets.yaml; самих баз 1С они не меняют. Работающий агент увидит новую
-базу после перезапуска.`,
+		Long: `Базы, которые отдает агент. Команды пишут их в agent.yaml, а пароли в secrets.yaml, самих баз 1С не
+меняют. Работающий агент увидит новую базу после перезапуска.`,
 		Example: `  one agent base add shop-prod
   one agent base ls
   one agent base rm shop-prod`,
@@ -70,16 +69,14 @@ func newAgentBaseAddCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "add [имя]",
 		Short: "Добавление базы и паролей к ней",
-		Long: `Спрашивает то, чего нет во флагах: базу кластера, роль, двух пользователей 1С и их
-пароли. Один пользователь читает данные, другим агент запускает Конфигуратор и
-закрывает вход. Проверяет, что оба входят, и записывает базу; если пароль не
-подошел, спрашивает его еще раз.
+		Long: `Спрашивает то, чего нет во флагах: базу кластера, роль, двух пользователей 1С и их пароли,
+проверяет, что они входят, и записывает базу. Один пользователь читает данные, другой запускает
+Конфигуратор.
 
-В скрипте вопросов нет: недостающее берется по умолчанию, а команды, которыми
-задать пароли, печатаются.`,
+В скрипте вопросов нет: недостающее берется по умолчанию, а команды для паролей печатаются.`,
 		Example: `  one agent base add shop-prod
-  one agent base add shop-copy --file C:\1C\bases\shop-copy --role data
-  one agent base add shop-prod --ref shop --role prod --data-user ro --admin-user admin`,
+  one agent base add shop-prod --ref shop --role prod --data-user ro --admin-user admin
+  one agent base add shop-copy --file C:\1C\bases\shop-copy --role data`,
 		Args: args(0, 1),
 		RunE: func(c *cobra.Command, argv []string) error {
 			was, err := agent.LoadConfig(dir)
@@ -119,11 +116,11 @@ func newAgentBaseAddCmd(a *app) *cobra.Command {
 	}
 	agentDir(c, &dir)
 	f := c.Flags()
-	f.StringVar(&b.Ref, "ref", "", "имя базы в кластере")
-	f.StringVar(&b.File, "file", "", "каталог файловой базы вместо --ref")
-	f.StringVar((*string)(&b.Role), "role", "", "роль базы: "+strings.Join(config.Roles, ", ")+" (по умолчанию prod)")
-	f.StringVar(b.Data.User, "data-user", *b.Data.User, "пользователь 1С для чтения данных; пустой: в базе нет пользователей")
-	f.StringVar(b.Admin.User, "admin-user", *b.Admin.User, "пользователь 1С для Конфигуратора; пустой: не нужен")
+	f.StringVar(&b.Ref, "ref", "", "имя: базы в кластере")
+	f.StringVar(&b.File, "file", "", "каталог: файловой базы вместо --ref")
+	f.StringVar((*string)(&b.Role), "role", "", "роль: "+strings.Join(config.Roles, ", ")+"; по умолчанию prod")
+	f.StringVar(b.Data.User, "data-user", *b.Data.User, "имя: кто в 1С читает данные, по умолчанию ro; пустое: без пользователя")
+	f.StringVar(b.Admin.User, "admin-user", *b.Admin.User, "имя: кем запускать Конфигуратор, по умолчанию admin; пустое: не нужен")
 	exclusive(c, "ref", "file")
 	_ = c.MarkFlagDirname("file")
 	_ = c.RegisterFlagCompletionFunc("role", cobra.FixedCompletions(config.Roles, cobra.ShellCompDirectiveNoFileComp))
@@ -346,8 +343,7 @@ func newAgentBaseLsCmd(a *app) *cobra.Command {
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "Базы агента, роли и есть ли пароли",
-		Long: `Показывает базы из agent.yaml: роль, где лежит, пользователи 1С и заданы ли их
-пароли.`,
+		Long:    `Базы из agent.yaml: роль, где лежит, пользователи 1С и заданы ли их пароли.`,
 		Example: `  one agent base ls
   one agent base ls --json`,
 		Args: args(0, 0),

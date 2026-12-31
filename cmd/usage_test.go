@@ -42,13 +42,14 @@ func TestWrongCall(t *testing.T) {
 		{"ext build", "нужно указать <src>\nвызов: one ext build <src> --for <каталог|база> [-o <каталог>]\n"},
 		{"ext build src", "нужен флаг --for\nвызов: one ext build <src> --for <каталог|база> [-o <каталог>]\n"},
 		{"ext rm --name x", "нет флага --name\nвызов: one ext rm <имя>\n"},
-		{"base restore C:\\1C\\shop.dt -b shop --yes", "файл задает --from: one base restore shop --from C:\\1C\\shop.dt\nвызов: one base restore <база> --from <файл.dt>\n"},
+		{"base restore C:\\1C\\shop.dt -b shop --yes", "файл задает --from: one base restore shop --from C:\\1C\\shop.dt\n"},
 		{"base restore shop.dt", "файл задает --from: one base restore БАЗА --from shop.dt\n"},
 		{"base restore shop", "нужен флаг --from\n"},
-		{"release C:\\1C\\shop.cf --no-check", "куда писать, говорит -o: one release -o C:\\1C\\shop.cf --no-check\nвызов: one release [-o <файл.cf|каталог>]\n"},
+		{"release C:\\1C\\shop.cf --no-check", "куда писать, говорит -o: one release -o C:\\1C\\shop.cf --no-check\n"},
 		{"release shop", "лишний аргумент shop: команда работает без аргументов\nвызов: one release [-o <файл.cf|каталог>]\n"},
+		{"release -o nosuch", "каталога nosuch нет. Создать его и положить .cf туда: one release -o nosuch/\n"},
 		{"cfg dump -b shop x.cf", "куда писать, говорит -o: one cfg dump -b shop -o x.cf\n"},
-		{"base dump x.dt", "куда писать, говорит -o: one base dump -o x.dt\nвызов: one base dump [база] [-o <файл.dt>]\n"},
+		{"base dump x.dt", "куда писать, говорит -o: one base dump -o x.dt\n"},
 		{"base dump shop C:/Temp/x.dt", "куда писать, говорит -o: one base dump shop -o C:/Temp/x.dt\n"},
 		{"base dump shop crm", "лишний аргумент crm\n"},
 		{"epf build src x.epf", "куда писать, говорит -o: one epf build src -o x.epf\n"},
@@ -63,26 +64,25 @@ func TestWrongCall(t *testing.T) {
 		{"pull shop crm --all", "--all и имена проектов (shop, crm) вместе нельзя"},
 		{"diff shop --all", "--all и имена проектов (shop) вместе нельзя"},
 		{"diff --apply", "нет флага --apply\n"},
-		{"pull --apply shop", "--apply не нужен: one pull переносит правки прода; только сверить: one diff\n" +
-			"вызов: one pull [--all | <проект>...]\n"},
-		{"cfg compare -b shop-one --with main --json=false", "нет команды one cfg compare, вместо нее one diff\nсправка: one cfg -h\n"},
+		{"pull --apply shop", "--apply не нужен: one pull переносит правки прода; только сверить: one diff\n"},
+		{"cfg compare -b shop-one --with main --json=false", "нет команды one cfg compare, вместо нее one diff\n"},
 		{"epf unpack x.epf -o src", "нет команды one epf unpack, вместо нее one epf export\n"},
-		{"deploy --update-db", "нет команды one deploy, вместо нее one load\nсправка: one -h\n"},
+		{"deploy --update-db", "нет команды one deploy, вместо нее one load\n"},
 		{"cluster lock -b shop --code x", "нет команды one cluster lock, вместо нее one base lock\n"},
 		{"cluster session list", "нет команды one cluster session list, вместо нее one session ls\n"},
 		{"cluster", "нет команды one cluster, вместо нее one session ("},
 		{"help cluster unlock", "нет команды one cluster unlock, вместо нее one base unlock\n"},
-		{"agent user add alice --scope read", "нет команды one agent user add, вместо нее one agent key add\nсправка: one agent -h\n"},
+		{"agent user add alice --scope read", "нет команды one agent user add, вместо нее one agent key add\n"},
 		{"agent user", "нет команды one agent user, вместо нее one agent key\n"},
 		{"agent user bogus", "нет команды one agent user, вместо нее one agent key\n"},
 		{"ext apply --name x", "вместо нее one ext load --update-db\n"},
 		{"agent notify test ci", "лишний аргумент ci\nвызов: one agent notify <получатель>\n"},
 		{"platform com", "лишний аргумент com: команда работает без аргументов\nвызов: one platform\n"},
-		{"stauts", "нет команды one stauts; есть похожая: one status\nсправка: one -h\n"},
+		{"stauts", "нет команды one stauts; есть похожая: one status\n"},
 		{"stauts --all", "нет команды one stauts;"},
 		{"stauts -h", "нет команды one stauts;"},
 		{"-n bogus", "нет команды one bogus\n"},
-		{"copy a b", "нет команды one copy; есть one base copy\nсправка: one -h\n"},
+		{"copy a b", "нет команды one copy; есть one base copy\n"},
 		{"lock shop --code x", "нет команды one lock; есть one base lock\n"},
 		{"ps", "есть one session ls\n"},
 		{"backup", "есть one base dump\n"},
@@ -93,8 +93,8 @@ func TestWrongCall(t *testing.T) {
 		{"plan", "нет команды one plan; что сделает команда, покажет ее флаг -n: one load -n\n"},
 		{"cfg ls", "нет команды one cfg ls; есть one ls, one base ls, one ext ls\n"},
 		{"base sesion", "нет команды one base sesion; есть похожая: one session\n"},
-		{"chek", "есть похожая: one cfg check, one base check\n"},
-		{"cfg chek", "нет команды one cfg chek; есть похожая: one cfg check\nсправка: one cfg -h\n"},
+		{"chek", "есть похожая: one base check, one cfg check\n"},
+		{"cfg chek", "нет команды one cfg chek; есть похожая: one cfg check\n"},
 		{"cfg chek --baseline", "нет команды one cfg chek;"},
 		{"session kil 12", "есть похожая: one session kill\n"},
 		{"help bogus", "нет команды one bogus"},
@@ -106,6 +106,33 @@ func TestWrongCall(t *testing.T) {
 				t.Errorf("exit %d, stdout %q, stderr:\n%s\nwant %q", code, out, stderr, tc.want)
 			}
 		})
+	}
+}
+
+// TestBetterCall: an error with the right call in it says nothing more: neither
+// how the command is called nor where its help is.
+func TestBetterCall(t *testing.T) {
+	h := emptyHome(t)
+	makeBase(t, h, "shop-one")
+	for call, want := range map[string]string{
+		"deploy":                       "one load",
+		"copy a b":                     "one base copy",
+		"stauts":                       "one status",
+		"plan":                         "one load -n",
+		"release C:/Temp/shop.cf":      "one release -o C:/Temp/shop.cf",
+		"release -o nosuch":            "one release -o nosuch/",
+		"base restore shop.dt -b shop": "one base restore shop --from shop.dt",
+		"cfg dump -d -o x.cf":          "one job get <номер> -o x.cf",
+		"pull --apply":                 "one diff",
+		"base rm shop-one":             "one base rm shop-one --yes",
+	} {
+		code, _, stderr := run(t, strings.Fields(call)...)
+		if code != ExitUsage || !strings.HasSuffix(stderr, want+"\n") || strings.Count(stderr, "\n") != 1 {
+			t.Errorf("one %s: exit %d\n%s\nwant one line with %s", call, code, stderr, want)
+		}
+	}
+	if _, _, stderr := run(t, "bogus"); !strings.HasSuffix(stderr, "\nсправка: one -h\n") {
+		t.Errorf("one bogus:\n%s", stderr)
 	}
 }
 
@@ -182,7 +209,7 @@ func TestHelpTexts(t *testing.T) {
 		if first, _ := utf8.DecodeRuneInString(c.Short); unicode.IsLower(first) {
 			t.Errorf("%s: %q starts with a small letter", path, c.Short)
 		}
-		if !c.HasSubCommands() && c.Name() != "help" && c.Example == "" {
+		if !c.HasSubCommands() && c.Runnable() && c.Name() != "help" && c.Example == "" {
 			t.Errorf("%s has no example", path)
 		}
 		russian := regexp.MustCompile(`[а-я]`)
@@ -207,7 +234,7 @@ func TestArgsChecked(t *testing.T) {
 	free := map[string]bool{"one help": true, "one session kill": true}
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
-		if c.HasParent() && c.Args == nil && !free[c.CommandPath()] {
+		if c.HasParent() && c.Runnable() && c.Args == nil && !free[c.CommandPath()] {
 			t.Errorf("%s takes any arguments", c.CommandPath())
 		}
 		for _, sub := range c.Commands() {
@@ -249,6 +276,71 @@ func TestHelpStyle(t *testing.T) {
 		}
 	}
 	walk(NewRootCmd())
+}
+
+// longHelp are the commands whose help is longer than TestHelpSize lets it be.
+// Give a reason for each.
+var longHelp = map[string]string{}
+
+// TestHelpSize: the help of a command is read at a glance, on a narrow
+// terminal too: 25 lines, 32 when it has more than six flags, 50 for one
+// itself. What does not fit is on the page the last line names, so the page
+// must be there. A flag with a value has a word for it.
+func TestHelpSize(t *testing.T) {
+	emptyHome(t)
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		path := c.CommandPath()
+		own := 0
+		c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+			if f.Hidden || f.Name == "version" {
+				return
+			}
+			own++
+			word, _, ok := strings.Cut(f.Usage, ": ")
+			if f.Value.Type() != "bool" && (!ok || word == "" || strings.Contains(word, " ")) {
+				t.Errorf("%s --%s: no word for the value: %q", path, f.Name, f.Usage)
+			}
+		})
+		most := 25
+		if own > 6 {
+			most = 32
+		}
+		if !c.HasParent() {
+			most = 50
+		}
+		_, out, _ := run(t, append(strings.Fields(path)[1:], "-h")...)
+		lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+		if len(lines) > most && longHelp[path] == "" {
+			t.Errorf("%s: %d lines of help, want %d", path, len(lines), most)
+		}
+		for _, l := range lines {
+			if n := utf8.RuneCountInString(l); n > 100 {
+				t.Errorf("%s: %d characters in %q", path, n, l)
+			}
+		}
+		for _, english := range []string{"[flags]", "(default", " string ", " duration "} {
+			if strings.Contains(out, english) {
+				t.Errorf("%s: %q in the help", path, english)
+			}
+		}
+		if c.Runnable() || c.HasSubCommands() {
+			where, ok := strings.CutPrefix(lines[len(lines)-1], "Подробнее: "+docs)
+			where, inDocs := strings.CutPrefix(where, "/blob/master/")
+			if _, err := os.Stat(filepath.Join("..", filepath.FromSlash(where))); !ok || err != nil || c.HasParent() != inDocs {
+				t.Errorf("%s: the last line is %q", path, lines[len(lines)-1])
+			}
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(NewRootCmd())
+	for path := range pages {
+		if c, _, err := NewRootCmd().Find(strings.Fields(path)[1:]); err != nil || c.CommandPath() != path {
+			t.Errorf("pages has %q, which is no command", path)
+		}
+	}
 }
 
 // TestHelpOrder: the help and Tab begin with the commands of every day, and
@@ -321,7 +413,7 @@ func TestCommandsPage(t *testing.T) {
 	}
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
-		if path := c.CommandPath(); shown[path] || path == "one help" {
+		if path := c.CommandPath(); shown[path] || path == "one help" || path == "one bases" {
 			return
 		}
 		if !c.HasSubCommands() {

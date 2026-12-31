@@ -244,7 +244,6 @@ func (t *take) assemble(ctx context.Context) (*Taken, string, error) {
 	if err := t.resolve(); err != nil {
 		return nil, "", err
 	}
-	t.Say("Объединение: %s из %s; остальное как в %s", strings.Join(t.objects, ", "), t.Source, t.Base)
 	var done *Taken
 	err = t.build(ctx, source, was, func() error {
 		dump, _ := DumpToFiles(t.files)

@@ -41,6 +41,9 @@ func From(ctx context.Context) *slog.Logger {
 	return nowhere
 }
 
+// On reports whether ctx has the log of --debug.
+func On(ctx context.Context) bool { return From(ctx).Enabled(ctx, Level) }
+
 // Log writes a line into the log of ctx; attrs are as slog takes them.
 func Log(ctx context.Context, msg string, attrs ...any) {
 	From(ctx).Log(ctx, Level, msg, attrs...)

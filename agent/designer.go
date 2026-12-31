@@ -133,6 +133,6 @@ func contains(keys []string, opt string) bool {
 func (s *Server) runner(exe string, timeout time.Duration, out io.Writer) *platform.Runner {
 	return &platform.Runner{
 		Exe: exe, LogDir: s.cfg.Path("logs"), TempDir: s.cfg.Path("work"), Timeout: timeout, Out: out,
-		LogFileHint: true, Check: s.mayStart,
+		OnAgent: true, Check: s.mayStart,
 	}
 }

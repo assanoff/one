@@ -269,22 +269,22 @@ func TestFirstCheck(t *testing.T) {
 		fresh     string // of the error; "" for none
 		says      []string
 	}{
-		{name: "nothing changed", log: reports + session, commit: true, says: []string{"Старые ошибки (2)", "Итог = 1", "Итог = 3", "новых нет"}},
+		{name: "nothing changed", log: reports + session, commit: true, says: []string{"Старые ошибки (2)", "Итог = 1", "Итог = 3", "новых ошибок нет, старых 2"}},
 		{
 			name: "one changed", log: reports + other, commit: true, change: "CommonModules/Отчеты/Ext/Module.bsl",
-			fresh: "новых ошибок 1 (выше), старых ошибок 1", says: []string{"Старые ошибки (1)", "Итог = 2", "новые ошибки (1)", "Итог = 1"},
+			fresh: "новых ошибок 1, они выше; старых 1", says: []string{"Старые ошибки (1)", "Итог = 2", "Новые ошибки:", "Итог = 1"},
 		},
 		{
 			name: "module of the configuration", log: reports + session, commit: true, change: "Ext/SessionModule.bsl",
-			fresh: "новых ошибок 1 (выше)", says: []string{"новые ошибки (1)", "Итог = 3"},
+			fresh: "новых ошибок 1, они выше", says: []string{"Новые ошибки:", "Итог = 3"},
 		},
 		{
 			name: "new object", log: other + moduleError("ОбщийМодуль.Новый.Модуль", 1, undef, "<<?>>Новое;"), commit: true,
-			change: "CommonModules/Новый/Ext/Module.bsl", fresh: "новых ошибок 1 (выше)", says: []string{"новые ошибки (1)", "Новое"},
+			change: "CommonModules/Новый/Ext/Module.bsl", fresh: "новых ошибок 1, они выше", says: []string{"Новые ошибки:", "Новое"},
 		},
 		{name: "many", log: many, commit: true, says: []string{"Старые ошибки (12)", "Много(9)", "... и еще 2, все в логе"}},
-		{name: "no commit", log: reports + other, fresh: "новых ошибок 2 (выше)", says: []string{"коммита, с которым сравнить, нет", "Итог = 1"}},
-		{name: "no git", log: reports, noRepo: true, fresh: "новых ошибок 1 (выше)", says: []string{"коммита, с которым сравнить, нет"}},
+		{name: "no commit", log: reports + other, fresh: "модулей x-one: ошибок 2, они выше", says: []string{"коммита, с которым сравнить, нет", "Итог = 1"}},
+		{name: "no git", log: reports, noRepo: true, fresh: "модулей x-one: ошибок 1, они выше", says: []string{"коммита, с которым сравнить, нет"}},
 		{name: "no errors", says: []string{"ошибок нет"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -317,6 +317,44 @@ func TestFirstCheck(t *testing.T) {
 				t.Errorf("all the errors are printed:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestPlaces: an error the check met in two modes is one for a person; the
+// baseline keeps both.
+func TestPlaces(t *testing.T) {
+	p, log, out := checkBench(t)
+	one := moduleError("ОбщийМодуль.Отчеты.Модуль", 1, "Переменная не определена (Итог)", "<<?>>Итог = 1;")
+	two := moduleError("ОбщийМодуль.Отчеты.Модуль", 2, "Процедура не определена (Х)", "<<?>>Х();")
+	*log = one + two + strings.ReplaceAll(one+two, "Сервер", "Внешнее соединение")
+	err := p.CheckModules(t.Context(), CheckOptions{})
+	if err == nil || err.Error() != "проверка модулей x-one: ошибок 2, они выше\nесли так и задумано: one cfg check --baseline" {
+		t.Errorf("the error: %v", err)
+	}
+	want := `==> Ошибки:
+    {ОбщийМодуль.Отчеты.Модуль(1,3)}: Переменная не определена (Итог)
+        <<?>>Итог = 1; (Проверка: Сервер, Внешнее соединение)
+    {ОбщийМодуль.Отчеты.Модуль(2,3)}: Процедура не определена (Х)
+        <<?>>Х(); (Проверка: Сервер, Внешнее соединение)
+`
+	if !strings.HasSuffix(out.String(), want) {
+		t.Errorf("printed\n%s\nwant\n%s", out, want)
+	}
+	err = p.CheckModules(t.Context(), CheckOptions{Extended: true, Modes: []string{"Server", "ThinClient"}})
+	if err == nil || !strings.HasSuffix(err.Error(), "one cfg check --baseline --extended --modes Server,ThinClient") {
+		t.Errorf("the error of other modes: %v", err)
+	}
+	out.Reset()
+	if err := p.CheckModules(t.Context(), CheckOptions{Baseline: true}); err != nil {
+		t.Fatal(err)
+	}
+	*log = one + two // fixed in one mode: nothing new
+	if err := p.CheckModules(t.Context(), CheckOptions{}); err != nil {
+		t.Errorf("after --baseline: %v\n%s", err, out)
+	}
+	*log = strings.ReplaceAll(one, "Сервер", "Внешнее соединение")
+	if err := p.CheckModules(t.Context(), CheckOptions{}); err == nil {
+		t.Error("an error in another mode is not new")
 	}
 }
 
@@ -405,13 +443,13 @@ func TestCheckBaseline(t *testing.T) {
 	ctx, o := t.Context(), CheckOptions{}
 
 	*said = a + b
-	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "старых ошибок 2 (записаны как известные)") {
+	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "новых ошибок нет, старых 2") {
 		t.Fatalf("the first check: %v\n%s", err, out.String())
 	}
 
 	out.Reset()
 	*said = e(m, 12, undef, "<<?>>ТиповыеОтчеты.Инициализировать(Отчет);") + e(m, 42, undef, "<<?>>ТиповыеОтчеты.Схема(Отчет);")
-	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "старых ошибок 2 (как в базовом списке), новых нет") {
+	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "новых ошибок нет, старых 2") {
 		t.Errorf("lines moved: %v\n%s", err, out.String())
 	}
 
@@ -426,7 +464,7 @@ func TestCheckBaseline(t *testing.T) {
 
 	out.Reset()
 	*said = a
-	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "старых ошибок 1 (как в базовом списке), исправлено 1") {
+	if err := p.CheckModules(ctx, o); err != nil || !strings.Contains(out.String(), "новых ошибок нет, старых 1") {
 		t.Errorf("one fixed: %v\n%s", err, out.String())
 	}
 	*said = a + b // fixed is gone from the baseline: back, it is new
@@ -435,7 +473,7 @@ func TestCheckBaseline(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := p.CheckModules(ctx, CheckOptions{Baseline: true}); err != nil || !strings.Contains(out.String(), "Базовый список ошибок проверки (2)") {
+	if err := p.CheckModules(ctx, CheckOptions{Baseline: true}); err != nil || !strings.Contains(out.String(), "ошибок 2, теперь они известные") {
 		t.Errorf("--baseline: %v\n%s", err, out.String())
 	}
 	if err := p.CheckModules(ctx, o); err != nil {

@@ -45,15 +45,18 @@ func Scratch(ctx context.Context, r *Runner, dir string) (conn Conn, unlock func
 // conn names: root is the .xml file at the top of its source, out the .epf
 // or .erf to write.
 func (r *Runner) BuildExternal(ctx context.Context, conn Conn, root, out string) error {
-	_, err := r.Designer(ctx, conn, "build-epf",
-		"/LoadExternalDataProcessorOrReportFromFiles", root, out)
-	return err
+	if _, err := r.Designer(ctx, conn, "build-epf", "/LoadExternalDataProcessorOrReportFromFiles", root, out); err != nil {
+		return fmt.Errorf("обработка не собрана: %w", err)
+	}
+	return nil
 }
 
 // DumpExternal exports an external data processor or report into its XML
 // source in dir, in the hierarchical format the Designer writes.
 func (r *Runner) DumpExternal(ctx context.Context, conn Conn, file, dir string) error {
-	_, err := r.Designer(ctx, conn, "export-epf",
-		"/DumpExternalDataProcessorOrReportToFiles", dir, file, "-Format", "Hierarchical")
-	return err
+	if _, err := r.Designer(ctx, conn, "export-epf",
+		"/DumpExternalDataProcessorOrReportToFiles", dir, file, "-Format", "Hierarchical"); err != nil {
+		return fmt.Errorf("обработка не выгружена: %w", err)
+	}
+	return nil
 }

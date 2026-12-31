@@ -83,6 +83,16 @@ func (p *Project) Say(format string, args ...any) {
 	}
 }
 
+// planSay is Say of a plan alone: the work itself is told in other words.
+func (p *Project) planSay(format string, args ...any) {
+	if p.Preview {
+		p.Say(format, args...)
+	}
+}
+
+// Short is a path for a person, from the folder of the project or from ~.
+func (p *Project) Short(path string) string { return config.ShortPath(p.Root, path) }
+
 // Line is a detail under a step.
 func (p *Project) Line(format string, args ...any) {
 	if p.Out != nil {

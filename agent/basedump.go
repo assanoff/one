@@ -36,7 +36,7 @@ func baseDump(ctx context.Context, s *Server, op *Op, r *platform.Runner) error 
 	defer release()
 	name := fmt.Sprintf("%s-%s.dt", op.Base, stamp())
 	for end := time.Now().Add(s.leaveWait); ; {
-		res, err := s.dumpRun(ctx, op, r, conn, "base-dump", "/DumpIB", name)
+		res, err := s.dumpRun(ctx, op, r, conn, "dump-ib", "/DumpIB", name)
 		if err == nil || res == nil || ctx.Err() != nil {
 			return err
 		}

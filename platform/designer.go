@@ -21,6 +21,7 @@ import (
 
 // Conn is how the Designer reaches a base.
 type Conn struct {
+	Name     string // what people call the base; "" for a scratch one
 	File     string // a file base folder, or
 	Server   string // a cluster
 	Ref      string // and a base in it
@@ -60,9 +61,9 @@ type Runner struct {
 	TempDir string        // where a run keeps its scratch files; "" = the system's
 	Out     io.Writer     // progress and logs; nil = discard
 
-	// LogFileHint names the log file in the line about the noise hidden,
-	// besides -v: the page of an agent has no flags.
-	LogFileHint bool
+	// OnAgent is a run whose log is read far from here: a failed one points at
+	// its file on the server, not at the flags of a command.
+	OnAgent bool
 
 	// NoLog prints no log, a failed run's either: the caller prints what
 	// it wants of the Result.
@@ -87,7 +88,8 @@ type Result struct {
 }
 
 // Designer runs 1cv8 DESIGNER against the base with the given batch
-// options, e.g. "/DumpCfg", "x.cf". step names the log file.
+// options, e.g. "/DumpCfg", "x.cf". step is one of steps; it names the log
+// file too.
 func (r *Runner) Designer(ctx context.Context, conn Conn, step string, opts ...string) (*Result, error) {
 	return r.batch(ctx, "DESIGNER", conn, step, opts)
 }
@@ -110,7 +112,7 @@ func (r *Runner) batch(ctx context.Context, mode string, conn Conn, step string,
 	}
 	args := append([]string{mode}, conn.args()...)
 	args = append(args, "/DisableStartupDialogs", "/DisableStartupMessages")
-	return r.run(ctx, step, args, opts)
+	return r.run(ctx, conn, step, args, opts)
 }
 
 func (r *Runner) check(mode string, conn Conn, opts []string) error {
@@ -163,10 +165,11 @@ func (r *Runner) CreateInfobase(ctx context.Context, dir, template string) (*Res
 	if template != "" {
 		opts = []string{"/UseTemplate", template}
 	}
-	if err := r.check("CREATEINFOBASE", Conn{File: dir}, opts); err != nil {
+	conn := Conn{File: dir}
+	if err := r.check("CREATEINFOBASE", conn, opts); err != nil {
 		return nil, err
 	}
-	return r.run(ctx, "create", []string{"CREATEINFOBASE", "File=" + dir}, opts)
+	return r.run(ctx, conn, "create", []string{"CREATEINFOBASE", "File=" + dir}, opts)
 }
 
 // Launch starts 1C for a person on conn and does not wait for it: the
@@ -185,7 +188,8 @@ func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int,
 		return 0, err
 	}
 	args := append(append([]string{mode}, conn.args()...), opts...)
-	if r.show(exe, args) {
+	if r.Preview {
+		r.say(render(exe, args))
 		return 0, nil
 	}
 	cmd := exec.Command(exe, args...)
@@ -196,7 +200,7 @@ func (r *Runner) Launch(conn Conn, mode string, thin bool, opts ...string) (int,
 	return pid, cmd.Process.Release()
 }
 
-func (r *Runner) run(ctx context.Context, step string, head, opts []string) (*Result, error) {
+func (r *Runner) run(ctx context.Context, conn Conn, step string, head, opts []string) (*Result, error) {
 	if r.Exe == "" {
 		return nil, errors.New("не задан 1cv8.exe")
 	}
@@ -205,12 +209,18 @@ func (r *Runner) run(ctx context.Context, step string, head, opts []string) (*Re
 		return nil, err
 	}
 	args := append(append(head, "/Out", log), opts...)
-	if r.show(r.Exe, args) {
+	words := stepWords(step, conn.Name)
+	if r.Preview {
+		if words != "" {
+			words += ": "
+		}
+		r.say(words + render(r.Exe, args))
 		return &Result{LogFile: log}, nil
 	}
-	if r.Quiet { // the line with the command was not printed
-		trace.Log(ctx, "1cv8 запускается", "команда", render(r.Exe, args))
+	if words != "" {
+		r.say(words)
 	}
+	trace.Log(ctx, "1cv8 запускается", "команда", render(r.Exe, args))
 	if r.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
@@ -222,27 +232,55 @@ func (r *Runner) run(ctx context.Context, step string, head, opts []string) (*Re
 	}
 	start := time.Now()
 	runErr := run(ctx, r.Exe, args)
-	trace.Call(ctx, start, runErr, "1cv8", "шаг", step, "лог", log, "команда", render(r.Exe, args))
+	trace.Call(ctx, start, runErr, "1cv8", "шаг", step, "лог", log)
 	res := &Result{LogFile: log}
 	if data, err := os.ReadFile(log); err == nil {
 		res.Log = DecodeLog(data)
 		res.Lines, res.Hidden = filter(res.Log)
 	}
-	if !r.NoLog && (!r.Quiet || runErr != nil) {
+	if runErr != nil && errors.Is(ctx.Err(), context.Canceled) { // killed, 1cv8 only gives a code
+		return res, ctx.Err()
+	}
+	switch {
+	case runErr != nil && !r.NoLog:
 		r.PrintLog(res)
+	case !r.Quiet && !r.NoLog:
+		r.printLines(res, res.Lines)
+	}
+	where := "лог: " + log
+	if !r.OnAgent && !trace.On(ctx) {
+		where += "; вызов 1cv8 покажет --debug"
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return res, fmt.Errorf("%s: не уложился в %s, процесс остановлен (лог: %s)", step, r.Timeout, log)
+		return res, fmt.Errorf("1cv8 не уложился в %s и остановлен (%s)", r.Timeout, where)
 	case runErr != nil:
-		return res, fmt.Errorf("%s: %w (лог: %s)", step, runErr, log)
+		return res, fmt.Errorf("%w (%s)", runErr, where)
 	}
 	return res, nil
 }
 
-// PrintLog prints the log of a run as a run does: without the noise, all
-// of it with Verbose.
+// lastLines are how many lines of the log of a failed run are printed.
+const lastLines = 20
+
+// PrintLog prints the end of the log of a failed run, without the noise, and
+// says how much of it is left out; all of it with Verbose.
 func (r *Runner) PrintLog(res *Result) {
+	lines := res.Lines[max(0, len(res.Lines)-lastLines):]
+	r.printLines(res, lines)
+	hidden := res.Hidden + len(res.Lines) - len(lines)
+	if r.Out == nil || r.Verbose || hidden == 0 {
+		return
+	}
+	hint := "все покажет -v"
+	if r.OnAgent {
+		hint += " или в " + res.LogFile
+	}
+	_, _ = fmt.Fprintf(r.Out, "    (скрыто строк лога: %d, %s)\n", hidden, hint)
+}
+
+// printLines prints lines of the log of a run, the whole log with Verbose.
+func (r *Runner) printLines(res *Result, lines []string) {
 	if r.Out == nil {
 		return
 	}
@@ -252,15 +290,8 @@ func (r *Runner) PrintLog(res *Result) {
 		}
 		return
 	}
-	for _, l := range res.Lines {
+	for _, l := range lines {
 		_, _ = fmt.Fprintln(r.Out, "    "+l)
-	}
-	if res.Hidden > 0 {
-		hint := "все покажет -v"
-		if r.LogFileHint {
-			hint += " или в " + res.LogFile
-		}
-		_, _ = fmt.Fprintf(r.Out, "    (скрыто строк лога: %d, %s)\n", res.Hidden, hint)
 	}
 }
 
@@ -277,12 +308,6 @@ func (r *Runner) logFile(step string) (string, error) {
 	return filepath.Join(dir, time.Now().Format("20060102-150405.000")+"-"+step+".log"), nil
 }
 
-// show says the command line, the password hidden; it reports Preview.
-func (r *Runner) show(exe string, args []string) bool {
-	r.say("%s", render(exe, args))
-	return r.Preview
-}
-
 // Step begins the line of a step. A plan names the steps in the same words, so
 // each of its lines says that it is one.
 func Step(plan bool) string {
@@ -292,9 +317,9 @@ func Step(plan bool) string {
 	return "==> "
 }
 
-func (r *Runner) say(format string, args ...any) {
+func (r *Runner) say(line string) {
 	if r.Out != nil && !r.Quiet {
-		_, _ = fmt.Fprintf(r.Out, Step(r.Preview)+format+"\n", args...)
+		_, _ = fmt.Fprintln(r.Out, Step(r.Preview)+line)
 	}
 }
 

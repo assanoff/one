@@ -92,7 +92,7 @@ func (b *Base) Writable(allowProd bool) error {
 	case b.CF != "":
 		return Refused("%s это файл .cf, а не база, в него ничего не загружается", b.Name)
 	case b.Role == RoleProd && !allowProd:
-		return Refused("база %s рабочая (role: prod), а команда ее изменит", b.Name)
+		return Refused("база %s рабочая (role: prod), напрямую one ее не меняет: конфигурацию доставляет one push", b.Name)
 	}
 	return b.Unstated()
 }
@@ -348,9 +348,26 @@ func (c *Config) HasData(p *Project) bool {
 // does not take that base by itself.
 func (c *Config) NoBase(b *Base) error {
 	if old := c.oldDev(b); old != "" {
-		return NotFound("нет файловой базы %s (%s); %s", b.File, b.Source, old)
+		return NotFound("нет базы %s в %s; %s", b.Name, b.File, old)
 	}
-	return NotFound("нет файловой базы %s (%s): проверьте имя в one base ls", b.File, b.Source)
+	how := "какие есть: one ls"
+	if b.Role == RoleDev && b.Project != "" {
+		by := c.CreateBy(b)
+		if strings.Contains(by, " ") {
+			by = "'" + by + "'"
+		}
+		how = "создать: one base create " + by + "; " + how
+	}
+	return NotFound("нет базы %s в %s; %s", b.Name, b.File, how)
+}
+
+// CreateBy is what one base create makes the file base b by: its name, or the
+// folder when the name means another base.
+func (c *Config) CreateBy(b *Base) string {
+	if named, err := c.Resolve(b.Name, ".", KindDev); err != nil || named.File != b.File {
+		return b.File
+	}
+	return b.Name
 }
 
 // oldDev is what to do with the base X-dev when b is the X-one the

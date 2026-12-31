@@ -50,15 +50,10 @@ const mergeAsked = "задан --merge"
 func (p *Project) deployMerge(ctx context.Context, pl *Plan) error {
 	why := pl.Merge
 	if why != mergeAsked {
-		why += ". Прямая загрузка из XML может расширить права ролей"
+		why += ". Прямая загрузка из XML могла бы расширить права ролей"
 	}
-	p.Say("Через служебную базу: %s", why)
-	for _, o := range pl.Objects {
-		p.Line("%s", o)
-	}
-	for _, f := range pl.Deleted {
-		p.Line("%s: удален", f)
-	}
+	p.Say("Правка собирается в служебной базе: %s", why)
+	p.planned("В сборке", pl)
 	dir := p.oneDir("merge")
 	if !p.Preview {
 		if err := os.RemoveAll(dir); err != nil {
@@ -141,7 +136,6 @@ func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, erro
 			return "", fmt.Errorf("правка не собрана: %w", err)
 		}
 	}
-	p.Say("Сверка сборки с рабочим деревом")
 	files := p.snapDir("files")
 	dump, _ := DumpToFiles(files)
 	if _, err := p.Runner.Designer(ctx, scratch, "merge-dump", dump...); err != nil {
@@ -180,7 +174,6 @@ func (p *Project) verifyBuild(ctx context.Context) error {
 		return err
 	}
 	if len(paths) == 0 {
-		p.Say("Сборка равна рабочему дереву, права ролей не расширены")
 		return nil
 	}
 	hint := "если правка верна, сделайте ее в Конфигураторе %s и выгрузите: one cfg export"

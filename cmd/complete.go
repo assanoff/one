@@ -206,7 +206,7 @@ const byWord = "base by word"
 
 // baseWord lets c take the base it works on as its argument; -b names it too.
 func (a *app) baseWord(c *cobra.Command, p *string, pick pick) {
-	a.baseFlagAs(c, p, pick, "то же, что база аргументом")
+	a.baseFlag(c, p, pick, "база: то же, что словом")
 	c.Annotations = map[string]string{byWord: ""}
 	c.Args = func(c *cobra.Command, words []string) error { return takeBase(c, p, words) }
 	c.ValidArgsFunction = operands(a.completeBase(pick))
@@ -224,14 +224,14 @@ func takeBase(c *cobra.Command, p *string, words []string) error {
 	return nil
 }
 
-// baseFlag is -b of a command that works on the bases pick takes.
-func (a *app) baseFlag(c *cobra.Command, p *string, pick pick) {
-	a.baseFlagAs(c, p, pick, "база: имя, File=...; Srvr=...;Ref=...; каталог или "+
-		"<база>@<каталог> (копия с учетной записью базы)")
-}
+// What -b is instead of; how to name a base is told once, in one help bases.
+const (
+	notProjects = "база: вместо X-one проекта (one help bases)"
+	notData     = "база: вместо X, а если ее нет, X-one (one help bases)"
+)
 
-// baseFlagAs is baseFlag with the help of its own.
-func (a *app) baseFlagAs(c *cobra.Command, p *string, pick pick, usage string) {
+// baseFlag is -b of a command that works on the bases pick takes.
+func (a *app) baseFlag(c *cobra.Command, p *string, pick pick, usage string) {
 	c.Flags().StringVarP(p, "base", "b", "", usage)
 	_ = c.RegisterFlagCompletionFunc("base", a.completeBase(pick))
 }

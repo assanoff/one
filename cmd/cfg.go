@@ -22,9 +22,7 @@ func newCfgCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "cfg",
 		Short: "Конфигурация базы: выгрузка, загрузка, проверка",
-		Long: `Команды над основной конфигурацией одной базы. В каталоге проекта это база проекта
-X-one, другая задается -b: имя из настроек, строка соединения (File=...; или
-Srvr=...;Ref=...;) или каталог файловой базы. Сравнивает конфигурации one diff.`,
+		Long:  `Команды для основной конфигурации одной базы, без -b это X-one проекта. Сравнивает one diff.`,
 	}
 	c.AddCommand(newCfgCheckCmd(a), newCfgRolesCmd(a), newCfgExportCmd(a), newCfgDumpCmd(a), newCfgLoadCmd(a),
 		newCfgMergeCmd(a), newCfgRollbackCmd(a))
@@ -37,14 +35,10 @@ func newCfgExportCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "export",
 		Short: "Выгрузка основной конфигурации базы в XML-файлы проекта",
-		Long: `Направление, обратное one load: изменения, сделанные в Конфигураторе, попадают
-в файлы, а оттуда в git. По умолчанию выгрузка инкрементальная (по
-ConfigDumpInfo.xml); --full выгружает все заново, сначала удалив файлы
-конфигурации (.git, .env, README остаются). При незакоммиченных изменениях
-отказ: выгрузка их перезапишет.`,
-		Example: `  one cfg export              измененное в X-one в файлы
-  one cfg export --full       все заново
-  one cfg export -n           показать команду`,
+		Long: `Выгружает основную конфигурацию базы в файлы проекта: так правка из Конфигуратора попадает в git.
+Незакоммиченные изменения дают отказ (код 5): выгрузка их перезаписала бы.`,
+		Example: `  one cfg export          измененное с прошлого раза
+  one cfg export --full   все заново`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, true)
@@ -56,12 +50,16 @@ ConfigDumpInfo.xml); --full выгружает все заново, сначал
 				return err
 			}
 			defer unlock()
-			return p.Export(c.Context(), o)
+			if err := p.Export(c.Context(), o); err != nil {
+				return err
+			}
+			a.sayNext(c, p.Base)
+			return nil
 		},
 	}
-	a.baseFlag(c, &base, there)
-	c.Flags().BoolVar(&o.Full, "full", false, "полная выгрузка")
-	c.Flags().BoolVar(&o.Overwrite, "overwrite", false, "выгружать поверх незакоммиченных изменений")
+	a.baseFlag(c, &base, there, notProjects)
+	c.Flags().BoolVar(&o.Full, "full", false, "выгрузить все заново")
+	c.Flags().BoolVar(&o.Overwrite, "overwrite", false, "поверх незакоммиченных изменений")
 	return c
 }
 
@@ -71,18 +69,13 @@ func newCfgCheckCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "check",
 		Short: "Проверка модулей основной конфигурации",
-		Long: `Команда "Проверка модулей" меню "Конфигурация" Конфигуратора в пакетном режиме,
-без загрузки файлов. Режимы: --modes, иначе ONE_CHECK_MODES из .env проекта или
-check-modes из настроек, иначе по Configuration.xml: для обычного приложения
-толстый клиент, сервер и внешнее соединение, для управляемого тонкий клиент
-вместо толстого.
+		Long: `Проверяет модули основной конфигурации, как "Проверка модулей" в Конфигураторе. Файлов не загружает.
 
-Код 1 дают только новые ошибки, известные лежат в .one\check. Первая проверка
-базы показывает все: ошибки объектов, измененных после коммита, новые, остальные
-записываются как известные. Без коммита новые все.`,
+Код 1 дают только новые ошибки. При первой проверке базы это ошибки в объектах, измененных после
+коммита, остальные one запоминает как известные.`,
 		Example: `  one cfg check
   one cfg check --extended
-  one cfg check --modes Server,ThinClient`,
+  one cfg check --baseline    считать все нынешние ошибки известными`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			p, err := a.project(c, base, false)
@@ -92,10 +85,10 @@ check-modes из настроек, иначе по Configuration.xml: для о�
 			return p.CheckModules(c.Context(), o)
 		},
 	}
-	a.baseFlag(c, &base, there)
-	c.Flags().StringSliceVar(&o.Modes, "modes", nil, "режимы проверки через запятую (ThinClient, Server, ...)")
-	c.Flags().BoolVar(&o.Extended, "extended", false, "расширенная проверка (-ExtendedModulesCheck)")
-	c.Flags().BoolVar(&o.Baseline, "baseline", false, "записать ошибки этой проверки в базовый список как известные")
+	a.baseFlag(c, &base, there, notProjects)
+	c.Flags().StringSliceVar(&o.Modes, "modes", nil, "режимы: через запятую, Server,ThinClient; по умолчанию по конфигурации")
+	c.Flags().BoolVar(&o.Extended, "extended", false, "расширенная проверка")
+	c.Flags().BoolVar(&o.Baseline, "baseline", false, "считать ошибки этой проверки известными")
 	return c
 }
 
@@ -105,24 +98,18 @@ func newCfgDumpCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "dump [-o <файл.cf>]",
 		Short: "Выгрузка конфигурации базы в файл .cf",
-		Long: `Выгружает основную конфигурацию (/DumpCfg), ту, что открыта в Конфигураторе. С
---db выгружает конфигурацию базы данных (/DumpDBCfg), по которой база работает;
-они различаются, пока правки не приняты (F7). .cf для рабочей базы выпускает
-one release: только из коммита и со сверкой прав ролей. Без -o создается файл
-<база>-<дата>-<время>.cf в текущем каталоге.
+		Long: `Выгружает основную конфигурацию базы в .cf, с --db конфигурацию базы данных, по которой она
+работает. .cf для рабочей базы выпускает one release: из коммита и со сверкой.
 
-У базы через агента .cf выгружает агент (хватает права read), one скачивает его
-и на агенте удаляет. С -d печатается номер операции, .cf остается на агенте,
-скачает его one job get, а с --rm и удалит там.`,
-		Example: `  one cfg dump                                файл в текущем каталоге
-  one cfg dump -b shop --db -o C:\Temp\shop-db.cf
-  one cfg dump -b shop-prod -o shop.cf        через агента на сервере
-  one cfg dump -b shop-prod -d                в фоне; скачать: one job get <номер>`,
+У базы через агента выгружает агент (право read), one скачивает файл и на агенте удаляет.`,
+		Example: `  one cfg dump                             файл в текущем каталоге
+  one cfg dump -b shop -o C:\Temp\shop.cf
+  one cfg dump -b shop-prod -d             в фоне; скачать: one job get <номер>`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			switch {
 			case detach && out != "":
-				return getLater(c, out)
+				return getLater(out)
 			case detach:
 				return a.dumpBehind(c, base, db)
 			}
@@ -147,11 +134,11 @@ one release: только из коммита и со сверкой прав р
 			if err != nil {
 				return err
 			}
-			return a.printPath(c, "cf", file)
+			return a.printPath(c, "cf", file, "Конфигурация "+b.Name+" выгружена")
 		},
 	}
-	a.baseFlag(c, &base, anyConfig)
-	outputFlag(c, &out, "файл .cf (по умолчанию <база>-<дата>-<время>.cf)")
+	a.baseFlag(c, &base, anyConfig, notProjects)
+	outputFlag(c, &out, "файл: .cf, по умолчанию <база>-<дата>-<время>.cf в текущем каталоге")
 	c.Flags().BoolVar(&db, "db", false, "конфигурация базы данных, а не основная")
 	detachFlag(c, &detach)
 	return c
@@ -164,8 +151,8 @@ func dumpFile(out string, b *config.Base, ext string) (string, error) {
 }
 
 // getLater refuses -o with -d: there is no file to write yet.
-func getLater(c *cobra.Command, out string) error {
-	return wrongCall(c, "-o не работает с -d: файл скачает one job get <номер> -o %s", out)
+func getLater(out string) error {
+	return betterCall("-o не работает с -d, файла еще нет: потом его скачает one job get <номер> -o %s", quoted(out))
 }
 
 // dumpBehind is one cfg dump -d: the agent dumps, one job get fetches. With
@@ -197,21 +184,13 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "load <файл.cf>",
 		Short: "Загрузка файла .cf в основную конфигурацию базы",
-		Long: `Выполняет /LoadCfg, с --update-db и /UpdateDBCfg в том же запуске. Загрузка .cf
-не расширяет права ролей (в отличие от загрузки XML в 8.3.27). После нее база
-проекта не совпадает с файлами, их выгружает one cfg export --full. Рабочие базы
-(role: prod) и серверные базы без роли не меняются.
+		Long: `Загружает .cf в основную конфигурацию базы. После загрузки в X-one файлы проекта отстают от нее, их
+выгрузит one cfg export --full. Рабочую базу не меняет: на нее .cf доставляет one push.
 
-База через агента (agent: в настройках): .cf передается агенту, и он загружает
-его на сервере (операция cfg.load, ключу нужно право act). Сеансы базы при этом
-не мешают. Конфигурацию базы данных агент не обновляет, поэтому --update-db для
-такой базы дает отказ: загруженное принимает человек, F7 в Конфигураторе. На
-рабочую базу .cf доставляет one push: проверка непринятых правок, прежняя
-конфигурация в .cf, сверка с git.`,
-		Example: `  one cfg load --update-db prod.cf     .cf прода в X-one
-  one cfg load -b shop-test art.cf     через агента на сервере
-  one cfg load -b shop-test art.cf -d  в фоне, печатает номер операции
-  one cfg load -b shop -n art.cf       что будет сделано`,
+В базу через агента загружает агент (право act). Базу данных он не обновляет: F7 нажимает человек.`,
+		Example: `  one cfg load shop.cf --update-db     в X-one и сразу обновить базу данных
+  one cfg load shop.cf -b shop-test    в другую базу
+  one cfg load shop.cf -n              что будет сделано`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			if detach {
@@ -242,14 +221,18 @@ func newCfgLoadCmd(a *app) *cobra.Command {
 			if err := p.LoadCfg(c.Context(), file, updateDB); err != nil {
 				return err
 			}
-			if p.Root != "" && !a.preview {
-				p.Say("Файлы проекта теперь не совпадают с базой: one cfg export --full")
+			p.Done("%s загружен в %s", filepath.Base(file), p.Base.Name)
+			if updateDB {
+				p.Done("Конфигурация базы данных %s обновлена", p.Base.Name)
+			}
+			if p.Root != "" && base == "" {
+				p.Done("дальше: one cfg export --full, файлы проекта теперь не те, что в базе")
 			}
 			return nil
 		},
 	}
-	a.baseFlag(c, &base, notProd)
-	c.Flags().BoolVar(&updateDB, "update-db", false, "сразу обновить конфигурацию базы данных (не для базы через агента)")
+	a.baseFlag(c, &base, notProd, notProjects)
+	c.Flags().BoolVar(&updateDB, "update-db", false, "сразу обновить базу данных, как F7; не через агента")
 	detachFlag(c, &detach)
 	return c
 }
@@ -260,27 +243,19 @@ func newCfgRollbackCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "rollback -b <база>",
 		Short: "Возврат основной конфигурации к конфигурации базы данных",
-		Long: `Убирает из основной конфигурации непринятое (F7): загруженное one push,
-one cfg load или сделанное в Конфигураторе. Сначала показывает, что будет
-потеряно, и сохраняет основную конфигурацию в .cf, затем выполняет /RollbackCfg.
-Данные и работа базы не меняются. Без непринятых правок ничего не делает.
-Непринятое без отката показывает one diff --pending <база>.
+		Long: `Убирает из основной конфигурации то, что не принято F7: доставку one push, one cfg load, правку в
+Конфигураторе. Показывает, что будет потеряно, и сохраняет прежнюю конфигурацию в .cf.
 
-Прежняя конфигурация остается в .one\rollback проекта, вне проекта в каталоге
-состояния one, а у базы через агента в файлах агента. Агенту нужно право act;
-для рабочей базы (role: prod) нужны --allow-prod и права prod-act и
-allow-prod-writes, как у one push. Рабочая база не через агента не меняется.`,
+Данные и работа базы не меняются. Рабочей базе нужны агент и --allow-prod.`,
 		Example: `  one cfg rollback -b shop-one
-  one cfg rollback -b shop-prod --allow-prod     отмена one push
-  one cfg rollback -b shop-test -n               что будет сделано
-  one cfg rollback -b shop-test -d               в фоне; что убрано: one job status <номер>`,
+  one cfg rollback -b shop-prod --allow-prod    отмена one push
+  one cfg rollback -b shop-test -n              что будет сделано`,
 		Args: args(0, 0),
 		RunE: func(c *cobra.Command, _ []string) error {
 			if base == "" {
 				return noBaseNamed(c)
 			}
 			var res agent.RollbackResult
-			where := ""
 			if detach {
 				b, err := a.detachedBase(c, base)
 				if err != nil {
@@ -290,8 +265,12 @@ allow-prod-writes, как у one push. Рабочая база не через �
 				return err
 			}
 			if b, err := a.resolve(base, config.KindDev); err == nil && b.Agent != nil {
-				if where, err = a.agentRollback(c, b, allowProd, false, &res); err != nil {
+				where, err := a.agentRollback(c, b, allowProd, false, &res)
+				if err != nil {
 					return err
+				}
+				if res.Backup != "" {
+					say(a, c, "прежняя основная конфигурация%s: %s", where, res.Backup)
 				}
 			} else if err := a.rollback(c, base, &res); err != nil {
 				return err
@@ -299,16 +278,13 @@ allow-prod-writes, как у one push. Рабочая база не через �
 			if a.preview {
 				return nil
 			}
-			if res.Backup != "" {
-				say(a, c, "прежняя основная конфигурация%s: %s", where, res.Backup)
-			}
 			if a.json {
 				return printJSON(c, res)
 			}
 			return nil
 		},
 	}
-	a.baseFlag(c, &base, changeable)
+	a.baseFlag(c, &base, changeable, "база: обязательно (one help bases)")
 	allowProdFlag(c, &allowProd)
 	detachFlag(c, &detach)
 	return c
@@ -335,6 +311,7 @@ func (a *app) rollback(c *cobra.Command, base string, res *agent.RollbackResult)
 	}
 	if !res.Lost.Same {
 		res.Backup = backup
+		a.sayNext(c, p.Base)
 	}
 	return nil
 }
@@ -344,10 +321,8 @@ func newCfgRolesCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "roles",
 		Short: "Сверка прав ролей базы с файлами проекта",
-		Long: `Роли выгружаются из базы и сравниваются с Roles/*/Ext/Rights.xml проекта без
-учета порядка объектов и прав. Полная загрузка из XML в 8.3.27 может расширить
-права (InteractiveDeleteMarked превращается в Update, Edit); one release делает
-эту сверку сам.`,
+		Long: `Сравнивает права ролей базы с файлами проекта. Расширить их может полная загрузка из XML. one
+release делает эту сверку сам.`,
 		Example: `  one cfg roles
   one cfg roles -b shop-one`,
 		Args: args(0, 0),
@@ -356,9 +331,13 @@ func newCfgRolesCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return p.VerifyRoles(c.Context())
+			if err := p.VerifyRoles(c.Context()); err != nil {
+				return err
+			}
+			p.Done("Права ролей %s совпадают с git", p.Base.Name)
+			return nil
 		},
 	}
-	a.baseFlag(c, &base, there)
+	a.baseFlag(c, &base, there, notProjects)
 	return c
 }

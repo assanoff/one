@@ -30,8 +30,12 @@ func main() {
 // The main configuration of a base and the one of its database.
 const (
 	mainOf = "1Cv8.1CD"
-	dbOf   = "db"
+	dbOf   = "1Cv8.db"
 )
+
+// emptyConf is the configuration of a base just made.
+const emptyConf = "<MetaDataObject><Configuration><Properties><Name>Конфигурация</Name></Properties>" +
+	"<ChildObjects><Language>Русский</Language></ChildObjects></Configuration></MetaDataObject>\n"
 
 // hold is a file of a base: while it is there the platform goes on working.
 const hold = "hold"
@@ -48,7 +52,15 @@ func designer(args []string) error {
 	}
 	if args[0] == "CREATEINFOBASE" {
 		dir := strings.TrimPrefix(args[1], "File=")
-		return errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(filepath.Join(dir, mainOf), []byte("{}"), 0o644))
+		cf, _ := json.Marshal(map[string]string{root: emptyConf})
+		if from := arg("/UseTemplate"); from != "" {
+			var err error
+			if cf, err = os.ReadFile(from); err != nil {
+				return err
+			}
+		}
+		return errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(filepath.Join(dir, mainOf), cf, 0o644),
+			os.WriteFile(filepath.Join(dir, dbOf), cf, 0o644))
 	}
 	of := func(name string) string { return filepath.Join(arg("/F"), name) }
 	for _, err := os.Stat(of(hold)); err == nil; _, err = os.Stat(of(hold)) {
@@ -65,9 +77,18 @@ func designer(args []string) error {
 		return err
 	}
 	opt := args[slices.Index(args, "/Out")+2:]
+	if slices.Contains(opt, "-Extension") { // a base does not keep them
+		return nil
+	}
 	switch opt[0] {
+	case "/CheckModules", "/IBCheckAndRepair":
+		return nil
+	case "/RestoreIB":
+		return errors.Join(copyFile(of(mainOf), opt[1]), copyFile(of(dbOf), opt[1]))
+	case "/RollbackCfg":
+		return copyFile(of(mainOf), of(dbOf))
 	case "/LoadCfg":
-		return copyFile(of(mainOf), opt[1])
+		return errors.Join(copyFile(of(mainOf), opt[1]), updated(opt, of))
 	case "/DumpCfg", "/DumpIB":
 		return copyFile(opt[1], of(mainOf))
 	case "/DumpDBCfg":
@@ -75,6 +96,9 @@ func designer(args []string) error {
 	case "/UpdateDBCfg":
 		return copyFile(of(dbOf), of(mainOf))
 	case "/LoadConfigFromFiles":
+		if arg("-listFile") == "" {
+			return loadAll(of(mainOf), opt[1])
+		}
 		files, errCF := cfFiles(of(mainOf))
 		list, errList := os.ReadFile(arg("-listFile"))
 		if err := errors.Join(errCF, errList); err != nil {
@@ -105,6 +129,9 @@ func designer(args []string) error {
 			})
 			return errors.Join(err, putFiles(opt[1], files))
 		}
+		if strings.Contains(opt[1], ".one") { // the tests of a project count its own files
+			files["ConfigDumpInfo.xml"] = info(files)
+		}
 		return errors.Join(clearDump(opt[1]), putFiles(opt[1], files))
 	case "/MergeCfg":
 		return merge(of(mainOf), opt[1], arg("-Settings"))
@@ -126,6 +153,33 @@ func designer(args []string) error {
 		return os.WriteFile(arg("-ReportFile"), []byte(compared(a, b)), 0o644)
 	}
 	return fmt.Errorf("fake 1cv8: %q", opt)
+}
+
+// updated updates the database in the run of another key, if told to.
+func updated(opt []string, of func(string) string) error {
+	if !slices.Contains(opt, "/UpdateDBCfg") {
+		return nil
+	}
+	return copyFile(of(dbOf), of(mainOf))
+}
+
+// loadAll makes the main configuration the .xml files of dir.
+func loadAll(base, dir string) error {
+	files := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() && strings.HasPrefix(d.Name(), ".") {
+			return cmp.Or(err, filepath.SkipDir)
+		}
+		if filepath.Ext(path) != ".xml" || d.Name() == "ConfigDumpInfo.xml" {
+			return nil
+		}
+		text, err := os.ReadFile(path)
+		rel, _ := filepath.Rel(dir, path)
+		files[filepath.ToSlash(rel)] = string(text)
+		return err
+	})
+	b, _ := json.Marshal(files)
+	return errors.Join(err, os.WriteFile(base, b, 0o644))
 }
 
 // clearDump removes the last dump from dir, but not what a project has there

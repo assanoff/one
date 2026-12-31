@@ -93,7 +93,11 @@ func (r *Report) Same() bool {
 // would do.
 func Pull(ctx context.Context, j *Job, apply bool) (*Report, error) {
 	p := j.P
-	p.Say("%s: сверка %s с git (%s)", p.Name, j.subject().Of, j.Src.where())
+	if j.Exact {
+		p.Say("Сверка %s с git", j.subject().Of)
+	} else {
+		p.Say("%s: сверка %s с git (%s)", p.Name, j.subject().Of, j.Src.where())
+	}
 	if err := p.Check(); err != nil {
 		return nil, err
 	}
@@ -109,9 +113,9 @@ func Pull(ctx context.Context, j *Job, apply bool) (*Report, error) {
 		return nil, err
 	}
 	if p.Preview && !reused {
-		p.Say("Отчета в предпросмотре нет: его дает выгрузка .cf, она не выполнялась")
+		p.Say("Отчета с -n нет: его дает выгрузка .cf, она не выполнялась")
 		if apply {
-			p.Say("Затем правки прода переносятся в рабочее дерево и %s, без коммита; какие, скажет one diff", p.Base.Name)
+			p.Say("Затем правки прода переносятся в файлы проекта и в %s, без коммита; какие, скажет one diff", p.Base.Name)
 		}
 		return nil, nil
 	}
@@ -159,7 +163,7 @@ func (j *Job) snapshot(ctx context.Context) (stamp, bool, error) {
 			return stamp{}, false, err
 		}
 		if same {
-			p.Say("%s не менялся с прошлой сверки (%s): сверяю по ней", j.Src.Name(), old.Date)
+			p.Say("%s не менялся с прошлой сверки (%s)", j.Src.Name(), old.Date)
 			if old.Mod.IsZero() && !p.Preview {
 				// An older snapshot with no cf.stat: remember the size and time
 				// from now on.
@@ -180,7 +184,9 @@ func (j *Job) snapshot(ctx context.Context) (stamp, bool, error) {
 		return stamp{}, false, err
 	}
 	if ok && st.SHA1 == old.SHA1 {
-		p.Say("Конфигурация %s та же, что в прошлой сверке: сверяю по ней", j.subject().Of)
+		if !j.Exact {
+			p.Say("Конфигурация %s та же, что в прошлой сверке", j.subject().Of)
+		}
 		return st, true, j.writeStamp(st)
 	}
 	conn := j.scratch()
@@ -582,7 +588,6 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 			len(r.Conflicts), strings.Join(r.Conflicts, "\n    "), j.patch())
 	}
 	if len(r.Prod) == 0 {
-		p.Say("Переносить нечего: новых правок прода нет")
 		return nil
 	}
 	dirty, err := p.Dirty(ctx, ".", ":(exclude)ConfigDumpInfo.xml")
@@ -594,7 +599,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 			strings.Join(dirty, "\n    "))
 	}
 	if len(r.Ours)+len(r.Old)+len(r.Merged) == 0 && !r.asked {
-		p.Say("Невыпущенного у нас нет: загружаю .cf прода в %s", p.Base.Name)
+		p.Say("Невыпущенного у нас нет: %s и файлы станут как на проде", p.Base.Name)
 		if err := p.LoadCfg(ctx, j.CF(), true); err != nil {
 			return err
 		}
@@ -602,8 +607,8 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 			return err
 		}
 	} else {
-		p.Say("Кладу файлы прода (%d) поверх рабочего дерева; старые версии с прода (%d) и файлы, "+
-			"правки которых уже в git (%d), не беру", len(r.Prod), len(r.Old), len(r.Merged))
+		p.Say("Файлы прода (%d) заменяют файлы проекта; старые версии с прода (%d) и файлы, "+
+			"правки которых уже в git (%d), не берутся", len(r.Prod), len(r.Old), len(r.Merged))
 		if p.Preview {
 			for _, path := range r.Prod {
 				if slices.Contains(r.Deleted, path) {
@@ -611,7 +616,7 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 				}
 				p.Line("    %s", path)
 			}
-			p.Say("Затем загрузка этих объектов в %s, как в one load, и обновление конфигурации БД", p.Base.Name)
+			p.Say("Затем загрузка этих объектов в %s, как в one load, и обновление конфигурации базы данных", p.Base.Name)
 			return nil
 		}
 		if err := j.put(r); err != nil {
@@ -622,9 +627,6 @@ func (j *Job) apply(ctx context.Context, r *Report) error {
 		if _, err := p.Deploy(ctx, project.DeployOptions{UpdateDB: true, NoCheck: true}); err != nil {
 			return err
 		}
-	}
-	if !p.Preview {
-		p.Say("Правки прода в рабочем дереве и в %s: проверьте git diff и закоммитьте", p.Base.Name)
 	}
 	return nil
 }

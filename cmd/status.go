@@ -55,15 +55,11 @@ func newStatusCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status [--all | <проект>...]",
 		Short: "Состояние проектов: git, база X-one, прод",
-		Long: `Для каждого проекта: коммит HEAD и незакоммиченные изменения; файлы, измененные
-после прошлой загрузки в X-one (по времени файлов: изменения в базе в обход one
-находит one load, он выгружает базу и сверяет); итог последней сверки с продом
-(one diff, one pull или one push до доставки) и не обновился ли с тех пор .cf
-прода. Если прод через агента, вместо этого время сверки: к агенту status не
-обращается. Ничего не запускает и не меняет. Без аргументов проект текущего
-каталога, вне проекта все проекты. Для одного проекта последняя строка называет
-следующую команду; делать нечего, нет и строки.`,
-		Example: `  one status                  текущий проект или все
+		Long: `Показывает проекты: git, правки, которых еще нет в X-one, итог последней сверки с продом. Без
+аргументов проект текущего каталога, вне проекта все. Последняя строка называет следующую команду.
+
+Ничего не запускает: правку в самой базе увидит one load, прод сверит one diff.`,
+		Example: `  one status
   one status shop crm
   one status --all --json`,
 		Args:              allOrNamed(&all),
@@ -108,6 +104,37 @@ func (a *app) showStatus(c *cobra.Command, ps []*config.Project) error {
 	}
 	_, err := fmt.Fprintf(c.OutOrStdout(), "    дальше: %s%s\n", list[0].Next, where)
 	return err
+}
+
+// sayNext says what comes after a command that has changed the base b of the
+// project of the current folder: to update its database, else the next step of
+// one status.
+func (a *app) sayNext(c *cobra.Command, b *config.Base) {
+	cp, err := a.cfg.FindProject(".")
+	if err != nil || cp == nil || a.preview || a.json {
+		return
+	}
+	next := ""
+	if own, err := a.baseOf(cp, config.KindDev); err == nil && sameBase(own, b) {
+		s, err := a.status(c, cp)
+		if err != nil {
+			return
+		}
+		next = nextStep(s)
+	}
+	if next != "one load" && (&project.Project{Root: cp.Dir, Base: b}).DBBehind() {
+		next = "one load --update-db"
+		if f := c.Flag("base"); f != nil && f.Changed {
+			next += " -b " + quoted(f.Value.String())
+		}
+	}
+	if next == "" {
+		return
+	}
+	if c.Flag("dir").Changed {
+		next += " (в каталоге " + cp.Dir + ")"
+	}
+	say(a, c, "дальше: %s", next)
 }
 
 // nextStep is the command that comes next for a project, "" when there is
@@ -183,10 +210,7 @@ func (a *app) status(c *cobra.Command, cp *config.Project) (projectStatus, error
 		s.Dev.Objects = []string{}
 	}
 	s.Dev.Missing = dev.File != "" && !remote(dev.File) && !ib.IsBase(dev.File)
-	s.Dev.create = dev.Name
-	if named, err := a.cfg.Resolve(dev.Name, ".", config.KindDev); err != nil || named.File != dev.File {
-		s.Dev.create = dev.File
-	}
+	s.Dev.create = a.cfg.CreateBy(dev)
 
 	s.Prod.Agent = a.viaAgent(cp)
 	src, noFile := a.fileSource(cp)

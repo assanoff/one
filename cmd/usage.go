@@ -31,6 +31,16 @@ func wrongCall(c *cobra.Command, format string, args ...any) error {
 	return usageError{fmt.Errorf("%s\nвызов: %s", fmt.Sprintf(format, args...), call)}
 }
 
+// better is a usage error that has the call or the command to use instead: with
+// it the way to the help is needless.
+type better struct{ error }
+
+func (e better) Unwrap() error { return e.error }
+
+func betterCall(format string, args ...any) error {
+	return usageError{better{fmt.Errorf(format, args...)}}
+}
+
 // lackError is the error of a call that lacks one thing a person can be asked
 // for (questions): its last argument or the base.
 type lackError struct {
@@ -84,7 +94,7 @@ func outputFlag(c *cobra.Command, p *string, usage string) {
 		if i := slices.Index(line, place); i >= 0 {
 			line = slices.Insert(line, i, "-o")
 		}
-		return wrongCall(c, "куда писать, говорит -o: %s", callLine(line))
+		return betterCall("куда писать, говорит -o: %s", callLine(line))
 	}
 }
 
@@ -204,17 +214,17 @@ func newName(root *cobra.Command, words []string) (old, now string) {
 func unknownCommand(c *cobra.Command, words []string) error {
 	name := words[0]
 	if old, now := newName(c.Root(), append(strings.Fields(c.CommandPath()), words...)); now != "" {
-		return usageError{fmt.Errorf("нет команды %s, вместо нее %s", old, now)}
+		return betterCall("нет команды %s, вместо нее %s", old, now)
 	}
 	msg := "нет команды " + c.CommandPath() + " " + name
 	paths, sure := meant(c, name)
 	switch paths = paths[:min(len(paths), 3)]; {
 	case name == "plan":
-		msg += "; что сделает команда, покажет ее флаг -n: one load -n"
+		return betterCall("%s; что сделает команда, покажет ее флаг -n: one load -n", msg)
 	case sure:
-		msg += "; есть " + strings.Join(paths, ", ")
+		return betterCall("%s; есть %s", msg, strings.Join(paths, ", "))
 	case len(paths) > 0:
-		msg += "; есть похожая: " + strings.Join(paths, ", ")
+		return betterCall("%s; есть похожая: %s", msg, strings.Join(paths, ", "))
 	}
 	return usageError{errors.New(msg)}
 }

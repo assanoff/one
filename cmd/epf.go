@@ -22,10 +22,8 @@ func newEpfCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "epf",
 		Short: "Внешние обработки и отчеты: сборка и выгрузка в файлы",
-		Long: `Собирает внешние обработки (.epf) и отчеты (.erf) из XML-исходников и выгружает
-их обратно в файлы. Работает Конфигуратор (--platform, по умолчанию самый новый)
-в своей пустой базе %LOCALAPPDATA%\one\epf\<версия>: базы проекта не нужны и не
-меняются.`,
+		Long: `Собирает внешние обработки (.epf) и отчеты (.erf) из XML-файлов и выгружает их обратно. База проекта
+не нужна: one работает в своей служебной базе.`,
 	}
 	c.AddCommand(newEpfBuildCmd(a), newEpfExportCmd(a))
 	return c
@@ -36,12 +34,10 @@ func newEpfBuildCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "build <каталог|файл.xml> [-o <файл.epf>]",
 		Short: "Сборка внешней обработки или отчета из XML-файлов",
-		Long: `Собирает .epf (или .erf для отчета) из XML-выгрузки: каталог, где лежит один
-корневой файл <Имя>.xml рядом с папкой <Имя>, или сам этот файл. По умолчанию
-результат пишется в <Имя>.epf текущего каталога; файл заменяется целиком и
-только после удачной сборки.`,
+		Long: `Собирает .epf, для отчета .erf, из XML-выгрузки: каталога с одним корневым файлом <Имя>.xml или
+самого этого файла. Прежний файл заменяется только после удачной сборки.`,
 		Example: `  one epf build src\ЗагрузкаЦен
-  one epf build src\ЗагрузкаЦен\ЗагрузкаЦен.xml -o C:\Temp\ЗагрузкаЦен.epf`,
+  one epf build src\ЗагрузкаЦен -o C:\Temp\ЗагрузкаЦен.epf`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			root, ext, err := externalRoot(operands[0])
@@ -82,10 +78,10 @@ func newEpfBuildCmd(a *app) *cobra.Command {
 			if err := fileflow.ReplaceBytes(out, data, 0o644); err != nil {
 				return err
 			}
-			return a.printPath(c, "file", out)
+			return a.printPath(c, "file", out, "Собрано")
 		},
 	}
-	outputFlag(c, &out, "файл .epf или .erf (по умолчанию <Имя>.epf в текущем каталоге)")
+	outputFlag(c, &out, "файл: по умолчанию <Имя>.epf в текущем каталоге")
 	return c
 }
 
@@ -94,10 +90,8 @@ func newEpfExportCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "export <файл.epf|файл.erf> [-o <каталог>]",
 		Short: "Выгрузка внешней обработки или отчета в XML-файлы",
-		Long: `Выгружает .epf или .erf в XML-файлы иерархического формата: <Имя>.xml и папка
-<Имя>. По умолчанию в каталог с именем файла в текущем каталоге. Каталог должен
-быть пуст или не существовать: выгрузка поверх старых файлов оставила бы модули
-и формы, удаленные из обработки.`,
+		Long: `Выгружает .epf или .erf в XML-файлы: <Имя>.xml и папку <Имя>. Каталог должен быть пуст: иначе в нем
+остались бы модули и формы, удаленные из обработки.`,
 		Example: `  one epf export ЗагрузкаЦен.epf
   one epf export C:\Temp\Отчет.erf -o src\Отчет`,
 		Args: args(1, 1),
@@ -137,10 +131,10 @@ func newEpfExportCmd(a *app) *cobra.Command {
 			if err := r.DumpExternal(c.Context(), conn, file, dir); err != nil {
 				return err
 			}
-			return a.printPath(c, "dir", dir)
+			return a.printPath(c, "dir", dir, "Выгружено в файлы")
 		},
 	}
-	outputFlag(c, &dir, "каталог для файлов (по умолчанию по имени файла)")
+	outputFlag(c, &dir, "каталог: по умолчанию с именем файла в текущем")
 	return c
 }
 

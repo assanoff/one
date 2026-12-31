@@ -6,6 +6,7 @@ package platform
 
 import (
 	"bytes"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -42,8 +43,14 @@ var noise = []string{
 	"Новый объект:", "Новое поле:", "Новый индекс:", "Изменен ", "Изменена ", "Изменено ",
 	"Удален ", "Удалена ", "Удалено ", "Реструктуризация", "Обработка структуры",
 	"Сбор служебной информации", "Таблица хранилища", "Регистрация конфигурации",
-	"ExtensionsInfo", "Принятие изменений", "Построение индекса",
+	"ExtensionsInfo", "Принятие изменений", "Построение индекса", "Объект изменен: ",
+	"Расширение конфигурации было успешно удалено",
+	"Загрузка внешней обработки", "Выгрузка внешней обработки", "Корневой файл выгрузки", "Целевой каталог",
+	"Загрузка завершена", "Выгрузка завершена", "Входной бинарный файл", "Каталог или корневой файл", "Формат: ",
 }
+
+// success ends the only line of a run with nothing to tell.
+var success = regexp.MustCompile(`успешно завершен[ао]$`)
 
 // longNames is the warning of a dump about names over 80 characters,
 // followed by a list of the names.
@@ -80,7 +87,7 @@ func filter(log string) (kept []string, hidden int) {
 }
 
 func isNoise(t string) bool {
-	return slices.ContainsFunc(noise, func(p string) bool {
+	return success.MatchString(t) || slices.ContainsFunc(noise, func(p string) bool {
 		return strings.HasPrefix(t, p)
 	})
 }

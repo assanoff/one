@@ -31,10 +31,10 @@ import (
 // stopped; with everything done but the commit it makes the commit.
 func Init(ctx context.Context, j *Job) error {
 	p := j.P
-	p.Say("%s: инициализация из %s", p.Name, j.Src.where())
+	p.Say("Создание проекта %s из %s", p.Name, j.Src.where())
 	done := j.dir("init.done")
 	if data, err := os.ReadFile(done); err == nil {
-		p.Say("Конфигурация уже развернута и выгружена (%s)", strings.TrimSpace(string(data)))
+		p.Say("Конфигурация уже развернута и выгружена, не хватает коммита")
 		f := strings.SplitN(strings.TrimSpace(string(data)), " ", 3)
 		name := j.Src.Name()
 		if len(f) == 3 { // what it came from, maybe not what it would now
@@ -60,7 +60,7 @@ func Init(ctx context.Context, j *Job) error {
 		return err
 	}
 	if !made {
-		p.Say("База %s уже есть: загружаю конфигурацию прода в нее", p.Base.File)
+		p.Say("База %s уже есть: конфигурация прода загружается в нее", p.Base.Name)
 	}
 	cf, st, err := j.fetch(ctx)
 	if err != nil {
@@ -74,7 +74,6 @@ func Init(ctx context.Context, j *Job) error {
 		if err := git.Init(ctx, p.Root); err != nil {
 			return err
 		}
-		p.Say("git init %s", p.Root)
 	}
 	if !p.Preview {
 		if err := project.ClearConfigFiles(p.Root); err != nil {
@@ -100,7 +99,6 @@ func Init(ctx context.Context, j *Job) error {
 	if err := fileflow.ReplaceBytes(done, []byte(st.Date+" "+st.SHA1+" "+j.Src.Name()+"\n"), 0o644); err != nil {
 		return err
 	}
-	p.Say("Развернуто: %s, %s", p.Base.File, p.Root)
 	if err := j.commit(ctx, fmt.Sprintf("init: prod %s (%s)", st.Date, j.Src.Name())); err != nil || j.NoCommit {
 		return err
 	}
@@ -123,7 +121,7 @@ func (j *Job) commit(ctx context.Context, message string) error {
 		return nil
 	}
 	if j.NoCommit || p.Preview {
-		p.Say("Коммит не делаю, закоммитить: one init %s", p.Name)
+		p.Say("Проект %s создан, без коммита: база %s, файлы в %s", p.Name, p.Base.Name, p.Short(p.Root))
 		return nil
 	}
 	r := p.Repo()
@@ -137,6 +135,6 @@ func (j *Job) commit(ctx context.Context, message string) error {
 	if err != nil {
 		return err
 	}
-	p.Say("Коммит %s: %s", short, message)
+	p.Say("Проект %s создан: база %s, файлы в %s, коммит %s", p.Name, p.Base.Name, p.Short(p.Root), short)
 	return nil
 }

@@ -91,11 +91,15 @@ func TestCompareBy(t *testing.T) {
 		ByNames: "b.cf -MappingRule ByObjectNames -ReportType Brief",
 	} {
 		var got []string
-		r := &Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Exec: func(_ context.Context, _ string, args []string) error {
+		var out strings.Builder
+		r := &Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Out: &out, Exec: func(_ context.Context, _ string, args []string) error {
 			got = append(got, strings.Join(args, " "))
 			return os.WriteFile(args[len(args)-1], []byte("\t***- Объект изменен\r\n"), 0o600)
 		}}
-		c, err := r.CompareBy(t.Context(), Conn{File: "b"}, "diff", a, b, mapping, false)
+		c, err := r.CompareBy(t.Context(), Conn{File: "b"}, "diff-two", a, b, mapping, false)
+		if out.String() != "==> Сравнение конфигураций\n" { // one line, however many the runs
+			t.Errorf("printed\n%s", out.String())
+		}
 		if err != nil || !c.Same || len(got) != 5 {
 			t.Errorf("%q: %+v, %v after %d runs", mapping, c, err, len(got))
 		}

@@ -45,11 +45,9 @@ func (p *Project) trees(ctx context.Context) (base, work string, err error) {
 	}
 	files := p.snapDir("files")
 	dump, update := DumpToFiles(files)
-	if update {
-		p.Say("Что в %s на самом деле: выгрузка объектов, измененных с прошлого раза", p.Base.Name)
-	} else {
-		p.Say("Что в %s на самом деле: выгрузка в %s, первый раз полная, дальше только измененных объектов",
-			p.Base.Name, p.snapDir())
+	step := "base-dump"
+	if !update {
+		step = "base-dump-full"
 	}
 	if err := os.MkdirAll(p.snapDir("objects"), 0o755); err != nil {
 		return "", "", err
@@ -57,10 +55,10 @@ func (p *Project) trees(ctx context.Context) (base, work string, err error) {
 	if err := os.WriteFile(target, []byte(p.Target()+"\n"), 0o644); err != nil {
 		return "", "", err
 	}
-	if _, err := p.Runner.Designer(ctx, p.Conn, "base-dump", dump...); err != nil {
+	if _, err := p.Runner.Designer(ctx, p.Conn, step, dump...); err != nil {
 		// A dump broken halfway is no snapshot: the next one starts over.
 		_ = os.RemoveAll(files)
-		return "", "", fmt.Errorf("база %s не выгружена в снимок: %w. Конфигуратор базы должен быть закрыт",
+		return "", "", fmt.Errorf("база %s не сверена с файлами: %w. Если она открыта в Конфигураторе, закройте его",
 			p.Base.Name, err)
 	}
 	if base, err = WriteTree(ctx, p.snap(files, "index")); err != nil {
@@ -166,7 +164,7 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 			p.Base.Name, len(d.edits), firstLines(d.edits, 20))
 	}
 	if len(d.old) > 0 {
-		p.Say("%s менялась мимо one: в ней нет того, что есть в git (файлов: %d); загружаю из рабочего дерева",
+		p.Say("%s менялась мимо one: в ней нет того, что есть в git (файлов: %d); загружаю из файлов проекта",
 			p.Base.Name, len(d.old))
 		if p.Out != nil {
 			_, _ = fmt.Fprintln(p.Out, firstLines(d.old, 20))

@@ -24,34 +24,14 @@ func newExecCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "exec <файл.bsl|->",
 		Short: "Выполнение кода 1С в базе (не на проде)",
-		Long: `Выполняет код на встроенном языке во внешнем соединении: тело процедуры, как его
-принимает Выполнить(). Сообщения кода (Сообщить()) печатаются строками, значение
-переменной Результат печатается в JSON.
+		Long: `Выполняет код 1С в базе: тело процедуры, как его берет Выполнить(). Сообщить() печатается строками,
+переменная Результат в JSON. Параметры -p код видит в структуре Параметры. Не на рабочей базе.
 
-Параметры: -p Имя=значение для строки; -p Имя:=JSON для числа, булева, ссылки,
-даты или массива, как у one query. Коду они доступны в структуре Параметры
-(Параметры.Файл, Параметры.Объекты); без -p она пустая. Ссылка и дата
-записываются как {"type": "...", "id": "..."}, массив становится Массивом.
-
-С --rollback код выполняется в транзакции, которая откатывается в любом случае:
-данные базы остаются прежними. Действия вне базы (файлы, HTTP-запросы, письма)
-не откатываются. В базе с данными прода адреса обменов боевые: код, который к
-ним обращается, нельзя запускать ни с --rollback, ни без него.
-
-Код выполняется внешней обработкой one_exec: ее один раз собирает Конфигуратор
-версии COM-коннектора (one platform) в каталоге состояния one. Для рабочих
-баз (role: prod) и серверных баз без роли отказ.
-
-В базе через агента (agent: в настройках) код выполняет агент на сервере
-(операция data.exec, ключу нужно право act), на рабочей базе никогда. С -d one не
-ждет конца: сообщения и результат потом печатает one job wait.
-` + dataLong,
+С --rollback изменения данных откатываются всегда. Файлы, HTTP-запросы и письма не откатываются: в
+копии рабочей базы не запускайте код, который ходит во внешние системы.`,
 		Example: `  one exec --rollback проверка.bsl
-  echo 'Результат = Справочники.Валюты.НайтиПоКоду("398");' | one exec -b shop-one --rollback -
-  one exec -p Файл=C:\Temp\цены.xml -p 'Объекты:=[{"type":"CatalogRef.Номенклатура","id":"7f3c..."}]' загрузка.bsl
-  one exec -b shop-test --rollback проверка.bsl   через агента на сервере
-  one exec -b shop-test -d пересчет.bsl           там же в фоне, печатает номер операции
-  one exec -n --rollback проверка.bsl        что будет сделано`,
+  one exec -b shop -p Код=001 -p 'Цена:=100' цена.bsl
+  echo 'Результат = 1;' | one exec -b shop-one -`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			ps, err := parseParams(params)
@@ -94,12 +74,12 @@ func newExecCmd(a *app) *cobra.Command {
 			if perr := a.printExec(c, out); err == nil {
 				err = perr
 			}
-			return a.behind(b, err)
+			return a.ran(c, b, err)
 		},
 	}
-	a.baseFlag(c, &base, notProd)
-	c.Flags().StringArrayVarP(&params, "param", "p", nil, "параметр кода (Параметры.Имя): Имя=строка или Имя:=JSON")
-	c.Flags().BoolVar(&rollback, "rollback", false, "в транзакции с откатом: данные базы не изменятся")
+	a.baseFlag(c, &base, notProd, notData)
+	c.Flags().StringArrayVarP(&params, "param", "p", nil, "Имя=строка: или Имя:=JSON, параметр кода Параметры.Имя")
+	c.Flags().BoolVar(&rollback, "rollback", false, "откатить изменения данных")
 	detachFlag(c, &detach)
 	return c
 }
@@ -110,21 +90,13 @@ func newCallCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "call <Модуль.Функция> [аргумент...]",
 		Short: "Вызов экспортной функции модуля (не на проде)",
-		Long: `Вызывает экспортную функцию или процедуру, доступную во внешнем соединении:
-общего модуля с флагом "Внешнее соединение" (Модуль.Функция) или модуля
-менеджера (Справочники.Номенклатура.Функция). Результат функции печатается в
-JSON, сообщения (Сообщить()) печатаются строками.
+		Long: `Вызывает экспортную функцию общего модуля с флагом "Внешнее соединение" или модуля менеджера.
+Результат печатается в JSON, Сообщить() строками. Не на рабочей базе.
 
-Аргументы задаются значениями JSON: строка в кавычках ('"00-001234"'), число,
-true, false, null, ссылка или дата {"type": "...", "id": "..."}, список массивом.
-Вызов идет без транзакции: изменения, которые сделала функция, остаются. Для
-рабочих баз (role: prod) и серверных баз без роли отказ. В базе через агента
-функцию вызывает агент на сервере (операция data.call, ключу нужно право act). С
--d one не ждет конца: сообщения и результат потом печатает one job wait.
-` + dataLong,
+Аргументы пишут в JSON: строку в кавычках, '"00-001"', число, true, ссылку как в ответе one query
+--json. Транзакции нет: то, что функция изменила, остается.`,
 		Example: `  one call ОбщегоНазначения.ТекущаяДатаСеанса
-  one call -b shop-one Справочники.Валюты.НайтиПоКоду '"398"'
-  one call -n ОбменДанными.Проверить '{"type":"CatalogRef.Узлы","id":"7f3c..."}'`,
+  one call -b shop-one Справочники.Валюты.НайтиПоКоду '"398"'`,
 		Args: args(1, -1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			callArgs := make([]any, 0, len(operands)-1)
@@ -156,10 +128,10 @@ true, false, null, ссылка или дата {"type": "...", "id": "..."}, с
 			if perr := a.printExec(c, out); err == nil {
 				err = perr
 			}
-			return a.behind(b, err)
+			return a.ran(c, b, err)
 		},
 	}
-	a.baseFlag(c, &base, notProd)
+	a.baseFlag(c, &base, notProd, notData)
 	detachFlag(c, &detach)
 	return c
 }
@@ -224,7 +196,16 @@ func (a *app) agentExec(c *cobra.Command, b *config.Base, cl *agent.Client, req 
 	if a.preview {
 		return err
 	}
-	return a.opResult(c, done, err)
+	return a.ran(c, b, a.opResult(c, done, err))
+}
+
+// ran is how code ended in b: said when all went well, for the code may have
+// said nothing itself.
+func (a *app) ran(c *cobra.Command, b *config.Base, err error) error {
+	if err == nil {
+		say(a, c, "Код выполнен в %s", b.Name)
+	}
+	return a.behind(b, err)
 }
 
 func yesNo(b bool) string {

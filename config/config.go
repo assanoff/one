@@ -205,3 +205,17 @@ func (b *BaseSpec) Check() error {
 	}
 	return nil
 }
+
+// ShortPath is a path for a person to read: from root inside it, from ~ inside
+// the home folder, else as it is. A script, an error and a command to be
+// copied get the path itself.
+func ShortPath(root, path string) string {
+	home, _ := os.UserHomeDir()
+	for _, in := range []struct{ dir, as string }{{root, ""}, {home, "~"}} {
+		rel, err := filepath.Rel(in.dir, path)
+		if in.dir != "" && err == nil && rel != "." && filepath.IsLocal(rel) {
+			return filepath.Join(in.as, rel)
+		}
+	}
+	return path
+}

@@ -5,6 +5,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -181,7 +182,7 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 		pl.Merge = mergeAsked
 	}
 	if !o.Full && p.Preview {
-		p.Say("по времени файлов; на деле one сначала выгрузит измененные объекты базы и сверит их с рабочим деревом")
+		p.Say("по времени файлов; на деле one сначала сверит %s с файлами проекта", p.Base.Name)
 	}
 	return pl, p.deploy(ctx, pl, o)
 }
@@ -196,16 +197,14 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 	check := !o.NoCheck
 	if pl.Empty() {
 		if pl.fact {
-			p.Say("Загружать нечего: %s = рабочее дерево", p.Base.Name)
+			p.Say("Загружать нечего: в %s то же, что в файлах проекта", p.Base.Name)
 			if err := p.saveSnapshot(); err != nil {
 				return err
 			}
 		} else {
 			p.Say("Изменений после прошлой загрузки нет")
 		}
-		if check = check && p.Unchecked(); check {
-			p.Say("Проверка модулей после загрузки еще не пройдена")
-		}
+		check = check && p.Unchecked()
 	} else {
 		load := p.deployXML
 		if pl.Merge != "" {
@@ -218,20 +217,51 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 		if err := load(ctx, pl); err != nil {
 			return err
 		}
-		p.Done("Загружено в основную конфигурацию базы %s", p.Base.Name)
 	}
+	var c *moduleCheck
+	var err error
 	if check {
-		if err := p.CheckModules(ctx, CheckOptions{Extended: o.Extended}); err != nil {
+		c, err = p.runCheck(ctx, CheckOptions{Extended: o.Extended})
+	}
+	if !pl.Empty() { // after the check: the end of the output is what came of it all
+		p.Done("Загружено в %s: %s", p.Base.Name, pl.loaded())
+	}
+	if err != nil {
+		return err
+	}
+	if c != nil {
+		if err := p.report(ctx, c); err != nil {
 			return err
 		}
 	}
 	if o.UpdateDB {
 		return p.UpdateDB(ctx)
 	}
-	if !pl.Empty() {
-		p.Done("База данных не обновлялась: one load --update-db или F7 в Конфигураторе")
-	}
 	return nil
+}
+
+// loaded is what the plan has loaded, in a line.
+func (pl *Plan) loaded() string {
+	if pl.Full != "" {
+		return "вся конфигурация"
+	}
+	var parts []string
+	if n := len(pl.Objects); n > 0 {
+		parts = append(parts, fmt.Sprintf("объектов %d (%s)", n, few(pl.Objects)))
+	}
+	if n := len(pl.Deleted); n > 0 {
+		parts = append(parts, fmt.Sprintf("удалено файлов %d (%s)", n, few(pl.Deleted)))
+	}
+	return cmp.Or(strings.Join(parts, ", "), "свойства конфигурации")
+}
+
+// few are the first names of a list and how many more there are.
+func few(list []string) string {
+	const n = 5
+	if len(list) <= n {
+		return strings.Join(list, ", ")
+	}
+	return fmt.Sprintf("%s и еще %d", strings.Join(list[:n], ", "), len(list)-n)
 }
 
 // deployXML loads the plan from XML into the base: everything, or the files
@@ -239,19 +269,30 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 func (p *Project) deployXML(ctx context.Context, pl *Plan) error {
 	load := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
 	if pl.Full != "" {
-		p.Say("Полная загрузка из XML: %s. Платформа 8.3.27 может расширить при ней права ролей, "+
-			"сверить их с git: one cfg roles", pl.Full)
-		return p.load(ctx, load)
+		p.Say("Полная загрузка: %s. Права ролей при ней могут расшириться, сверка с git: one cfg roles", pl.Full)
+		return p.load(ctx, "load-full", load)
 	}
-	p.Say("Частичная загрузка: объектов %d, файлов %d", len(pl.Objects), len(pl.Files))
-	for _, o := range pl.Objects {
-		p.Line("%s", o)
-	}
+	p.planned("Частичная загрузка", pl)
 	list := p.oneDir("state", "load-list.txt")
 	if err := p.loadList(list, pl.Files); err != nil {
 		return err
 	}
-	return p.load(ctx, append(load, "-listFile", list, "-partial"))
+	return p.load(ctx, "load", append(load, "-listFile", list, "-partial"))
+}
+
+// planned says with -n what is to be loaded and how; the load itself names it
+// when it is done (loaded).
+func (p *Project) planned(how string, pl *Plan) {
+	if !p.Preview {
+		return
+	}
+	p.Say("%s: объектов %d, файлов %d", how, len(pl.Objects), len(pl.Files))
+	for _, o := range pl.Objects {
+		p.Line("%s", o)
+	}
+	for _, f := range pl.Deleted {
+		p.Line("%s: удален", f)
+	}
 }
 
 // loadList writes the list of the files of the tree to load.
@@ -271,11 +312,7 @@ func (p *Project) UpdateDB(ctx context.Context) error {
 	if _, err := p.Runner.Designer(ctx, p.Conn, "update-db", "/UpdateDBCfg"); err != nil {
 		return fmt.Errorf("конфигурация базы данных не обновлена: %w", err)
 	}
-	if err := p.setLeft(stepUpdateDB, false); err != nil {
-		return err
-	}
-	p.Done("Конфигурация базы данных обновлена")
-	return nil
+	return p.setLeft(stepUpdateDB, false)
 }
 
 // Done reports a result; in preview mode nothing was done, nothing is said.
@@ -288,7 +325,7 @@ func (p *Project) Done(format string, args ...any) {
 // load runs /LoadConfigFromFiles with the versions of the base in the
 // tree's ConfigDumpInfo.xml and saves the state; the versions the load
 // gives the base go to .one\state, the tree keeps its file (dumpinfo.go).
-func (p *Project) load(ctx context.Context, args []string) error {
+func (p *Project) load(ctx context.Context, step string, args []string) error {
 	var own ownDumpInfo
 	if !p.Preview {
 		var err error
@@ -296,10 +333,10 @@ func (p *Project) load(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	_, err := p.Runner.Designer(ctx, p.Conn, "load", append(args, "-updateConfigDumpInfo")...)
+	_, err := p.Runner.Designer(ctx, p.Conn, step, append(args, "-updateConfigDumpInfo")...)
 	if err != nil {
-		err = fmt.Errorf("загрузка не выполнена: %w. Конфигуратор базы должен быть закрыт; "+
-			"если дело в частичной загрузке, повторите с --full", err)
+		err = fmt.Errorf("загрузка не выполнена: %w. Если база открыта в Конфигураторе, закройте его; "+
+			"если мешает то, что загрузка частичная: one load --full", err)
 	} else {
 		err = errors.Join(p.setLeft(stepUpdateDB, true), p.SaveState())
 	}

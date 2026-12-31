@@ -463,7 +463,7 @@ notify: {ci: {type: http, url: secret:hook, secret: secret:sign}}
 	}
 	told.WriteString(log.String())
 	all := told.String()
-	for _, want := range []string{"секрет none не задан", "shop-one", "/LoadCfg", "/v1/audit"} { // it is all there
+	for _, want := range []string{"секрет none не задан", "shop-one", "Загрузка .cf в shop-one", "/v1/audit"} { // it is all there
 		if !strings.Contains(all, want) {
 			t.Errorf("no %q in what was told", want)
 		}

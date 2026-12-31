@@ -102,6 +102,9 @@ func TestClusterProd(t *testing.T) {
 			}
 		}
 	}
+	if code, _, stderr := run(t, "base", "lock", "nosuch"); code != ExitNotFound || !strings.Contains(stderr, "нет базы nosuch в ") {
+		t.Errorf("a base that is not there: exit %d\n%s", code, stderr)
+	}
 	if code, _, stderr := run(t, "session", "ls"); code != ExitOK {
 		t.Errorf("the sessions of the project's prod base: exit %d\n%s", code, stderr)
 	}

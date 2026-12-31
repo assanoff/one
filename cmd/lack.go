@@ -26,6 +26,9 @@ func (a *app) questions(root *cobra.Command) {
 	for _, c := range root.Commands() {
 		a.questions(c)
 		check, run := c.Args, c.RunE
+		if run == nil { // a page of the help
+			continue
+		}
 		if check == nil {
 			check = cobra.ArbitraryArgs
 		} else {
@@ -64,7 +67,7 @@ const whichOne = "номер в списке или имя"
 // or printed anything, for then it is run again. The call that asks nothing is
 // told last: by then it is known to be whole.
 func (a *app) runAsking(c *cobra.Command, ask asker, check, run cobra.PositionalArgs, argv []string) error {
-	line, asked := slices.Clone(os.Args[1:]), false
+	asked := false
 	for {
 		err := check(c, argv)
 		if err == nil {
@@ -78,7 +81,7 @@ func (a *app) runAsking(c *cobra.Command, ask asker, check, run cobra.Positional
 		if len(words) == 0 {
 			if asked {
 				// Of the call, not of its plan.
-				_, _ = fmt.Fprintf(a.progress(c), platform.Step(false)+"без вопросов: %s\n", callLine(line))
+				_, _ = fmt.Fprintf(a.progress(c), platform.Step(false)+"без вопросов: %s\n", a.callWith())
 			}
 			return err
 		}
@@ -92,18 +95,37 @@ func (a *app) runAsking(c *cobra.Command, ask asker, check, run cobra.Positional
 		}
 		asked = true
 		if _, word := c.Annotations[byWord]; word || !lack.base {
-			argv, line = append(argv, answer), append(line, answer)
+			argv, a.line = append(argv, answer), append(a.callArgs(), answer)
 			continue
 		}
 		if err := c.Flags().Set("base", answer); err != nil {
 			return err
 		}
-		i := slices.Index(line, "--") // what follows it is no flag
-		if i < 0 {
-			i = len(line)
-		}
-		line = slices.Insert(line, i, "-b", answer)
+		a.line = withFlag(a.callArgs(), "-b", answer)
 	}
+}
+
+// callArgs are the words of the call, with what a person has answered.
+func (a *app) callArgs() []string {
+	if a.line == nil {
+		return slices.Clone(os.Args[1:])
+	}
+	return slices.Clone(a.line)
+}
+
+// callWith is the call with one more flag, to be pasted: how to repeat one that
+// was refused for want of it.
+func (a *app) callWith(flag ...string) string {
+	return callLine(withFlag(a.callArgs(), flag...))
+}
+
+// withFlag puts a flag into a call: before --, for what follows it is no flag.
+func withFlag(line []string, flag ...string) []string {
+	i := slices.Index(line, "--")
+	if i < 0 {
+		i = len(line)
+	}
+	return slices.Insert(line, i, flag...)
 }
 
 // tabWords are the words Tab offers for what c lacks.

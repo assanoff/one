@@ -30,15 +30,9 @@ func newJobCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "job",
 		Short: "Операции агентов: список, журнал, ожидание, файлы, отмена",
-		Long: `Доставку, выгрузку и другую долгую работу на сервере 1С агент выполняет как
-операцию: у нее есть номер, журнал и итог, и от соединения с one она не зависит.
-С флагом -d команда запускает операцию, печатает ее номер и сразу выходит;
-дальше операцию по номеру находит one job. Операции, запущенные без -d или со
-страницы агента, видны здесь же.
-
-Агент помнит операции со своего последнего запуска. Ключу нужно право read.
-Номер ищется у агента --agent, а без него сразу у всех агентов из настроек;
-сколько ждать ответа, задает agent-wait в файле настроек.`,
+		Long: `Долгую работу агент выполняет как операцию с номером и журналом, от связи с one она не зависит. С -d
+команда запускает операцию, печатает ее номер и выходит, дальше операцию по номеру находит one job.
+Номер ищется у всех агентов из настроек, ключу нужно право read.`,
 	}
 	c.AddCommand(newJobLsCmd(a), newJobStatusCmd(a), newJobLogCmd(a), newJobWaitCmd(a), newJobGetCmd(a),
 		newJobCancelCmd(a))
@@ -47,8 +41,7 @@ func newJobCmd(a *app) *cobra.Command {
 
 // detachFlag is -d of a command whose work is one operation of an agent.
 func detachFlag(c *cobra.Command, p *bool) {
-	c.Flags().BoolVarP(p, "detach", "d", false,
-		"для базы через агента: запустить операцию, напечатать ее номер и выйти; дальше one job")
+	c.Flags().BoolVarP(p, "detach", "d", false, "через агента: в фоне, напечатать номер операции и выйти (one job)")
 }
 
 // notDetached refuses -d for a base that one works on itself: the work would
@@ -264,7 +257,7 @@ func noJob(id, agents, also string) error {
 
 // jobAgentFlag is --agent of the commands on operations.
 func (a *app) jobAgentFlag(c *cobra.Command, p *string) {
-	c.Flags().StringVar(p, "agent", "", "только этот агент (по умолчанию все из настроек)")
+	c.Flags().StringVar(p, "agent", "", "имя: только этот агент, по умолчанию все из настроек")
 	_ = c.RegisterFlagCompletionFunc("agent", a.completeAgent)
 }
 
@@ -319,17 +312,10 @@ func newJobLsCmd(a *app) *cobra.Command {
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "Список операций агентов",
-		Long: `Операции, которые агенты помнят со своего последнего запуска, новые сверху: номер,
-операция, база, состояние, начало, длительность, чей ключ, агент. Состояния:
-queued в очереди, running идет, done выполнена, failed ошибка, canceled прервана.
-Планов (-n) в списке нет: они ничего не делали; one job log <номер> их печатает.
+		Long: `Операции агентов, новые сверху. Состояния: queued в очереди, running идет, done выполнена, failed
+ошибка, canceled прервана. Агент помнит операции со своего последнего запуска.
 
-Все агенты из настроек опрашиваются одновременно, -b спрашивает только агента
-этой базы. Агент, который не ответил за agent-wait, назван в stderr, остальные
-операции печатаются; код 1, только если не ответил ни один.
-
-В конвейере нет заголовка, поля через табуляцию. В --json нет результатов
-операций, их печатает one job status.`,
+Агент, который не ответил, назван в stderr; код 1, только если не ответил ни один.`,
 		Example: `  one job ls
   one job ls -b shop-prod
   one job ls --state running --json`,
@@ -382,8 +368,8 @@ queued в очереди, running идет, done выполнена, failed ош
 		},
 	}
 	a.jobAgentFlag(c, &agentName)
-	a.baseFlagAs(c, &base, viaAgent, "только операции этой базы; с --agent имя базы у агента")
-	c.Flags().StringVar(&state, "state", "", "только в этом состоянии: "+strings.Join(agent.States, ", "))
+	a.baseFlag(c, &base, viaAgent, "база: только ее операции; с --agent имя базы у агента")
+	c.Flags().StringVar(&state, "state", "", "состояние: "+strings.Join(agent.States, ", "))
 	_ = c.RegisterFlagCompletionFunc("state", cobra.FixedCompletions(agent.States, cobra.ShellCompDirectiveNoFileComp))
 	return c
 }
@@ -414,10 +400,8 @@ func newJobStatusCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status <номер>",
 		Short: "Одна операция: состояние, ошибка, файлы, результат",
-		Long: `Печатает, что за операция, ее состояние, начало и длительность, файлы, которые она
-оставила на агенте (их скачивает one job get), ошибку и результат: сообщения и
-значение кода, отчет о сравнении, что изменит F7 после доставки. Код 0 и тогда,
-когда операция кончилась ошибкой: ее код дает one job wait.`,
+		Long: `Показывает операцию: состояние, время, файлы на агенте, ошибку и результат. Код 0 и тогда, когда она
+кончилась ошибкой: ее код дает one job wait.`,
 		Example: `  one job status op_06B9QASGPR14N0CF
   one job status op_06B9QASGPR14N0CF --json`,
 		Args: args(1, 1),
@@ -547,16 +531,8 @@ func newJobLogCmd(a *app) *cobra.Command {
 		Use:        "log <номер>",
 		SuggestFor: []string{"logs"},
 		Short:      "Журнал операции",
-		Long: `Печатает в stdout журнал операции: ее шаги и вывод Конфигуратора. У идущей операции
-это то, что в нем уже есть; с -f новое печатается по мере появления, до конца
-операции. Ctrl+C прекращает печать, а не операцию. Код 0, чем бы операция ни
-кончилась.
-
-Если связь с агентом прервалась, -f подключается снова и продолжает с того же
-места. Нет связи дольше link-wait (файл настроек, 5m): код 124.
-
-С --json журнал печатается целиком: {"id", "agent", "state", "log"}, с -f после
-конца операции.`,
+		Long: `Печатает журнал операции: ее шаги и вывод Конфигуратора. Ctrl+C прекращает печать, а не операцию.
+Код 0, чем бы она ни кончилась, 124, если с -f связи с агентом нет дольше link-wait.`,
 		Example: `  one job log op_06B9QASGPR14N0CF
   one job log op_06B9QASGPR14N0CF -f`,
 		Args: args(1, 1),
@@ -627,22 +603,11 @@ func newJobWaitCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "wait <номер>",
 		Short: "Ожидание конца операции, код возврата как у ее команды",
-		Long: `Ждет конца операции и завершается с тем же кодом, с каким завершилась бы команда
-без -d: 0, если операция выполнена, иначе 1, 5 и другие. В stdout печатается то,
-что напечатала бы та команда: сообщения и результат exec, call и run, отчет
-one diff --pending. Файлы операции скачивает one job get. Доставку one push
-сверяет с git только сам, без -d; здесь код говорит о доставке.
+		Long: `Ждет конца операции, печатает ее результат и завершается с кодом, с каким завершилась бы команда без
+-d. Ctrl+C прекращает ожидание, а не операцию.
 
-Ждет без предела. --for ограничивает ожидание. Общий флаг --timeout здесь ни при
-чем: это предел запуска платформы. Ctrl+C прекращает ожидание, а не операцию.
-
-Если связи с агентом нет или она прервалась, команда подключается снова и ждет
-дальше: операция от связи не зависит.
-
-Код 124: итог неизвестен, об операции он ничего не говорит, повторите one job wait.
-Так бывает, когда за срок --for операция не кончилась и когда связи с агентом нет
-дольше link-wait (файл настроек, 5m). Код 4: агент ответил, что операции не
-знает: его перезапустили.`,
+Код 124 значит, что итог неизвестен: вышел срок --for или пропала связь. Повторите one job wait.
+Код 4: агент такой операции не знает, его перезапустили.`,
 		Example: `  one job wait op_06B9QASGPR14N0CF
   one job wait op_06B9QASGPR14N0CF --for 10m
   id=$(one push --allow-prod -d) && one job wait $id`,
@@ -675,7 +640,7 @@ one diff --pending. Файлы операции скачивает one job get. 
 		},
 	}
 	a.jobAgentFlag(c, &agentName)
-	c.Flags().DurationVar(&limit, "for", 0, "ждать не дольше: 30s, 10m, 2h (по умолчанию без предела)")
+	c.Flags().DurationVar(&limit, "for", 0, "срок: ждать не дольше, 30s, 10m, 2h; по умолчанию без предела")
 	c.ValidArgsFunction = operands(a.completeJob(&agentName, running))
 	return c
 }
@@ -737,19 +702,10 @@ func newJobGetCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "get <номер> [-o <файл|каталог>]",
 		Short: "Скачивание файлов операции",
-		Long: `Скачивает файлы, которые операция оставила на агенте: .dt от base dump, .cf от cfg
-dump, основную конфигурацию до и после one push. Печатает пути в stdout по одному
-в строке.
-
-Без -o файлы попадают в текущий каталог под именами агента. -o задает файл, а
-если это каталог или файлов несколько, каталог для них.
-
-На агенте файлы остаются, пока не выйдет срок limits.keep-files (считается с
-записи файла) или их не удалят на странице Файлы. --rm удаляет их там после
-скачивания; ключу с правом read можно удалить только .cf своей операции cfg dump.`,
+		Long: `Скачивает файлы операции: .dt, .cf, конфигурацию до и после one push. Печатает пути в stdout по
+одному в строке. На агенте файлы остаются, пока не выйдет limits.keep-files.`,
 		Example: `  one job get op_06B9QASGPR14N0CF
-  one job get op_06B9QASGPR14N0CF -o C:\Temp\shop.dt
-  one job get op_06B9QASGPR14N0CF -o C:\Temp\ --rm`,
+  one job get op_06B9QASGPR14N0CF -o C:\Temp\shop.dt`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])
@@ -785,7 +741,7 @@ dump, основную конфигурацию до и после one push. П�
 		},
 	}
 	a.jobAgentFlag(c, &agentName)
-	outputFlag(c, &out, "файл или каталог (по умолчанию текущий каталог, имена как на агенте)")
+	outputFlag(c, &out, "файл|каталог: по умолчанию текущий каталог, имена как на агенте")
 	c.Flags().BoolVar(&rm, "rm", false, "удалить файлы на агенте, когда они скачаны")
 	c.ValidArgsFunction = operands(a.completeJob(&agentName, withFiles))
 	return c
@@ -815,7 +771,7 @@ func jobPaths(c *cobra.Command, out string, files []string) ([]string, error) {
 func (a *app) getFiles(c *cobra.Command, cl *agent.Client, j *job, paths []string) error {
 	for i, name := range j.Files {
 		if a.preview {
-			say(a, c, "скачать %s в %s", name, paths[i])
+			say(a, c, "скачать %s в %s", name, a.short(paths[i]))
 			continue
 		}
 		say(a, c, "скачиваю %s", name)
@@ -835,16 +791,10 @@ func newJobCancelCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "cancel <номер>",
 		Short: "Остановка операции",
-		Long: `Прерывает операцию на агенте, как Ctrl+C в команде без -d: запущенный Конфигуратор
-останавливается. Прервать операцию может тот, кто ее запустил, или ключ с правом
-act на ее базу. --allow-prod и для рабочей базы не нужен: операция названа
-номером, а остановка ничего на базу не приносит. Доставка, прерванная на загрузке,
-могла изменить основную конфигурацию: это покажет one diff --pending
-<база>.
-
-Если операция уже кончилась, отказ (код 5).`,
+		Long: `Прерывает операцию на агенте: свою, а с правом act и чужую. Уже кончившаяся дает отказ (код 5).
+Прерванная доставка могла изменить основную конфигурацию, это покажет one diff --pending <база>.`,
 		Example: `  one job cancel op_06B9QASGPR14N0CF
-  one job cancel op_06B9QASGPR14N0CF -n   что будет остановлено`,
+  one job cancel op_06B9QASGPR14N0CF -n    что будет остановлено`,
 		Args: args(1, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			j, cl, err := a.findJob(c.Context(), c, agentName, operands[0])

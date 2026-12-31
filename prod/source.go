@@ -57,7 +57,7 @@ func (s Source) Name() string {
 // where is the source in words, for the messages.
 func (s Source) where() string {
 	if s.Dump != nil {
-		return s.Dump.Base + " через агента " + s.Dump.Agent
+		return s.Dump.Base + ", агент " + s.Dump.Agent
 	}
 	return s.Name()
 }
@@ -323,7 +323,9 @@ func (j *Job) fetch(ctx context.Context) (string, stamp, error) {
 	s := stamp{
 		Name: j.Src.Name(), Date: st.ModTime().Format("2006-01-02"), Size: st.Size(), Mod: st.ModTime(),
 	}
-	j.P.Say("Копирую %s (%d МБ)", j.Src.Path, st.Size()>>20)
+	if rel, err := filepath.Rel(j.P.Root, j.Src.Path); err != nil || !filepath.IsLocal(rel) { // else a .cf of one's own
+		j.P.Say("Копирование %s (%d МБ)", j.P.Short(j.Src.Path), st.Size()>>20)
+	}
 	if j.P.Preview {
 		s.SHA1 = "(preview)"
 		return local, s, nil
@@ -340,7 +342,7 @@ func (j *Job) fetch(ctx context.Context) (string, stamp, error) {
 			return "", stamp{}, fmt.Errorf("%s не скопирован с трех попыток (облачная папка еще не скачала файл?): %w",
 				j.Src.Name(), err)
 		}
-		j.P.Say("Копирование не удалось (%v), повтор через %s (%d/3)", err, retryPause, try)
+		j.P.Say("%s не скопирован (%v), повтор через %s (%d/3)", j.Src.Name(), err, retryPause, try)
 		select {
 		case <-ctx.Done():
 			return "", stamp{}, ctx.Err()
@@ -395,7 +397,6 @@ func (j *Job) createBase(ctx context.Context, dir string) (bool, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	j.P.Say("Новая файловая база %s", dir)
 	if !j.P.Preview {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 			return false, err

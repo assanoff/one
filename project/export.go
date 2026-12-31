@@ -41,7 +41,7 @@ func (p *Project) Export(ctx context.Context, o ExportOptions) error {
 	incremental := !o.Full && err == nil
 	var own ownDumpInfo
 	if incremental {
-		p.Say("Инкрементальная выгрузка (по ConfigDumpInfo.xml)")
+		p.planSay("Выгрузка только измененного (по ConfigDumpInfo.xml)")
 		args = append(args, "-update", "-force")
 		if !p.Preview {
 			if own, err = p.swapDumpInfo(); err != nil {
@@ -49,7 +49,7 @@ func (p *Project) Export(ctx context.Context, o ExportOptions) error {
 			}
 		}
 	} else {
-		p.Say("Полная выгрузка: файлы конфигурации в %s будут заменены", p.Root)
+		p.planSay("Полная выгрузка: файлы конфигурации в %s будут заменены", p.Root)
 		if !p.Preview {
 			if err := ClearConfigFiles(p.Root); err != nil {
 				return err
@@ -72,10 +72,10 @@ func (p *Project) Export(ctx context.Context, o ExportOptions) error {
 	if same, err := p.settleDumpInfo(ctx); err != nil {
 		return err
 	} else if same {
-		p.Say("Конфигурация выгружена: изменений нет, файлы = коммит")
+		p.Say("Выгружено из %s: изменений нет, файлы как в коммите", p.Base.Name)
 		return nil
 	}
-	p.Done("Конфигурация выгружена, изменения: git status")
+	p.Say("Выгружено из %s в файлы проекта", p.Base.Name)
 	return nil
 }
 
@@ -94,7 +94,6 @@ func (p *Project) DumpCfg(ctx context.Context, file string, db bool) error {
 	if _, err := p.Runner.Designer(ctx, p.Conn, "dump-cf", key, file); err != nil {
 		return fmt.Errorf("конфигурация в .cf не выгружена: %w", err)
 	}
-	p.Done("Конфигурация выгружена в %s", file)
 	return nil
 }
 
@@ -120,11 +119,7 @@ func (p *Project) LoadCfg(ctx context.Context, file string, updateDB bool) error
 			return err
 		}
 	}
-	if err := p.setLeft(stepUpdateDB, !updateDB); err != nil {
-		return err
-	}
-	p.Done("%s загружен в %s", filepath.Base(file), p.Base.Name)
-	return nil
+	return p.setLeft(stepUpdateDB, !updateDB)
 }
 
 // Rollback makes the main configuration the database's again: the changes
@@ -135,7 +130,6 @@ func (p *Project) Rollback(ctx context.Context, backup string) (*platform.Compar
 	if err := p.Base.Writable(false); err != nil {
 		return nil, err
 	}
-	p.Say("Что будет потеряно: конфигурация базы данных против основной")
 	lost, err := p.Runner.Compare(ctx, p.Conn, "rollback-check", platform.DBCfg, platform.MainCfg, false)
 	if err != nil {
 		return nil, fmt.Errorf("конфигурации базы не сравнены, база не тронута: %w", err)
@@ -144,6 +138,7 @@ func (p *Project) Rollback(ctx context.Context, backup string) (*platform.Compar
 		p.Say("Непринятых правок нет: возвращать нечего")
 		return lost, nil
 	}
+	p.Done("Будет потеряно:")
 	for l := range strings.SplitSeq(lost.Report, "\n") {
 		if l != "" {
 			p.Line("%s", l)
@@ -160,6 +155,7 @@ func (p *Project) Rollback(ctx context.Context, backup string) (*platform.Compar
 			return nil, err
 		}
 	}
+	p.Done("Прежняя основная конфигурация: %s", p.Short(backup))
 	p.Done("Основная конфигурация %s = конфигурация базы данных", p.Base.Name)
 	return lost, nil
 }

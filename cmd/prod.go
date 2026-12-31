@@ -191,27 +191,14 @@ func newInitCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "init <проект>...",
 		Short: "Создание проекта из конфигурации прода",
-		Long: `Создает проект в <conf>\X и его базу в <home>. Конфигурацию прода дает сама
-рабочая база: если X-prod описана с agent:, ее агент выгружает конфигурацию базы
-данных (ключу хватает права read). Без agent: или с --prod-dir берется файл .cf:
-cf проекта X в файле настроек (путь или имя в prod-dir), иначе X.cf в prod-dir
-(--prod-dir, ONE_PROD_DIR или prod-dir в файле настроек). Для каждого проекта:
+		Long: `Создает проект <conf>\X и его базу X-one из конфигурации рабочей базы: загружает ее в X-one,
+выгружает в файлы и делает первый коммит.
 
-  1. файловая база X-one, если ее нет;
-  2. .cf прода сохраняется в <conf>\X\.one\prod и загружается в X-one
-     (из .cf, не из XML: права ролей не расширяются), обновляется
-     конфигурация базы данных;
-  3. git init, .gitignore, .gitattributes, полная выгрузка X-one;
-  4. первый коммит "init: prod <дата> (<файл>.cf или <база>)", если не задан
-     --no-commit.
-
-Прерванное создание продолжается с места остановки; после --no-commit повторный
-запуск делает только коммит. Проект, в котором уже есть коммиты, не меняется: с
-продом его сверяет one diff.`,
-		Example: `  one init shop crm                      проекты shop и crm
+Конфигурацию дает агент, если X-prod описана с agent:, иначе файл X.cf из prod-dir. Прерванное
+создание продолжает повторный запуск, проект с коммитами не меняется.`,
+		Example: `  one init shop
   one init shop --prod-dir C:\1C\prod    из C:\1C\prod\shop.cf, не через агента
-  one init --no-commit shop              все, кроме коммита
-  one init -n shop                       что будет сделано`,
+  one init shop -n                       что будет сделано`,
 		Args:              args(1, -1),
 		ValidArgsFunction: a.complete(a.prodNames),
 		RunE: func(c *cobra.Command, names []string) error {
@@ -222,7 +209,7 @@ cf проекта X в файле настроек (путь или имя в pr
 			return errors.Join(errs...)
 		},
 	}
-	c.Flags().BoolVar(&noCommit, "no-commit", false, "все, кроме коммита (его делает повторный запуск)")
+	c.Flags().BoolVar(&noCommit, "no-commit", false, "все, кроме коммита: его сделает повторный запуск")
 	prodDirFlag(c)
 	return c
 }
@@ -231,8 +218,7 @@ cf проекта X в файле настроек (путь или имя в pr
 // binds it to the key prod-dir. Given, it also says to do without the agent
 // (source).
 func prodDirFlag(c *cobra.Command) {
-	c.Flags().String("prod-dir", "", "взять .cf рабочей базы из этого каталога, а не через агента "+
-		"(для базы без агента также ONE_PROD_DIR, prod-dir в файле настроек)")
+	c.Flags().String("prod-dir", "", "каталог: взять .cf рабочей базы из него, а не через агента")
 }
 
 func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
@@ -264,6 +250,13 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 	if err := prod.Init(c.Context(), j); err != nil {
 		return fmt.Errorf("%s: %w", cp.Name, err)
 	}
+	if noCommit && !a.preview {
+		again := []string{"init", cp.Name}
+		if dir := c.Flag("prod-dir"); dir.Changed {
+			again = append(again, "--prod-dir", dir.Value.String())
+		}
+		say(a, c, "дальше: %s", callLine(again))
+	}
 	return nil
 }
 
@@ -272,26 +265,13 @@ func newPullCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "pull [--all | <проект>...]",
 		Short: "Перенос правок прода в проект и X-one",
-		Long: `Сначала та же сверка, что в one diff, и ее отчет: источник конфигурации прода и
-группы отличий описаны в справке one diff. Затем правки прода переносятся в
-рабочее дерево и в X-one, без коммита: git diff и коммит остаются за
-разработчиком. Удаленное на проде удаляется и в проекте, недоставленное и файлы,
-правки которых уже в git, остаются. Если переносить нечего, печатается только
-отчет, код 0.
+		Long: `Сверяет проект с рабочей базой, как one diff, и переносит ее правки в файлы проекта и в X-one.
+Коммит остается за вами.
 
-Отказ (код 5), в проекте ничего не меняется: в рабочем дереве есть
-незакоммиченные изменения или файл изменен и в проекте, и на проде (конфликт).
-Есть ли что переносить, известно только после сверки, поэтому отказ следует за
-отчетом.
-
-С -n через агента печатается план сверки без отчета. С файлом, который не
-менялся с прошлой сверки, печатаются отчет и шаги переноса.
-
-Без аргументов проект текущего каталога.`,
-		Example: `  one pull                         правки прода в текущий проект и его X-one
-  one pull shop crm                в названные проекты
-  one pull --prod-dir C:\1C\prod   из файла C:\1C\prod\shop.cf, не через агента
-  one pull -n                      что будет сделано`,
+Незакоммиченные изменения и конфликт (файл правили и там, и у нас) дают отказ (код 5) после отчета.`,
+		Example: `  one pull
+  one pull shop crm                названные проекты
+  one pull --prod-dir C:\1C\prod   из файла C:\1C\prod\shop.cf, не через агента`,
 		Args:              allOrNamed(&all),
 		ValidArgsFunction: a.complete(a.projectNames),
 		RunE: func(c *cobra.Command, names []string) error {
@@ -307,7 +287,7 @@ func newPullCmd(a *app) *cobra.Command {
 		if !c.Flags().Changed("apply") {
 			return nil
 		}
-		return wrongCall(c, "--apply не нужен: one pull переносит правки прода; только сверить: one diff")
+		return betterCall("--apply не нужен: one pull переносит правки прода; только сверить: one diff")
 	})
 	return c
 }
@@ -333,6 +313,9 @@ func (a *app) withProd(c *cobra.Command, names []string, all, carry bool) error 
 				printReport(c.OutOrStdout(), r, prod.Prod)
 				printUnaccepted(c.OutOrStdout(), r.Unaccepted, cp.Prod)
 			}
+			if carry && err == nil {
+				a.sayCarried(c, cp, r)
+			}
 		}
 	}
 	if a.json {
@@ -341,6 +324,17 @@ func (a *app) withProd(c *cobra.Command, names []string, all, carry bool) error 
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sayCarried says what one pull has done with the edits of the report.
+func (a *app) sayCarried(c *cobra.Command, cp *config.Project, r *prod.Report) {
+	switch {
+	case len(r.Prod) == 0:
+		say(a, c, "%s: переносить нечего, новых правок прода нет", cp.Name)
+	case !a.preview:
+		say(a, c, "%s: правки прода перенесены в файлы проекта и в %s", cp.Name, cp.Dev)
+		say(a, c, "дальше: git diff и git commit")
+	}
 }
 
 // prodOf compares one project with prod and, with carry, brings the edits of

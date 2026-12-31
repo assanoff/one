@@ -63,10 +63,10 @@ func (a *app) dataCheck(b *config.Base, change bool) error {
 	case b.CF != "":
 		return config.Refused("%s это файл .cf, а команде нужна база с данными", b.Name)
 	case b.Role == config.RoleProd && change:
-		return config.Refused("база %s рабочая (role: prod): выполнять код и писать в нее нельзя", b.Name)
+		return config.Refused("база %s рабочая (role: prod): код в ней не выполняется и данные не пишутся, возьмите копию: -b <копия>", b.Name)
 	case b.Role == config.RoleProd:
-		return config.Refused("база %s рабочая (role: prod): one к ней напрямую не ходит, "+
-			"читайте через агента (agent: в настройках базы)", b.Name)
+		return config.Refused("база %s рабочая (role: prod): читает ее только агент, "+
+			"добавьте ей agent: <имя> в %s", b.Name, a.cfg.File)
 	case change && b.Unstated() != nil:
 		return b.Unstated()
 	}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/spf13/cobra"
 
@@ -68,6 +69,9 @@ var codes = map[int]string{
 	ExitRefused: "REFUSED", ExitWaited: "STILL_RUNS", ExitInterrupt: "INTERRUPTED",
 }
 
+// canceled is Ctrl+C in an error, with the advice about a failure after it.
+var canceled = regexp.MustCompile(regexp.QuoteMeta(context.Canceled.Error()) + `.*`)
+
 // Report prints the error ExecuteContextC returned, once, and gives the exit
 // code: as text, or as JSON when --json was given. c is the command that
 // ran, argv what it was called with.
@@ -79,20 +83,23 @@ func Report(c *cobra.Command, err error, argv []string) int {
 		err = noCommand(c, err, argv)
 	}
 	code := exitCode(err)
+	msg := err.Error()
+	if code == ExitInterrupt { // with what is left as it was, if the error tells
+		msg = canceled.ReplaceAllLiteralString(msg, "прервано")
+	}
 	w := c.ErrOrStderr()
 	if wantsJSON(c.Root(), argv) {
 		name := codes[code]
 		if errors.Is(err, errUnknown) {
 			name = "UNKNOWN"
 		}
-		msg := map[string]any{"error": map[string]any{
-			"code": name, "exit_code": code, "message": err.Error(),
-		}}
-		_ = json.NewEncoder(w).Encode(msg)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+			"code": name, "exit_code": code, "message": msg,
+		}})
 		return code
 	}
-	_, _ = fmt.Fprintf(w, "one: %v\n", err)
-	if code == ExitUsage {
+	_, _ = fmt.Fprintf(w, "one: %s\n", msg)
+	if _, ok := errors.AsType[better](err); code == ExitUsage && !ok {
 		_, _ = fmt.Fprintln(w, "справка:", c.CommandPath(), "-h")
 	}
 	return code

@@ -149,7 +149,7 @@ func Dump(ctx context.Context, r *platform.Runner, conn platform.Conn, file stri
 		}
 	}
 	if _, err := r.Designer(ctx, conn, "dump-ib", "/DumpIB", file); err != nil {
-		return err
+		return fmt.Errorf("база не выгружена: %w", err)
 	}
 	if !r.Preview && !fileflow.Exists(file) {
 		return fmt.Errorf("выгрузка не записана: платформа завершилась без ошибки, но %s нет", file)
@@ -163,6 +163,8 @@ func Restore(ctx context.Context, r *platform.Runner, conn platform.Conn, file s
 	if !fileflow.Exists(file) {
 		return config.NotFound("нет файла %s", file)
 	}
-	_, err := r.Designer(ctx, conn, "restore-ib", "/RestoreIB", file)
-	return err
+	if _, err := r.Designer(ctx, conn, "restore-ib", "/RestoreIB", file); err != nil {
+		return fmt.Errorf("%s не загружен: %w", filepath.Base(file), err)
+	}
+	return nil
 }

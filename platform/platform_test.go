@@ -8,11 +8,18 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/assanoff/one/trace"
 )
 
 func TestDecodeLog(t *testing.T) {
@@ -107,49 +114,140 @@ func TestPickDesigner(t *testing.T) {
 	}
 }
 
+// TestRunner: a person sees what a step does and not how: the command line is
+// for -n and --debug. The log is printed without what says nothing, of a
+// failed run its end.
 func TestRunner(t *testing.T) {
-	dir := t.TempDir()
-	var ran [][]string
-	var out bytes.Buffer
-	r := &Runner{Exe: "1cv8.exe", LogDir: dir, Out: &out}
-	r.Exec = func(_ context.Context, _ string, args []string) error {
-		ran = append(ran, args)
-		log := args[slices.Index(args, "/Out")+1]
-		return os.WriteFile(log, []byte("Новое поле: X\nОшибка загрузки\n"), 0o644)
+	base := Conn{Name: "shop-one", File: `C:\b`, Password: "s3cret"}
+	var long strings.Builder
+	for i := range lastLines + 5 {
+		_, _ = fmt.Fprintf(&long, "Ошибка %d\n", i)
 	}
-	res, err := r.Designer(t.Context(), Conn{File: `C:\b`, Password: "p"}, "load", "/LoadCfg", "x.cf")
+	for _, tc := range []struct {
+		name  string
+		r     Runner
+		debug bool
+		log   string
+		fail  bool
+		want  string // printed; <1cv8> is the command line, <log> the file
+		err   string
+	}{
+		{name: "it says nothing", log: "Новое поле: X\nЗагрузка конфигурации успешно завершена\n", want: "==> Загрузка .cf в shop-one\n"},
+		{name: "a warning", log: "Новое поле: X\nНеизвестное свойство\n", want: "==> Загрузка .cf в shop-one\n    Неизвестное свойство\n"},
+		{
+			name: "-v", r: Runner{Verbose: true}, log: "Новое поле: X\nНеизвестное свойство\n",
+			want: "==> Загрузка .cf в shop-one\nНовое поле: X\nНеизвестное свойство\n",
+		},
+		{name: "-q", r: Runner{Quiet: true}, log: "Неизвестное свойство\n"},
+		{name: "-n", r: Runner{Preview: true}, want: "==> план: Загрузка .cf в shop-one: <1cv8>\n"},
+		{
+			name: "it fails", fail: true, log: "Новое поле: X\nНет места\n",
+			want: "==> Загрузка .cf в shop-one\n    Нет места\n    (скрыто строк лога: 1, все покажет -v)\n",
+			err:  "код 1 (лог: <log>; вызов 1cv8 покажет --debug)",
+		},
+		{
+			name: "it fails with -q", r: Runner{Quiet: true}, fail: true, log: "Нет места\n", want: "    Нет места\n",
+			err: "код 1 (лог: <log>; вызов 1cv8 покажет --debug)",
+		},
+		{name: "it fails with --debug", debug: true, fail: true, want: "==> Загрузка .cf в shop-one\n", err: "код 1 (лог: <log>)"},
+		{
+			name: "it fails on an agent", r: Runner{OnAgent: true}, fail: true, log: "Новое поле: X\n",
+			want: "==> Загрузка .cf в shop-one\n    (скрыто строк лога: 1, все покажет -v или в <log>)\n",
+			err:  "код 1 (лог: <log>)",
+		},
+		{
+			name: "a long log", fail: true, log: long.String(),
+			want: "==> Загрузка .cf в shop-one\n    Ошибка 5\n", err: "код 1 (лог: <log>; вызов 1cv8 покажет --debug)",
+		},
+	} {
+		ran := 0
+		var out bytes.Buffer
+		r := tc.r
+		r.Exe, r.LogDir, r.Out = "1cv8.exe", t.TempDir(), &out
+		file := ""
+		r.Exec = func(_ context.Context, _ string, args []string) error {
+			ran++
+			file = args[slices.Index(args, "/Out")+1]
+			if err := os.WriteFile(file, []byte(tc.log), 0o644); err != nil || !tc.fail {
+				return err
+			}
+			return errors.New("код 1")
+		}
+		ctx := t.Context()
+		if tc.debug {
+			ctx = trace.With(ctx, slog.New(trace.NewLines(io.Discard)))
+		}
+		_, err := r.Designer(ctx, base, "load-cf", "/LoadCfg", "x.cf")
+		got := out.String()
+		if _, rest, ok := strings.Cut(got, "1cv8.exe DESIGNER"); ok && strings.Contains(rest, "/P *** ") {
+			got = strings.Replace(got, "1cv8.exe DESIGNER"+rest, "<1cv8>\n", 1)
+		}
+		if file != "" {
+			got = strings.ReplaceAll(got, file, "<log>")
+		}
+		if got != tc.want && (tc.name != "a long log" || !strings.HasPrefix(got, tc.want) || !strings.Contains(got, "скрыто строк лога: 5,")) {
+			t.Errorf("%s: printed\n%s\nwant\n%s", tc.name, got, tc.want)
+		}
+		if said := strings.ReplaceAll(fmt.Sprint(err), file+")", "<log>)"); tc.err == "" && err != nil ||
+			tc.err != "" && strings.ReplaceAll(said, file, "<log>") != tc.err {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.err)
+		}
+		if (ran == 0) != tc.r.Preview {
+			t.Errorf("%s: 1cv8 ran %d times", tc.name, ran)
+		}
+	}
+}
+
+// TestRunStopped: 1cv8 stopped by Ctrl+C is not one that failed.
+func TestRunStopped(t *testing.T) {
+	var out bytes.Buffer
+	ctx, stop := context.WithCancel(t.Context())
+	r := &Runner{Exe: "1cv8.exe", LogDir: t.TempDir(), Out: &out, Exec: func(context.Context, string, []string) error {
+		stop()
+		return errors.New("1cv8 завершился с кодом 1")
+	}}
+	if _, err := r.Designer(ctx, Conn{Name: "shop-one"}, "load-cf"); !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "код") {
+		t.Errorf("stopped: %v", err)
+	}
+	if out.String() != "==> Загрузка .cf в shop-one\n" {
+		t.Errorf("printed\n%s", out.String())
+	}
+}
+
+var (
+	// stepCall is a run of the platform with the name of its step.
+	stepCall = regexp.MustCompile(`(?:Designer|Enterprise|[Cc]ompare\w*|designer|dump|dumpRun|checkAndRepair)` +
+		`\((?:[^()"]|\([^()]*\))*"([a-z][a-z-]*[a-z])"`)
+	// stepNamed is one kept in a variable or a list before the run.
+	stepNamed = regexp.MustCompile(`(?:step :?= |step\{[\w.]+, |p\.load\(ctx, |r\.run\(ctx, conn, )"([a-z-]+)"`)
+)
+
+// TestSteps: every step has its line in the table, be it an empty one, or a run
+// of minutes would begin without a word.
+func TestSteps(t *testing.T) {
+	seen := map[string]bool{}
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		text, err := os.ReadFile(path)
+		for _, re := range []*regexp.Regexp{stepCall, stepNamed} {
+			for _, m := range re.FindAllStringSubmatch(string(text), -1) {
+				if seen[m[1]] = true; steps[m[1]] == "" {
+					if _, ok := steps[m[1]]; !ok {
+						t.Errorf("%s: step %q is not in steps", path, m[1])
+					}
+				}
+			}
+		}
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(res.Lines, []string{"Ошибка загрузки"}) || res.Hidden != 1 {
-		t.Errorf("lines %q, hidden %d", res.Lines, res.Hidden)
-	}
-	if strings.Contains(out.String(), " p ") || !strings.Contains(out.String(), "Ошибка загрузки") ||
-		!strings.Contains(out.String(), "все покажет -v") {
-		t.Errorf("output:\n%s", out.String())
-	}
-	r.LogFileHint = true
-	out.Reset()
-	if res, _ = r.Designer(t.Context(), Conn{File: `C:\b`}, "load"); !strings.Contains(out.String(),
-		"все покажет -v или в "+res.LogFile) {
-		t.Errorf("an agent's run points at -v:\n%s", out.String())
-	}
-	r.LogFileHint = false
-
-	r.Preview = true
-	if _, err := r.Designer(t.Context(), Conn{File: `C:\b`}, "load"); err != nil || len(ran) != 2 {
-		t.Errorf("preview ran the platform: %v, %d runs", err, len(ran))
-	}
-
-	r.Preview, r.Quiet = false, true
-	out.Reset()
-	r.Exec = func(context.Context, string, []string) error {
-		return errors.New("код 1")
-	}
-	if _, err := r.Designer(t.Context(), Conn{File: `C:\b`}, "load"); err == nil {
-		t.Error("a failed run is not an error")
-	}
-	if strings.Contains(out.String(), "==>") {
-		t.Errorf("quiet printed the steps:\n%s", out.String())
+	for step := range steps {
+		if !seen[step] {
+			t.Errorf("step %q is nobody's", step)
+		}
 	}
 }

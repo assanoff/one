@@ -91,6 +91,23 @@ type CheckOptions struct {
 // fails it; one gone is dropped from the baseline. The first check has no
 // baseline yet: it shows all the errors and keeps the old ones (firstErrors).
 func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
+	c, err := p.runCheck(ctx, o)
+	if err != nil || c == nil {
+		return err
+	}
+	return p.report(ctx, c)
+}
+
+// moduleCheck is a check that has run.
+type moduleCheck struct {
+	CheckOptions
+	errs []checkError // all of them, those known before too
+	log  string       // the file of its log
+	file string       // the baseline
+}
+
+// runCheck has the Designer check the modules; nil with -n.
+func (p *Project) runCheck(ctx context.Context, o CheckOptions) (*moduleCheck, error) {
 	modes := o.Modes
 	if len(modes) == 0 {
 		modes = p.CheckModes
@@ -100,7 +117,7 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 	}
 	args, err := checkArgs(modes)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	file := p.baselineFile(args, o.Extended)
 	args = append([]string{"/CheckModules"}, args...)
@@ -111,7 +128,7 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 	r.NoLog = true // of the errors only some are printed: printErrors
 	res, runErr := r.Designer(ctx, p.Conn, "check", args...)
 	if p.Preview {
-		return runErr
+		return nil, runErr
 	}
 	var errs []checkError
 	var other []string
@@ -122,7 +139,7 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 		if res != nil {
 			p.Runner.PrintLog(res)
 		}
-		return fmt.Errorf("проверка модулей не выполнена: %w", runErr)
+		return nil, fmt.Errorf("проверка модулей не выполнена: %w", runErr)
 	}
 	if runErr != nil {
 		// A line of a failed check that is no error of a module, nor noise,
@@ -134,62 +151,74 @@ func (p *Project) CheckModules(ctx context.Context, o CheckOptions) error {
 	if p.Runner.Verbose {
 		p.Runner.PrintLog(res)
 	}
-	known, had, err := readBaseline(file)
+	return &moduleCheck{CheckOptions: o, errs: errs, log: res.LogFile, file: file}, nil
+}
+
+// report says how the check went and keeps its errors for the next one; new
+// ones are its error.
+func (p *Project) report(ctx context.Context, c *moduleCheck) error {
+	known, had, err := readBaseline(c.file)
 	if err != nil {
 		return err
 	}
 	// done keeps whether the check has passed: a deploy makes it again until then.
 	done := func(passed bool) error {
-		if len(o.Modes) > 0 {
+		if len(c.Modes) > 0 {
 			return nil
 		}
 		return p.setLeft(stepCheck, !passed)
 	}
-	if o.Baseline {
-		if err := errors.Join(writeBaseline(file, errs), done(true)); err != nil {
+	if c.Baseline {
+		if err := errors.Join(writeBaseline(c.file, c.errs), done(true)); err != nil {
 			return err
 		}
-		p.Say("Базовый список ошибок проверки (%d): %s", len(errs), file)
+		p.Say("Проверка модулей: ошибок %d, теперь они известные", len(places(c.errs)))
 		return nil
 	}
 	var fresh, old []checkError
-	was, fixed := "как в базовом списке", 0
 	if had {
-		fresh, old = sortErrors(known, errs)
-		for _, n := range known {
-			fixed += n
-		}
-		fixed -= len(old)
-	} else {
-		was = "записаны как известные"
-		if fresh, old, err = p.firstErrors(ctx, errs); err != nil {
-			return err
-		}
-	}
-	// The baseline keeps the old errors still there: a fixed one is gone.
-	if err := errors.Join(writeBaseline(file, old), done(len(fresh) == 0)); err != nil {
+		fresh, old = sortErrors(known, c.errs)
+	} else if fresh, old, err = p.firstErrors(ctx, c.errs); err != nil {
 		return err
 	}
-	if len(errs) == 0 {
-		p.Done("Проверка модулей: ошибок нет")
-		return nil
+	// The baseline keeps the old errors still there: a fixed one is gone.
+	if err := errors.Join(writeBaseline(c.file, old), done(len(fresh) == 0)); err != nil {
+		return err
 	}
-	summary := fmt.Sprintf("старых ошибок %d (%s)", len(old), was)
-	if fixed > 0 {
-		summary += fmt.Sprintf(", исправлено %d", fixed)
-	}
+	fresh, old = places(fresh), places(old)
 	if !had && len(old) > 0 {
-		p.Say("Старые ошибки (%d), модули как в коммите:", len(old))
-		p.printErrors(old, res.LogFile)
+		p.Say("Старые ошибки (%d), их объекты как в коммите; потом one о них только напомнит:", len(old))
+		p.printErrors(old, c.log)
 	}
-	if len(fresh) == 0 {
-		p.Done("Проверка модулей: %s, новых нет", summary)
-		return nil
+	switch {
+	case len(fresh) > 0 && len(old) > 0:
+		p.Say("Новые ошибки:")
+		p.printErrors(fresh, c.log)
+		return fmt.Errorf("проверка модулей %s: новых ошибок %d, они выше; старых %d\n%s",
+			p.Base.Name, len(fresh), len(old), c.accept())
+	case len(fresh) > 0:
+		p.Say("Ошибки:")
+		p.printErrors(fresh, c.log)
+		return fmt.Errorf("проверка модулей %s: ошибок %d, они выше\n%s", p.Base.Name, len(fresh), c.accept())
+	case len(old) > 0:
+		p.Say("Проверка модулей: новых ошибок нет, старых %d", len(old))
+	default:
+		p.Say("Проверка модулей: ошибок нет")
 	}
-	p.Say("Проверка модулей: новые ошибки (%d):", len(fresh))
-	p.printErrors(fresh, res.LogFile)
-	return fmt.Errorf("проверка модулей: новых ошибок %d (выше), %s: %s. "+
-		"Если это не ошибки, а так и задумано: one cfg check --baseline", len(fresh), summary, file)
+	return nil
+}
+
+// accept is how to take the errors of the check for known ones, which are kept
+// for its modes apart.
+func (c *moduleCheck) accept() string {
+	how := "если так и задумано: one cfg check --baseline"
+	if c.Extended {
+		how += " --extended"
+	}
+	if len(c.Modes) > 0 {
+		how += " --modes " + strings.Join(c.Modes, ",")
+	}
+	return how
 }
 
 // firstErrors parts the errors of the first check of a base, which has no
@@ -210,7 +239,6 @@ func (p *Project) firstErrors(ctx context.Context, errs []checkError) (fresh, ol
 		p.Say("Первая проверка модулей %s: коммита, с которым сравнить, нет, все ошибки считаются новыми", p.Base.Name)
 		return errs, nil, nil
 	}
-	p.Say("Первая проверка модулей %s: новые ошибки те, что в объектах, измененных после коммита", p.Base.Name)
 	changed, err := p.Repo().Lines(ctx, "status", "--porcelain", "--no-renames", "--untracked-files=all")
 	if err != nil {
 		return nil, nil, err
@@ -233,17 +261,14 @@ func (p *Project) firstErrors(ctx context.Context, errs []checkError) (fresh, ol
 const maxErrors = 10
 
 func (p *Project) printErrors(errs []checkError, log string) {
-	for i, e := range errs[:min(len(errs), maxErrors)] {
-		// One place checked in several modes is one head with a line a mode.
-		if i == 0 || e.head != errs[i-1].head {
-			p.Line("%s", e.head)
-		}
+	for _, e := range errs[:min(len(errs), maxErrors)] {
+		p.Line("%s", e.head)
 		if e.code != "" {
 			p.Line("    %s", e.code)
 		}
 	}
 	if n := len(errs) - maxErrors; n > 0 {
-		p.Line("... и еще %d, все в логе %s", n, log)
+		p.Line("... и еще %d, все в логе %s", n, p.Short(log))
 	}
 }
 
@@ -251,6 +276,32 @@ func (p *Project) printErrors(errs []checkError, log string) {
 // and the place, and the statement with the mode of the check.
 type checkError struct {
 	head, code string
+}
+
+// checkMode ends the statement of an error with the mode of the check.
+var checkMode = regexp.MustCompile(`^(.*\(Проверка: )([^()]*)\)$`)
+
+// places are the errors for a person: one a place, with all the modes it was
+// found in. The baseline has one a mode.
+func places(errs []checkError) []checkError {
+	var list []checkError
+	at := map[string]int{}
+	for _, e := range errs {
+		m := checkMode.FindStringSubmatch(e.code)
+		if m == nil {
+			list = append(list, e)
+			continue
+		}
+		key := e.head + "\n" + m[1]
+		i, seen := at[key]
+		if !seen {
+			at[key] = len(list)
+			list = append(list, e)
+			continue
+		}
+		list[i].code = strings.TrimSuffix(list[i].code, ")") + ", " + m[2] + ")"
+	}
+	return list
 }
 
 // checkHead is the first line of an error: {Module(line,column)}: message.

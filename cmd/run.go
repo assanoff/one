@@ -50,38 +50,13 @@ func newRunCmd(a *app) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "run (<файл.epf> | --command <строка>)",
 		Short: "Запуск обработки или команды в клиенте 1С без окон",
-		Long: `Запускает клиент 1С (1cv8 ENTERPRISE) без окон запуска. Он открывает внешнюю
-обработку или отчет (/Execute) либо получает строку параметра запуска --command
-(/C, в коде ПараметрЗапуска). Сообщения кода (Сообщить()) клиент пишет в /Out, one
-печатает их в stdout. Код 1, если клиент завершился с ошибкой или не уложился в
---timeout.
+		Long: `Запускает клиент 1С без окон: открывает обработку или передает строку --command в ПараметрЗапуска.
+Сообщить() из кода печатает в stdout. Не на рабочей базе.
 
-Код 1С должен сам завершить работу клиента (ЗавершитьРаботуСистемы(Ложь)). Без
-этого, а также когда клиенту понадобилось окно (ошибка кода, вопрос,
-предупреждение), клиент ждет, пока его не остановит --timeout (по умолчанию 2h):
---timeout задается по длительности работы. Окно входа (нет пользователя или
-пароля) клиент не открывает, а завершается с сообщением в /Out:
-"` + platform.NoWindows + `".
-
-На пустой базе (данных еще нет) обработка выполняется только с --thick: без него
-клиент ее не запускает и ждет до --timeout.
-
-Регламентные задания клиент файловой базы не выполняет
-(/AllowExecuteScheduledJobs -Off), --jobs их разрешает. Без -b берется копия с
-данными X, если она есть, иначе база проекта X-one. Для рабочих баз (role: prod)
-и серверных баз без роли отказ.
-
-В базе через агента (agent: в настройках) клиента запускает агент на сервере
-(операция enterprise.run, ключу нужно право act), обработка передается агенту. На
-рабочей базе агент клиента не запускает никогда. С -d one не ждет клиента: его
-сообщения потом печатает one job wait.`,
-		Example: `  # обработчики обновления после one load --update-db (конфигурации на БСП)
-  one run -b shop --command "ЗапуститьОбновлениеИнформационнойБазы;ЗавершитьРаботуСистемы"
-
-  one run C:\1C\epf\загрузка.epf -b shop-copy --timeout 15m
-  one run проверка.epf -b shop-test            через агента на сервере
-  one run пересчет.epf -b shop-test -d         там же в фоне, печатает номер операции
-  one run -n --command "ПроверкаОбменов"       что будет запущено`,
+Код должен сам закрыть клиент: ЗавершитьРаботуСистемы(Ложь). Иначе, как и при окне с вопросом,
+клиент ждет до --timeout (2h): задавайте его по длительности работы.`,
+		Example: `  one run C:\1C\epf\загрузка.epf -b shop-copy --timeout 15m
+  one run --command "ЗапуститьОбновлениеИнформационнойБазы;ЗавершитьРаботуСистемы"`,
 		Args: args(0, 1),
 		RunE: func(c *cobra.Command, operands []string) error {
 			switch {
@@ -124,14 +99,14 @@ func newRunCmd(a *app) *cobra.Command {
 			if a.preview {
 				return err
 			}
-			return a.printRun(c, platform.Messages(res), err)
+			return a.clientEnded(c, b, a.printRun(c, platform.Messages(res), err))
 		},
 	}
-	a.baseFlag(c, &base, notProd)
+	a.baseFlag(c, &base, notProd, notData)
 	f := c.Flags()
-	f.StringVar(&o.command, "command", "", "строка параметра запуска (/C)")
-	f.BoolVar(&o.jobs, "jobs", false, "разрешить клиенту выполнять регламентные задания")
-	f.BoolVar(&o.thick, "thick", false, "толстый клиент, обычное приложение; на пустой базе обработка выполняется только с ним")
+	f.StringVar(&o.command, "command", "", "строка: параметр запуска, в коде ПараметрЗапуска")
+	f.BoolVar(&o.jobs, "jobs", false, "разрешить клиенту регламентные задания")
+	f.BoolVar(&o.thick, "thick", false, "толстый клиент, обычное приложение; на пустой базе нужен для обработки")
 	detachFlag(c, &detach)
 	return c
 }
@@ -177,7 +152,7 @@ func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts, detach bool)
 		remote = fmt.Sprintf("%s-run-%s%s", b.Name, time.Now().Format("20060102-150405"),
 			strings.ToLower(filepath.Ext(o.execute)))
 		args["file"] = remote
-		say(a, c, "%s на агент %s: %s", o.execute, b.Agent.Name, remote)
+		say(a, c, "Передача %s агенту %s", a.short(o.execute), b.Agent.Name)
 		if drop, err = a.upload(c, cl, o.execute, remote, "обработка осталась на агенте"); err != nil {
 			return err
 		}
@@ -190,5 +165,13 @@ func (a *app) agentRun(c *cobra.Command, b *config.Base, o runOpts, detach bool)
 	if a.preview {
 		return err
 	}
-	return a.opResult(c, done, err)
+	return a.clientEnded(c, b, a.opResult(c, done, err))
+}
+
+// clientEnded says that the client has ended well: it may have written nothing.
+func (a *app) clientEnded(c *cobra.Command, b *config.Base, err error) error {
+	if err == nil {
+		say(a, c, "Клиент 1С закончил работу в %s", b.Name)
+	}
+	return err
 }

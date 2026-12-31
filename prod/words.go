@@ -170,16 +170,16 @@ func (c *comparing) ask(ctx context.Context, files []wording) error {
 		c.tried[key(w)] = true
 	}
 	if p.Preview {
-		p.Say("может быть, те же, что в git, но записаны иначе, с -n Конфигуратором не проверяю: %s", strings.Join(objects, ", "))
+		p.Say("Может быть, те же, что в git, но записаны иначе, с -n это не проверяется: %s", strings.Join(objects, ", "))
 		return nil
 	}
-	p.Say("может быть, те же, что в git, но записаны иначе, проверяю Конфигуратором: %s", strings.Join(objects, ", "))
+	p.Say("Может быть, те же, что в git, но записаны иначе, проверка Конфигуратором: %s", strings.Join(objects, ", "))
 	same, err := c.sameObjects(ctx, files, objects)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {
-		p.Say("проверить не вышло, считаю правками: %v", err)
+		p.Say("Проверить не вышло, это считается правками: %v", err)
 		return nil
 	}
 	for _, w := range files {
