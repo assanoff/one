@@ -252,6 +252,9 @@ func (a *app) initOne(c *cobra.Command, name string, noCommit bool) error {
 	if err := prod.Init(c.Context(), j); err != nil {
 		return fmt.Errorf("%s: %w", cp.Name, err)
 	}
+	if !a.preview && project.Locked(cp.Dir) {
+		say(a, c, "Конфигурация на поддержке поставщика, изменения закрыты. До первой правки: %s", project.OpenSupport)
+	}
 	if noCommit && !a.preview {
 		again := []string{"init", cp.Name}
 		if dir := c.Flag("prod-dir"); dir.Changed {

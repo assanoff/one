@@ -90,6 +90,10 @@ func Init(ctx context.Context, j *Job) error {
 	if err := p.SaveState(); err != nil {
 		return err
 	}
+	p.Say("Копия выгрузки, с ней one load будет сверять базу")
+	if err := p.KeepSnapshot(); err != nil {
+		return err
+	}
 	if _, err := project.Scaffold(p.Root); err != nil {
 		return err
 	}
@@ -125,10 +129,8 @@ func (j *Job) commit(ctx context.Context, message string) error {
 		return nil
 	}
 	r := p.Repo()
-	if _, err := r.Run(ctx, "add", "-A"); err != nil {
-		return err
-	}
-	if _, err := r.Run(ctx, "commit", "-q", "-m", message); err != nil {
+	p.Say("Первый коммит: все файлы конфигурации в git, на большой это минуты")
+	if err := r.FirstCommit(ctx, message); err != nil {
 		return err
 	}
 	short, err := r.Short(ctx, "HEAD")

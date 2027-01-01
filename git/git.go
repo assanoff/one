@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,13 +52,13 @@ func (r *Repo) Snapshot(tree, index, objects string) *Repo {
 
 // Run runs git with args and returns its stdout.
 func (r *Repo) Run(ctx context.Context, args ...string) (string, error) {
-	out, err := r.run(ctx, args...)
+	out, err := r.run(ctx, nil, args...)
 	return string(out), err
 }
 
 // Bytes is Run for output that is not text.
 func (r *Repo) Bytes(ctx context.Context, args ...string) ([]byte, error) {
-	return r.run(ctx, args...)
+	return r.run(ctx, nil, args...)
 }
 
 // Lines runs git and splits its output into lines.
@@ -69,7 +70,7 @@ func (r *Repo) Lines(ctx context.Context, args ...string) ([]string, error) {
 	return splitLines(out), nil
 }
 
-func (r *Repo) run(ctx context.Context, args ...string) ([]byte, error) {
+func (r *Repo) run(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	// The repository is a 1C dump: CRLF, BOM and Cyrillic paths are kept
 	// as they are, whatever the user's own git settings say. Its paths
 	// pass 260 characters (templates of data processors), which Git for
@@ -84,7 +85,7 @@ func (r *Repo) run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append(full, args...)...)
 	cmd.Env = append(os.Environ(), r.Env...)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, &stdout, &stderr
 	start := time.Now()
 	err := cmd.Run()
 	trace.Call(ctx, start, err, "git "+strings.Join(args, " "), "каталог", r.Dir)
