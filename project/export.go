@@ -36,13 +36,11 @@ func (p *Project) Export(ctx context.Context, o ExportOptions) error {
 				"закоммитьте их, загрузите в базу (one load) или добавьте --overwrite", firstLines(dirty, 5))
 		}
 	}
-	args := []string{"/DumpConfigToFiles", winPath(p.Root), "-Format", "Hierarchical"}
 	_, err := os.Stat(p.BaseDumpInfo())
 	incremental := !o.Full && err == nil
 	var own ownDumpInfo
 	if incremental {
 		p.planSay("Выгрузка только измененного (по ConfigDumpInfo.xml)")
-		args = append(args, "-update", "-force")
 		if !p.Preview {
 			if own, err = p.swapDumpInfo(); err != nil {
 				return err
@@ -56,7 +54,7 @@ func (p *Project) Export(ctx context.Context, o ExportOptions) error {
 			}
 		}
 	}
-	if _, err := p.Runner.Designer(ctx, p.Conn, "dump", args...); err != nil {
+	if err := Dump(ctx, p.Runner, p.Conn, "dump", winPath(p.Root)); err != nil {
 		err = fmt.Errorf("выгрузка не выполнена: %w", err)
 		if incremental && !p.Preview {
 			err = errors.Join(err, p.putBackDumpInfo(own))

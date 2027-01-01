@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/assanoff/one/git"
+	"github.com/assanoff/one/platform"
 )
 
 // ConfigDiff are the configuration files that differ between two trees.
@@ -520,13 +521,45 @@ func WriteTree(ctx context.Context, s *git.Repo) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// DumpToFiles are the Designer options that dump the configuration into
-// dir: only the objects changed since the last dump (update) when dir
-// holds one.
-func DumpToFiles(dir string) (opts []string, update bool) {
-	opts = []string{"/DumpConfigToFiles", dir, "-Format", "Hierarchical"}
-	if _, err := os.Stat(filepath.Join(dir, dumpInfoName)); err == nil {
-		return append(opts, "-update", "-force"), true
+// Dump makes dir the files of the configuration conn holds. Once dir has a
+// dump, only what has changed since is dumped: the platform tells the versions
+// of everything in seconds, and what has another one is dumped by its name.
+// -update should do the same, yet it dumps a big configuration anew for one
+// more attribute. It is left for what has gone or has another name: then files
+// change whose versions do not, such as the rights of a role, and everything
+// has to be dumped. So it has for a platform with a new format of the files.
+func Dump(ctx context.Context, r *platform.Runner, conn platform.Conn, step, dir string) error {
+	dump := func(step, to string, how ...string) error {
+		_, err := r.Designer(ctx, conn, step, append([]string{"/DumpConfigToFiles", to, "-Format", "Hierarchical"}, how...)...)
+		return err
 	}
-	return opts, false
+	own := filepath.Join(dir, dumpInfoName)
+	if _, err := os.Stat(own); err != nil || r.Preview {
+		return dump(step, dir)
+	}
+	tmp, err := os.MkdirTemp("", "one-dump-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp) //nolint:errcheck // a temporary folder
+	if err := dump(step, tmp, "-configDumpInfoOnly"); err != nil {
+		return err
+	}
+	now := filepath.Join(tmp, dumpInfoName)
+	names, listed, err := changedSince(own, now)
+	switch {
+	case err != nil:
+		return err
+	case !listed:
+		return dump("dump-all", dir, "-update", "-force")
+	case len(names) > 0:
+		list := filepath.Join(tmp, "list.txt")
+		if err := writeList(list, names); err != nil {
+			return err
+		}
+		if err := dump("dump-list", dir, "-listFile", list); err != nil {
+			return err
+		}
+	}
+	return copyFile(own, now)
 }

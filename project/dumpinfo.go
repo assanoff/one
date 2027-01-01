@@ -29,7 +29,7 @@ const dumpInfoName = "ConfigDumpInfo.xml"
 func (s state) dumpInfo() string { return filepath.Join(s.dir, dumpInfoName) }
 
 // BaseDumpInfo is the ConfigDumpInfo.xml with the versions of the base's
-// objects, the one -update and -getChanges compare the base with: the one
+// objects, the one a dump compares the base with: the one
 // in .one\state when the state is the base's, else the tree's.
 func (p *Project) BaseDumpInfo() string {
 	s := p.state()
@@ -122,23 +122,28 @@ func (p *Project) settleDumpInfo(ctx context.Context) (bool, error) {
 // version of what has files of its own. An attribute has none.
 type version struct{ name, version string }
 
-// readVersions reads the entries of a ConfigDumpInfo.xml. Every one has a line
-// to itself; the file of a big configuration has 140 thousand, 30 MB, and
-// encoding/xml would read it for seconds, before every load.
-func readVersions(file string) (map[string]version, error) {
+// readVersions reads the entries of a ConfigDumpInfo.xml, line by line: a big
+// configuration has 140 thousand, 30 MB, and encoding/xml would take seconds
+// for them, before every load. format is the version of the files, which a new
+// platform may change.
+func readVersions(file string) (all map[string]version, format string, err error) {
 	f, err := os.Open(file)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer f.Close() //nolint:errcheck // read only
-	all := map[string]version{}
+	all = map[string]version{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		if _, l, ok := strings.Cut(sc.Text(), "<Metadata "); ok {
+		if _, root, ok := strings.Cut(sc.Text(), "<ConfigDumpInfo "); ok {
+			format = attr(root, "version")
+		}
+		for _, l := range strings.Split(sc.Text(), "<Metadata ")[1:] {
+			l, _, _ = strings.Cut(l, ">")
 			all[attr(l, "id")] = version{attr(l, "name"), attr(l, "configVersion")}
 		}
 	}
-	return all, sc.Err()
+	return all, format, sc.Err()
 }
 
 // attr is an attribute of an XML element: names of 1C need no escapes.
@@ -148,27 +153,28 @@ func attr(element, name string) string {
 	return value
 }
 
-// behind names what to dump to bring files with the versions was to now, none
-// when -update does it as well: nothing came or went but versions. None too
-// when there are files to delete: a list does not say that.
-func behind(was, now map[string]version) []string {
-	var names []string
-	other := len(was) != len(now)
-	for id, v := range now {
-		old, known := was[id]
-		other = other || !known
-		if v.version != "" && v != old {
+// changedSince names what has got another version, or is new, since the
+// ConfigDumpInfo.xml was. It cannot when something is gone or has another name,
+// or the files have another format: listed is false then.
+func changedSince(was, now string) (names []string, listed bool, err error) {
+	old, format, err := readVersions(was)
+	if err != nil {
+		return nil, false, err
+	}
+	all, newFormat, err := readVersions(now)
+	if err != nil || newFormat != format {
+		return nil, false, err
+	}
+	for id, v := range old {
+		if all[id].name != v.name {
+			return nil, false, nil
+		}
+	}
+	for id, v := range all {
+		if v.version != old[id].version {
 			names = append(names, v.name)
 		}
 	}
-	for id, v := range was {
-		if _, left := now[id]; !left && v.version != "" {
-			return nil
-		}
-	}
-	if !other {
-		return nil
-	}
 	slices.Sort(names)
-	return names
+	return names, true, nil
 }

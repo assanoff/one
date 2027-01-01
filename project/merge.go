@@ -137,8 +137,7 @@ func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, erro
 		}
 	}
 	files := p.snapDir("files")
-	dump, _ := DumpToFiles(files)
-	if _, err := p.Runner.Designer(ctx, scratch, "merge-dump", dump...); err != nil {
+	if err := Dump(ctx, p.Runner, scratch, "merge-dump", files); err != nil {
 		if !p.Preview {
 			_ = os.RemoveAll(files) // broken halfway, as in trees
 		}

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -60,11 +61,10 @@ func snapBench(t *testing.T, support string) (p *Project, runs *[]string, log *s
 	runs, log = new([]string), new("")
 	p.Runner.Exec = func(_ context.Context, _ string, args []string) error {
 		opt := args[slices.Index(args, "/Out")+1:]
-		run := opt[1]
-		if slices.Contains(opt, "-update") {
-			run += " -update"
+		*runs = append(*runs, opt[1])
+		if slices.Contains(opt, "-configDumpInfoOnly") { // nothing has changed
+			return copyFile(filepath.Join(opt[2], dumpInfoName), p.snapDir("files", dumpInfoName))
 		}
-		*runs = append(*runs, run)
 		if *log == "" || opt[1] != "/LoadConfigFromFiles" {
 			return nil
 		}
@@ -86,7 +86,7 @@ func TestKeepSnapshot(t *testing.T) {
 	if _, err := p.Deploy(t.Context(), DeployOptions{NoCheck: true}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/DumpConfigToFiles -update"}; !slices.Equal(*runs, want) {
+	if want := []string{"/DumpConfigToFiles"}; !slices.Equal(*runs, want) {
 		t.Errorf("nothing changed: runs %q, want %q\n%s", *runs, want, out)
 	}
 	edit(t, p)
@@ -103,7 +103,7 @@ func TestKeepSnapshot(t *testing.T) {
 	if err := bare.KeepSnapshot(); err != nil {
 		t.Error(err)
 	}
-	if _, update := DumpToFiles(bare.snapDir("files")); update {
+	if _, err := os.Stat(bare.snapDir("files")); err == nil {
 		t.Error("files without their versions are taken for a snapshot")
 	}
 }

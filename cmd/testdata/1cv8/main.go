@@ -8,6 +8,7 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha1"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -212,13 +213,15 @@ func objectOf(file string) string {
 
 // info is the ConfigDumpInfo.xml of the files.
 func info(files map[string]string) string {
-	var b strings.Builder
-	for f := range files {
-		if o := objectOf(f); f != root {
-			fmt.Fprintf(&b, "<Metadata name=\"%s\" id=\"%s\"/>", o, o)
-		}
+	texts := map[string]string{}
+	for _, f := range slices.Sorted(maps.Keys(files)) {
+		texts[objectOf(f)] += files[f]
 	}
-	return "<ConfigDumpInfo><ConfigVersions>" + b.String() + "</ConfigVersions></ConfigDumpInfo>"
+	var b strings.Builder
+	for _, o := range slices.Sorted(maps.Keys(texts)) {
+		fmt.Fprintf(&b, "<Metadata name=\"%s\" id=\"%s\" configVersion=\"%x\"/>\n", o, o, sha1.Sum([]byte(texts[o])))
+	}
+	return "<ConfigDumpInfo><ConfigVersions>\n" + b.String() + "</ConfigVersions></ConfigDumpInfo>"
 }
 
 var (

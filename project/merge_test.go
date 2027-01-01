@@ -219,6 +219,9 @@ const (
 	wide   = "\ufeff<Rights>\n<object>\n<name>Catalog.Товары</name>\n<right>Delete</right>\n<right>Edit</right>\n</object>\n</Rights>\n"
 )
 
+// builtVersions is the ConfigDumpInfo.xml of a build.
+var builtVersions = versionsXML("Catalog.Товары a v2")
+
 func newShop(t *testing.T) *shop {
 	t.Helper()
 	root := t.TempDir()
@@ -235,7 +238,7 @@ func newShop(t *testing.T) *shop {
 		put(t, dir, "Catalogs/Товары.xml", object("Catalog"), at)
 		put(t, dir, "Roles/Админ.xml", object("Role"), at)
 		put(t, dir, "Roles/Админ/Ext/Rights.xml", narrow, at)
-		put(t, dir, "ConfigDumpInfo.xml", "v1", at)
+		put(t, dir, "ConfigDumpInfo.xml", versionsXML("Catalog.Товары a v1"), at)
 	}
 	if err := os.WriteFile(s.snapDir("target.txt"), []byte(s.Target()), 0o644); err != nil {
 		t.Fatal(err)
@@ -267,6 +270,14 @@ func (s *shop) run(t *testing.T, o DeployOptions, build map[string]string) (*Pla
 		if opt == s.fail {
 			return errors.New("код 1")
 		}
+		if slices.Contains(args, "-configDumpInfoOnly") {
+			versions, err := os.ReadFile(s.snapDir("files", dumpInfoName)) // the base is as it was
+			if on == "scratch" {
+				versions = []byte(builtVersions)
+			}
+			put(t, args[slices.Index(args, opt)+1], dumpInfoName, string(versions), time.Now())
+			return err
+		}
 		if on == "scratch" && opt == "/DumpConfigToFiles" {
 			files, err := configFiles(s.Root)
 			if err != nil {
@@ -282,7 +293,6 @@ func (s *shop) run(t *testing.T, o DeployOptions, build map[string]string) (*Pla
 			for f, text := range build {
 				put(t, s.snapDir("files"), f, text, time.Now())
 			}
-			put(t, s.snapDir("files"), "ConfigDumpInfo.xml", "v2", time.Now())
 		}
 		if opt == "/DumpCfg" || opt == "/MergeCfg" { // the .cf to load is there
 			cf := args[slices.Index(args, opt)+1]
@@ -313,7 +323,7 @@ func TestDeployMerge(t *testing.T) {
 		"shop-one /DumpConfigToFiles",
 		"scratch /LoadConfigFromFiles", "scratch /DumpCfg",
 		"shop-one /DumpCfg", "scratch /LoadCfg", "scratch /MergeCfg", "scratch /LoadConfigFromFiles",
-		"scratch /DumpConfigToFiles", "scratch /DumpCfg",
+		"scratch /DumpConfigToFiles", "scratch /DumpConfigToFiles", "scratch /DumpCfg", // versions, then what changed
 		"shop-one /LoadCfg",
 	}
 	if !slices.Equal(s.runs, want) {
@@ -322,7 +332,7 @@ func TestDeployMerge(t *testing.T) {
 	if !strings.Contains(s.out.String(), "Правка собирается в служебной базе: изменен Configuration.xml") {
 		t.Errorf("the way is not told:\n%s", s.out.String())
 	}
-	if data, _ := os.ReadFile(s.state().dumpInfo()); string(data) != "v2" {
+	if data, _ := os.ReadFile(s.state().dumpInfo()); string(data) != builtVersions {
 		t.Errorf("the versions of the base kept: %q", data)
 	}
 	if _, err := os.Stat(s.oneDir("merge")); err == nil {
@@ -376,7 +386,7 @@ func TestDeployWay(t *testing.T) {
 	}
 	scratch := []string{
 		"shop-one /DumpConfigToFiles", "shop-one /DumpCfg", "scratch /LoadCfg", "scratch /LoadConfigFromFiles",
-		"scratch /DumpConfigToFiles", "scratch /DumpCfg", "shop-one /LoadCfg",
+		"scratch /DumpConfigToFiles", "scratch /DumpConfigToFiles", "scratch /DumpCfg", "shop-one /LoadCfg",
 	}
 	for _, tc := range []struct {
 		name   string

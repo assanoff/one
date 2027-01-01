@@ -13,8 +13,8 @@ import (
 )
 
 // TestDumpAfterAttribute: an attribute added since the last time does not make
-// one dump the whole configuration: the platform gives the versions, the
-// object is dumped by its name, and the rest goes by the versions.
+// one dump the whole configuration: the platform gives the versions, and the
+// object is dumped by its name.
 func TestDumpAfterAttribute(t *testing.T) {
 	const info = "ConfigDumpInfo.xml"
 	versions := func(entries string) string {
@@ -50,7 +50,7 @@ func TestDumpAfterAttribute(t *testing.T) {
 	if r := s.pull(t, with(next, info, now)); !r.Same() {
 		t.Errorf("the release differs: %+v", r)
 	}
-	if want := []string{"versions", "Catalog.Товары", "by versions"}; !slices.Equal(dumps, want) {
+	if want := []string{"versions", "Catalog.Товары"}; !slices.Equal(dumps, want) {
 		t.Errorf("dumped %q, want %q", dumps, want)
 	}
 }

@@ -246,10 +246,9 @@ func (t *take) assemble(ctx context.Context) (*Taken, string, error) {
 	}
 	var done *Taken
 	err = t.build(ctx, source, was, func() error {
-		dump, _ := DumpToFiles(t.files)
-		if err := t.designer(ctx, t.scratch, "take-dump", "сборка не выгружена", dump...); err != nil {
+		if err := Dump(ctx, t.Runner, t.scratch, "take-dump", t.files); err != nil {
 			_ = os.RemoveAll(t.files) // broken halfway, as in trees
-			return err
+			return fmt.Errorf("сборка не выгружена: %w", err)
 		}
 		if err := t.designer(ctx, t.scratch, "take-cf", "сборка не выгружена в .cf", "/DumpCfg", built); err != nil {
 			return err
@@ -279,9 +278,8 @@ func (t *take) readBase(ctx context.Context, cf string) error {
 			return err
 		}
 		t.repo = git.Open(t.files)
-		dump, _ := DumpToFiles(t.files)
-		if err := t.designer(ctx, t.scratch, "take-before", "конфигурация базы не выгружена", dump...); err != nil {
-			return err
+		if err := Dump(ctx, t.Runner, t.scratch, "take-before", t.files); err != nil {
+			return fmt.Errorf("конфигурация базы не выгружена: %w", err)
 		}
 		var err error
 		if t.before, err = WriteTree(ctx, t.repo); err != nil {

@@ -67,7 +67,7 @@ func (c cfg) dump(t *testing.T, dir string, list ...string) {
 	// size and an old time for the same one.
 	at := time.Now().Add(-time.Hour + time.Duration(dumps.Add(1))*time.Second)
 	names := slices.Sorted(maps.Keys(c))
-	if len(list) == 0 || slices.Contains(list, "Configuration") {
+	if len(list) == 0 || slices.Contains(list, "Configuration") || slices.Contains(list, "Configuration.shop") {
 		put(t, dir, "Configuration.xml", conf(append([]string{"Language.Русский"}, names...)...), at)
 	}
 	for _, n := range names {
@@ -91,8 +91,10 @@ func (c cfg) info(t *testing.T, dir string) {
 	t.Helper()
 	var b strings.Builder
 	b.WriteString("<ConfigDumpInfo><ConfigVersions>")
-	for _, n := range slices.Sorted(maps.Keys(c)) {
-		fmt.Fprintf(&b, `<Metadata name="%s" id="%s"><Metadata name="%s.Attribute.Цена" id="x"/></Metadata>`, n, c.id(n), n)
+	names := slices.Sorted(maps.Keys(c))
+	fmt.Fprintf(&b, `<Metadata name="Configuration.shop" id="shop" configVersion="%x"/>`, strings.Join(names, " "))
+	for _, n := range names {
+		fmt.Fprintf(&b, `<Metadata name="%s" id="%s" configVersion="%x"><Metadata name="%s.Attribute.Цена" id="%[2]s.x"/></Metadata>`, n, c.id(n), c[n], n)
 	}
 	b.WriteString("</ConfigVersions></ConfigDumpInfo>")
 	put(t, dir, dumpInfoName, b.String(), time.Now())

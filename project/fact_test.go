@@ -594,6 +594,7 @@ func TestCheckBaseline(t *testing.T) {
 // the base in the tree's ConfigDumpInfo.xml; the tree keeps its committed
 // file and the versions go to .one\state, until a dump brings a change.
 func TestDumpInfoAside(t *testing.T) {
+	v := func(n string) string { return versionsXML("Catalog.Цены a " + n) }
 	ctx := t.Context()
 	root := t.TempDir()
 	if err := git.Init(ctx, root); err != nil {
@@ -603,7 +604,7 @@ func TestDumpInfoAside(t *testing.T) {
 	put(t, root, ".gitignore", ".one/\n", at)
 	put(t, root, "Configuration.xml", "c", at)
 	put(t, root, "Catalogs/Цены.xml", "цены", at)
-	put(t, root, "ConfigDumpInfo.xml", "v1", at)
+	put(t, root, "ConfigDumpInfo.xml", v("v1"), at)
 	r := git.Open(root)
 	if _, err := r.Run(ctx, "add", "-A"); err != nil {
 		t.Fatal(err)
@@ -628,8 +629,13 @@ func TestDumpInfoAside(t *testing.T) {
 		if slices.Contains(args, "/LoadConfigFromFiles") && !slices.Contains(args, "-updateConfigDumpInfo") {
 			t.Errorf("a load without -updateConfigDumpInfo: %q", args)
 		}
-		if change {
-			put(t, root, "Catalogs/Цены.xml", "новые цены", time.Now())
+		if i := slices.Index(args, "/DumpConfigToFiles"); i >= 0 {
+			if slices.Contains(args, "-configDumpInfoOnly") {
+				put(t, args[i+1], dumpInfoName, next, time.Now())
+			} else if change {
+				put(t, root, "Catalogs/Цены.xml", "новые цены", time.Now())
+			}
+			return nil
 		}
 		if err := os.WriteFile(info, []byte(next), 0o644); err != nil {
 			return err
@@ -649,39 +655,39 @@ func TestDumpInfoAside(t *testing.T) {
 	pl := &Plan{Objects: []string{"Catalogs/Цены"}, Files: []string{"Catalogs/Цены.xml"}, fact: true}
 	o := DeployOptions{NoCheck: true}
 
-	next = "v2"
+	next = v("v2")
 	if err := p.deploy(ctx, pl, o); err != nil {
 		t.Fatal(err)
 	}
-	check("deploy", "v1", "v1", "v2")
-	next = "v3"
+	check("deploy", v("v1"), v("v1"), v("v2"))
+	next = v("v3")
 	if err := p.deploy(ctx, pl, o); err != nil {
 		t.Fatal(err)
 	}
-	check("another deploy", "v2", "v1", "v3")
+	check("another deploy", v("v2"), v("v1"), v("v3"))
 	next, fail = "плохо", true
 	if err := p.deploy(ctx, pl, o); err == nil {
 		t.Fatal("a failed load is no error")
 	}
-	check("a failed load", "v3", "v1", "v3")
+	check("a failed load", v("v3"), v("v1"), v("v3"))
 	fail = false
 	if got := p.BaseDumpInfo(); got != kept {
 		t.Errorf("BaseDumpInfo = %s", got)
 	}
 
-	next = "v4"
+	next = v("v4")
 	if err := p.Export(ctx, ExportOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	check("a dump of nothing new", "v3", "v1", "v4")
+	check("a dump of nothing new", v("v3"), v("v1"), v("v4"))
 	if dirty, err := p.Dirty(ctx); err != nil || len(dirty) != 0 {
 		t.Errorf("the tree after a dump of nothing new: %q, %v", dirty, err)
 	}
-	next, change = "v5", true
+	next, change = v("v5"), true
 	if err := p.Export(ctx, ExportOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	check("a dump of a change", "v4", "v5", "нет")
+	check("a dump of a change", v("v4"), v("v5"), "нет")
 	if got := p.BaseDumpInfo(); got != info {
 		t.Errorf("BaseDumpInfo after a dump of a change = %s", got)
 	}
