@@ -212,6 +212,8 @@ type shop struct {
 	out  strings.Builder
 	runs []string
 	fail string // the option whose run fails
+
+	stubs string // the option that fails for a configuration of stubs
 }
 
 const (
@@ -236,6 +238,7 @@ func newShop(t *testing.T) *shop {
 	for _, dir := range []string{root, base} {
 		put(t, dir, "Configuration.xml", conf("Language.Русский", "Catalog.Товары", "Role.Админ"), at)
 		put(t, dir, "Catalogs/Товары.xml", object("Catalog"), at)
+		put(t, dir, "Languages/Русский.xml", object("Language"), at)
 		put(t, dir, "Roles/Админ.xml", object("Role"), at)
 		put(t, dir, "Roles/Админ/Ext/Rights.xml", narrow, at)
 		put(t, dir, "ConfigDumpInfo.xml", versionsXML("Catalog.Товары a v1"), at)
@@ -267,7 +270,7 @@ func (s *shop) run(t *testing.T, o DeployOptions, build map[string]string) (*Pla
 			on = s.Base.Name
 		}
 		s.runs = append(s.runs, on+" "+opt)
-		if opt == s.fail {
+		if opt == s.fail || opt == s.stubs && strings.HasSuffix(args[slices.Index(args, opt)+1], "second") {
 			return errors.New("код 1")
 		}
 		if slices.Contains(args, "-configDumpInfoOnly") {

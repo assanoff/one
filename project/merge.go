@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,7 +29,7 @@ import (
 // without Configuration.xml. Such a change is built in a scratch base:
 //
 //  1. the tree is loaded from XML there and dumped into second.cf, its
-//     roles widened;
+//     roles widened; of new objects alone only stubs are (stubs.go);
 //  2. the configuration of the project's base is loaded in its place, and
 //     second.cf is merged into it by settings that name every object: the
 //     changed ones are taken, all the rest is left alone;
@@ -91,12 +92,46 @@ func (p *Project) saveSnapshot() error {
 // build makes in dir the .cf of the project's base with the plan in it,
 // equal to the working tree.
 func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, error) {
+	switch added, last := p.fresh(pl); {
+	case len(added) > 0 && !last:
+		p.Say("Быстрее, если новый объект в Configuration.xml последний среди своего вида")
+	case len(added) > 0:
+		cf, err := p.buildOf(ctx, pl, added, filepath.Join(dir, "stubs"))
+		if !errors.Is(err, errStubs) || ctx.Err() != nil {
+			return cf, err
+		}
+		p.Say("Собирается из всех файлов проекта: %v", err)
+	}
+	return p.buildOf(ctx, pl, nil, filepath.Join(dir, "tree"))
+}
+
+// buildOf is build with a second configuration of the objects added alone, or
+// with none of them, of the whole tree.
+func (p *Project) buildOf(ctx context.Context, pl *Plan, added []mdObject, dir string) (string, error) {
+	if !p.Preview {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+	}
 	scratch := platform.Conn{File: filepath.Join(dir, "base")}
 	baseCF, second, built := filepath.Join(dir, "base.cf"), filepath.Join(dir, "second.cf"), filepath.Join(dir, "build.cf")
 	settings, list := filepath.Join(dir, "settings.xml"), filepath.Join(dir, "load-list.txt")
 	merging := pl.root || len(pl.Deleted) > 0
+	tree := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
+	type step struct {
+		conn platform.Conn
+		name string
+		opts []string
+	}
+	first, stubs := step{scratch, "merge-tree", tree}, filepath.Join(dir, "second")
+	if len(added) > 0 {
+		first = step{scratch, "merge-stubs", []string{tree[0], stubs, tree[2], tree[3]}}
+	}
 	if merging && !p.Preview {
 		data, err := p.mergeSettings(pl)
+		if err == nil && len(added) > 0 {
+			data, err = p.stubSettings(stubs, pl, added)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -107,15 +142,9 @@ func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, erro
 	if _, err := p.Runner.CreateInfobase(ctx, scratch.File, ""); err != nil {
 		return "", fmt.Errorf("служебная база не создана: %w", err)
 	}
-	type step struct {
-		conn platform.Conn
-		name string
-		opts []string
-	}
-	tree := []string{"/LoadConfigFromFiles", winPath(p.Root), "-Format", "Hierarchical"}
 	var steps []step
 	if merging {
-		steps = append(steps, step{scratch, "merge-tree", tree}, step{scratch, "merge-second", []string{"/DumpCfg", second}})
+		steps = append(steps, first, step{scratch, "merge-second", []string{"/DumpCfg", second}})
 	}
 	steps = append(steps,
 		step{p.Conn, "merge-from", []string{"/DumpCfg", baseCF}},
@@ -132,7 +161,14 @@ func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, erro
 		steps = append(steps, step{scratch, "merge-objects", append(slices.Clone(tree), "-listFile", list, "-partial")})
 	}
 	for _, s := range steps {
-		if _, err := p.Runner.Designer(ctx, s.conn, s.name, s.opts...); err != nil {
+		r := *p.Runner
+		tried := len(added) > 0 && slices.Contains([]string{first.name, "merge", "merge-objects"}, s.name)
+		r.NoLog = r.NoLog || tried // nothing is wrong: the other way is left
+		_, err := r.Designer(ctx, s.conn, s.name, s.opts...)
+		switch {
+		case err != nil && tried:
+			return "", fmt.Errorf("%w (%w)", errStubs, err)
+		case err != nil:
 			return "", fmt.Errorf("правка не собрана: %w", err)
 		}
 	}
@@ -144,8 +180,14 @@ func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, erro
 		return "", fmt.Errorf("сборка не выгружена: %w", err)
 	}
 	if !p.Preview {
-		if err := p.verifyBuild(ctx); err != nil {
+		paths, err := p.buildDiff(ctx)
+		switch {
+		case err != nil:
 			return "", err
+		case len(added) > 0 && len(paths) > 0:
+			return "", fmt.Errorf("%w (отличаются %s)", errStubs, strings.Join(paths, ", "))
+		case len(paths) > 0:
+			return "", p.refuseBuild(paths)
 		}
 	}
 	if _, err := p.Runner.Designer(ctx, scratch, "merge-cf", "/DumpCfg", built); err != nil {
@@ -154,27 +196,25 @@ func (p *Project) build(ctx context.Context, pl *Plan, dir string) (string, erro
 	return built, nil
 }
 
-// verifyBuild refuses a build, dumped into the snapshot, that differs from
-// the working tree in anything but the noise of a dump. The base of the
+// buildDiff are the files in which a build, dumped into the snapshot, differs
+// from the working tree, the noise of a dump left out. The base of the
 // project equals the tree in all the plan does not name, so a build equal
 // to it has the changes of the plan and no others.
-func (p *Project) verifyBuild(ctx context.Context) error {
+func (p *Project) buildDiff(ctx context.Context) ([]string, error) {
 	built, err := WriteTree(ctx, p.snap(p.snapDir("files"), "index"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s := p.snap(p.Root, "work.index")
 	work, err := WriteTree(ctx, s)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	paths, err := realDiff(ctx, s, built, work)
-	if err != nil {
-		return err
-	}
-	if len(paths) == 0 {
-		return nil
-	}
+	return realDiff(ctx, s, built, work)
+}
+
+// refuseBuild says what of a build is not the working tree.
+func (p *Project) refuseBuild(paths []string) error {
 	hint := "если правка верна, сделайте ее в Конфигураторе %s и выгрузите: one cfg export"
 	if slices.ContainsFunc(paths, func(f string) bool { return strings.HasPrefix(f, "Roles/") }) {
 		hint = "права роли, прочитанной из XML, платформа дополняет сама, без Конфигуратора их не загрузить: " +

@@ -32,6 +32,7 @@ var steps = map[string]string{
 
 	// A change built in a scratch base of the project.
 	"merge-tree":    "Загрузка файлов проекта в служебную базу",
+	"merge-stubs":   "",
 	"merge-second":  "",
 	"merge-from":    "Выгрузка конфигурации %s",
 	"merge-to":      "",
