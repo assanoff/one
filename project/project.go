@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/spf13/fileflow/lock"
 
@@ -109,37 +111,103 @@ var configPath = regexp.MustCompile(`^(Configuration\.xml|[A-Z][^/]*/.+)$`)
 // IsConfigPath reports whether rel (with /) is a configuration file.
 func IsConfigPath(rel string) bool { return configPath.MatchString(rel) }
 
-// configFiles lists the configuration files under root, relative with /,
-// in byte order. Dot files and folders are skipped at every depth.
-func configFiles(root string) ([]string, error) {
-	var files []string
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if path == root {
-			return nil
-		}
-		if strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return filepath.SkipDir
+// configFile is a configuration file, relative to the root with /, and when
+// it was changed.
+type configFile struct {
+	path string
+	mod  time.Time
+}
+
+// listConfig lists the configuration files under root in byte order. Dot files
+// and folders are skipped at every depth. The times come with the listing of
+// a folder; os.Stat of every file would double the work.
+func listConfig(root string) ([]configFile, error) {
+	kinds, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	var parts []string // the objects of every folder: Catalogs/Товары, Catalogs/Товары.xml
+	for _, k := range kinds {
+		if !k.IsDir() {
+			parts = append(parts, k.Name())
+		} else if IsConfigPath(k.Name() + "/x") {
+			objects, err := os.ReadDir(filepath.Join(root, k.Name()))
+			if err != nil {
+				return nil, err
 			}
+			for _, o := range objects {
+				parts = append(parts, filepath.Join(k.Name(), o.Name()))
+			}
+		}
+	}
+	var mu sync.Mutex
+	var files []configFile
+	err = inParallel(parts, func(part string) error {
+		var found []configFile
+		err := filepath.WalkDir(filepath.Join(root, part), func(path string, d os.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case strings.HasPrefix(d.Name(), ".") && d.IsDir():
+				return filepath.SkipDir
+			case strings.HasPrefix(d.Name(), ".") || !d.Type().IsRegular():
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if rel = filepath.ToSlash(rel); !IsConfigPath(rel) {
+				return nil
+			}
+			st, err := d.Info()
+			if err != nil {
+				return err
+			}
+			found = append(found, configFile{path: rel, mod: st.ModTime()})
 			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		if rel = filepath.ToSlash(rel); IsConfigPath(rel) {
-			files = append(files, rel)
-		}
-		return nil
+		})
+		mu.Lock()
+		defer mu.Unlock()
+		files = append(files, found...)
+		return err
 	})
-	slices.Sort(files)
+	slices.SortFunc(files, func(a, b configFile) int { return strings.Compare(a.path, b.path) })
 	return files, err
+}
+
+// configFiles are the paths of listConfig.
+func configFiles(root string) ([]string, error) {
+	files, err := listConfig(root)
+	paths := make([]string, len(files))
+	for i, f := range files {
+		paths[i] = f.path
+	}
+	return paths, err
+}
+
+// inParallel calls do for every item, eight at a time: a big configuration has
+// 150 thousand files and folders, and Windows opens them one after another
+// four times slower.
+func inParallel(items []string, do func(item string) error) error {
+	var wg sync.WaitGroup
+	next := make(chan string)
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Go(func() {
+			for item := range next {
+				if errs[i] == nil {
+					errs[i] = do(item)
+				}
+			}
+		})
+	}
+	for _, item := range items {
+		next <- item
+	}
+	close(next)
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 // ClearConfigFiles removes the configuration from root before a full dump:

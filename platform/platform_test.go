@@ -225,7 +225,7 @@ var (
 	stepCall = regexp.MustCompile(`(?:Designer|Enterprise|[Cc]ompare\w*|designer|dump|dumpRun|checkAndRepair)` +
 		`\((?:[^()"]|\([^()]*\))*"([a-z][a-z-]*[a-z])"`)
 	// stepNamed is one kept in a variable or a list before the run.
-	stepNamed = regexp.MustCompile(`(?:step :?= |step\{[\w.]+, |p\.load\(ctx, |r\.run\(ctx, conn, )"([a-z-]+)"`)
+	stepNamed = regexp.MustCompile(`(?:step :?= |step\{[\w.]+, |p\.load\(ctx, |p\.CatchUp\(ctx, [\w.]+, |r\.run\(ctx, conn, )"([a-z-]+)"`)
 )
 
 // TestSteps: every step has its line in the table, be it an empty one, or a run

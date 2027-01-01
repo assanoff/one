@@ -6,6 +6,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/assanoff/one/git"
+	"github.com/assanoff/one/platform"
 )
 
 // The snapshot of the base is what the base really holds, as files: its
@@ -44,6 +46,11 @@ func (p *Project) trees(ctx context.Context) (base, work string, err error) {
 		}
 	}
 	files := p.snapDir("files")
+	if last := p.state().dumpInfo(); p.BaseDumpInfo() == last { // the versions the last load has given
+		if err := p.CatchUp(ctx, p.Conn, "base-dump-last", files, last); err != nil {
+			return "", "", err
+		}
+	}
 	dump, update := DumpToFiles(files)
 	step := "base-dump"
 	if !update {
@@ -68,6 +75,98 @@ func (p *Project) trees(ctx context.Context) (base, work string, err error) {
 		return "", "", err
 	}
 	return base, work, nil
+}
+
+// CatchUp brings the dump of a configuration in files to what conn holds now,
+// when that has got an object, an attribute, a form since. By its own versions
+// the platform would dump the whole configuration again, -update or not. By
+// loaded, a ConfigDumpInfo.xml that knows better, only what differs is dumped,
+// and -update goes by the new versions after that. With no loaded the
+// platform is asked for one, which takes it seconds.
+//
+// Whatever goes wrong here is no failure: the dump that follows is a whole
+// one then, and says what is the matter.
+func (p *Project) CatchUp(ctx context.Context, conn platform.Conn, step, files, loaded string) error {
+	own := filepath.Join(files, dumpInfoName)
+	if _, err := os.Stat(own); err != nil || p.Preview {
+		return nil //nolint:nilerr // nothing to bring anywhere
+	}
+	r := *p.Runner
+	r.NoLog = true
+	dump := func(to string, how ...string) error {
+		_, err := r.Designer(ctx, conn, step, append([]string{"/DumpConfigToFiles", to, "-Format", "Hierarchical"}, how...)...)
+		return err
+	}
+	if loaded == "" {
+		dir := filepath.Join(filepath.Dir(files), "versions")
+		defer os.RemoveAll(dir) //nolint:errcheck // the next one writes over it
+		if err := dump(dir, "-configDumpInfoOnly"); err != nil {
+			return nil //nolint:nilerr // see above
+		}
+		loaded = filepath.Join(dir, dumpInfoName)
+	}
+	was, errWas := readVersions(own)
+	now, errNow := readVersions(loaded)
+	names := behind(was, now)
+	if errWas != nil || errNow != nil || len(names) == 0 {
+		return nil //nolint:nilerr // see above
+	}
+	list := filepath.Join(filepath.Dir(files), "loaded.txt")
+	if err := writeList(list, names); err != nil {
+		return err
+	}
+	// Without the versions it is no snapshot: a run broken off starts over.
+	if err := os.Remove(own); err != nil {
+		return err
+	}
+	if err := dump(files, "-listFile", list); err != nil {
+		return os.RemoveAll(files)
+	}
+	return copyFile(own, loaded)
+}
+
+// KeepSnapshot makes the tree, which has just been dumped whole from the
+// base, the snapshot of the base too: the first comparison then asks the base
+// only for what has changed since, not for everything again. Without the
+// versions of a dump there is nothing to go by, and none is kept.
+func (p *Project) KeepSnapshot() error {
+	if _, err := os.Stat(filepath.Join(p.Root, dumpInfoName)); err != nil {
+		return nil //nolint:nilerr // the first comparison makes one
+	}
+	files, err := configFiles(p.Root)
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(p.snapDir()); err != nil {
+		return err
+	}
+	if err := copyFiles(p.snapDir("files"), p.Root, files); err != nil {
+		return errors.Join(err, os.RemoveAll(p.snapDir()))
+	}
+	if err := os.WriteFile(p.snapDir("target.txt"), []byte(p.Target()+"\n"), 0o644); err != nil {
+		return err
+	}
+	// The last: without the versions it is no snapshot (DumpToFiles).
+	return copyFiles(p.snapDir("files"), p.Root, []string{dumpInfoName})
+}
+
+// copyFiles copies the files, relative with /, from one folder to another.
+func copyFiles(to, from string, files []string) error {
+	return inParallel(files, func(f string) error {
+		f = filepath.FromSlash(f)
+		return copyFile(filepath.Join(to, f), filepath.Join(from, f))
+	})
+}
+
+func copyFile(to, from string) error {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, 0o644)
 }
 
 // diff is how the base differs from the working tree.
@@ -182,6 +281,11 @@ func (p *Project) planByFact(ctx context.Context, overwrite bool) (*Plan, error)
 	}
 	slices.Sort(d.load)
 	pl := p.planOf(d.load, slices.Concat(d.gone, extra), files)
+	// With changes open in git the load brings that too, or the platform says no.
+	if !pl.Empty() && Locked(p.snapDir("files")) && Locked(p.Root) {
+		return nil, refused("%s на поддержке поставщика, изменения закрыты: платформа не загрузит ни одной правки.\n"+
+			"Правки уберите (git stash) и откройте изменения: %s. Потом git stash pop и one load", p.Base.Name, OpenSupport)
+	}
 	pl.fact, pl.LineEnds = true, d.lines
 	return pl, nil
 }

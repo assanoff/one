@@ -5,9 +5,11 @@
 package project
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/fileflow"
@@ -114,4 +116,59 @@ func (p *Project) settleDumpInfo(ctx context.Context) (bool, error) {
 		return false, nil //nolint:nilerr // not committed: nothing to give back
 	}
 	return true, p.asideDumpInfo(ownDumpInfo{data: committed, had: true})
+}
+
+// version is an entry of ConfigDumpInfo.xml, by its id: the name, and the
+// version of what has files of its own. An attribute has none.
+type version struct{ name, version string }
+
+// readVersions reads the entries of a ConfigDumpInfo.xml. Every one has a line
+// to itself; the file of a big configuration has 140 thousand, 30 MB, and
+// encoding/xml would read it for seconds, before every load.
+func readVersions(file string) (map[string]version, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close() //nolint:errcheck // read only
+	all := map[string]version{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if _, l, ok := strings.Cut(sc.Text(), "<Metadata "); ok {
+			all[attr(l, "id")] = version{attr(l, "name"), attr(l, "configVersion")}
+		}
+	}
+	return all, sc.Err()
+}
+
+// attr is an attribute of an XML element: names of 1C need no escapes.
+func attr(element, name string) string {
+	_, rest, _ := strings.Cut(" "+element, " "+name+`="`)
+	value, _, _ := strings.Cut(rest, `"`)
+	return value
+}
+
+// behind names what to dump to bring files with the versions was to now, none
+// when -update does it as well: nothing came or went but versions. None too
+// when there are files to delete: a list does not say that.
+func behind(was, now map[string]version) []string {
+	var names []string
+	other := len(was) != len(now)
+	for id, v := range now {
+		old, known := was[id]
+		other = other || !known
+		if v.version != "" && v != old {
+			names = append(names, v.name)
+		}
+	}
+	for id, v := range was {
+		if _, left := now[id]; !left && v.version != "" {
+			return nil
+		}
+	}
+	if !other {
+		return nil
+	}
+	slices.Sort(names)
+	return names
 }

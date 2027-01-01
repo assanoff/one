@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,7 +50,7 @@ func (p *Project) Plan(full bool) (*Plan, error) {
 	if !ok {
 		return &Plan{Full: "эта база еще не загружалась из этого проекта"}, nil
 	}
-	files, err := configFiles(p.Root)
+	list, err := listConfig(p.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -59,14 +58,11 @@ func (p *Project) Plan(full bool) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	files := make([]string, len(list))
 	var changed []string
-	for _, f := range files {
-		st, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(f)))
-		if err != nil {
-			return nil, err
-		}
-		if st.ModTime().After(at) {
-			changed = append(changed, f)
+	for i, f := range list {
+		if files[i] = f.path; f.mod.After(at) {
+			changed = append(changed, f.path)
 		}
 	}
 	return p.planOf(changed, missing(saved, files), files), nil
@@ -183,6 +179,9 @@ func (p *Project) Deploy(ctx context.Context, o DeployOptions) (*Plan, error) {
 	}
 	if !o.Full && p.Preview {
 		p.Say("по времени файлов; на деле one сначала сверит %s с файлами проекта", p.Base.Name)
+		if !pl.Empty() && Locked(p.Root) {
+			p.Say("%s на поддержке поставщика, изменения закрыты: загрузка откажет. Открыть: %s", p.Base.Name, OpenSupport)
+		}
 	}
 	return pl, p.deploy(ctx, pl, o)
 }
@@ -215,6 +214,9 @@ func (p *Project) deploy(ctx context.Context, pl *Plan, o DeployOptions) error {
 			return err
 		}
 		if err := load(ctx, pl); err != nil {
+			if !failed && errors.Is(err, errRefusedLoad) {
+				err = errors.Join(err, p.setLeft(stepCheck, false))
+			}
 			return err
 		}
 	}
@@ -323,6 +325,11 @@ func (p *Project) Done(format string, args ...any) {
 	}
 }
 
+// errRefusedLoad is a load the platform has refused, with the reason in its
+// log: it saves nothing then, and the base is as it was. Of one stopped
+// halfway nobody can say that.
+var errRefusedLoad = errors.New("загрузка не выполнена")
+
 // load runs /LoadConfigFromFiles with the versions of the base in the
 // tree's ConfigDumpInfo.xml and saves the state; the versions the load
 // gives the base go to .one\state, the tree keeps its file (dumpinfo.go).
@@ -334,11 +341,19 @@ func (p *Project) load(ctx context.Context, step string, args []string) error {
 			return err
 		}
 	}
-	_, err := p.Runner.Designer(ctx, p.Conn, step, append(args, "-updateConfigDumpInfo")...)
-	if err != nil {
-		err = fmt.Errorf("загрузка не выполнена: %w. Если база открыта в Конфигураторе, закройте его; "+
-			"если мешает то, что загрузка частичная: one load --full", err)
-	} else {
+	res, err := p.Runner.Designer(ctx, p.Conn, step, append(args, "-updateConfigDumpInfo")...)
+	switch {
+	case err != nil && res != nil && closedObject(res.Lines):
+		err = fmt.Errorf("%w: объект на поддержке поставщика и закрыт для изменений. Открыть: %s",
+			errRefusedLoad, OpenSupport)
+	case err != nil:
+		failed := errors.New("загрузка не выполнена")
+		if res != nil && !res.Cut && len(res.Lines) > 0 {
+			failed = errRefusedLoad
+		}
+		err = fmt.Errorf("%w: %w. Если база открыта в Конфигураторе, закройте его; "+
+			"если мешает то, что загрузка частичная: one load --full", failed, err)
+	default:
 		err = errors.Join(p.setLeft(stepUpdateDB, true), p.SaveState())
 	}
 	switch {

@@ -193,6 +193,9 @@ func (j *Job) snapshot(ctx context.Context) (stamp, bool, error) {
 	if err := j.loadBase(ctx, conn, cf, st.SHA1); err != nil {
 		return stamp{}, false, err
 	}
+	if err := p.CatchUp(ctx, conn, "prod-dump", j.Files(), ""); err != nil {
+		return stamp{}, false, err
+	}
 	dump, _ := project.DumpToFiles(j.Files())
 	if _, err := p.Runner.Designer(ctx, conn, "prod-dump", dump...); err != nil {
 		return stamp{}, false, fmt.Errorf("конфигурация %s не выгружена в %s: %w", j.subject().Of, j.Files(), err)
